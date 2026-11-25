@@ -43,6 +43,26 @@ func EnsureSpringAutumnBaseline(db *gorm.DB, ownerID uuid.UUID) error {
 	if ownerID == uuid.Nil {
 		ownerID = seedID("system-curator")
 	}
+	if db.Migrator().HasTable(&model.User{}) {
+		var existing model.User
+		if err := db.Select("uuid").First(&existing, "uuid = ?", ownerID).Error; err != nil {
+			curator := model.User{
+				UUID:        ownerID,
+				Username:    "timeline_curator",
+				DisplayName: "历史编年馆",
+				Email:       "timeline-curator@atoman.local",
+				Password:    "!disabled",
+				Role:        "admin",
+				IsActive:    true,
+			}
+			if createErr := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&curator).Error; createErr == nil {
+				var resolved model.User
+				if err2 := db.Select("uuid").First(&resolved, "username = ?", curator.Username).Error; err2 == nil {
+					ownerID = resolved.UUID
+				}
+			}
+		}
+	}
 
 	var layerCount int64
 	if err := db.Model(&model.TimelineGeoLayer{}).Where("slug = ?", "spring-autumn-polities").Count(&layerCount).Error; err == nil && layerCount > 0 {
