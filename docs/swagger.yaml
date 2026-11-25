@@ -3767,6 +3767,8 @@ definitions:
       meta:
         $ref: '#/definitions/httpx.PageMeta'
     type: object
+  handlers.AdminImportGeoJSONInput:
+    type: object
   handlers.AdminLoginEventDTO:
     properties:
       created_at:
@@ -3919,6 +3921,55 @@ definitions:
     properties:
       data:
         $ref: '#/definitions/handlers.AdminUserDTO'
+    type: object
+  handlers.AlternativeDateInput:
+    properties:
+      calendar_text:
+        type: string
+      circa:
+        type: boolean
+      end_year:
+        type: integer
+      label:
+        type: string
+      precision:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      start_day:
+        type: integer
+      start_month:
+        type: integer
+      start_season:
+        type: string
+      start_year:
+        type: integer
+    type: object
+  handlers.AnalyzeEncountersInput:
+    properties:
+      person_ids:
+        items:
+          type: string
+        type: array
+      radius_km:
+        type: number
+      year_tolerance:
+        type: integer
+    required:
+    - person_ids
+    type: object
+  handlers.AnalyzeRegionInput:
+    properties:
+      geojson:
+        type: string
+      year_end:
+        type: integer
+      year_start:
+        type: integer
+    required:
+    - geojson
     type: object
   handlers.ArtistAliasInput:
     properties:
@@ -4173,7 +4224,13 @@ definitions:
     type: object
   handlers.CreateEventInput:
     properties:
+      alternative_dates:
+        items:
+          $ref: '#/definitions/handlers.AlternativeDateInput'
+        type: array
       category:
+        type: string
+      change_summary:
         type: string
       content:
         type: string
@@ -4181,6 +4238,8 @@ definitions:
         type: string
       end_date:
         type: string
+      end_historical:
+        $ref: '#/definitions/handlers.HistoricalDateInput'
       event_date:
         type: string
       is_public:
@@ -4191,8 +4250,24 @@ definitions:
         type: string
       longitude:
         type: number
+      parent_event_id:
+        type: string
+      participants:
+        items:
+          $ref: '#/definitions/handlers.CreateEventParticipantInput'
+        type: array
+      place_id:
+        type: string
+      polity_id:
+        type: string
       source:
         type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      start_date:
+        $ref: '#/definitions/handlers.HistoricalDateInput'
       tags:
         items:
           type: string
@@ -4200,16 +4275,26 @@ definitions:
       title:
         type: string
     required:
-    - event_date
-    - location
-    - source
     - title
+    type: object
+  handlers.CreateEventParticipantInput:
+    properties:
+      participant_id:
+        type: string
+      participant_kind:
+        type: string
+      role:
+        type: string
     type: object
   handlers.CreateLocationInput:
     properties:
       date:
         type: string
       end_date:
+        type: string
+      end_historical:
+        $ref: '#/definitions/handlers.HistoricalDateInput'
+      event_id:
         type: string
       latitude:
         maximum: 90
@@ -4221,29 +4306,55 @@ definitions:
         type: number
       note:
         type: string
+      place_id:
+        type: string
       place_name:
+        type: string
+      route_geojson:
         type: string
       source:
         type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      start_historical:
+        $ref: '#/definitions/handlers.HistoricalDateInput'
     required:
-    - date
     - latitude
     - longitude
     - place_name
-    - source
     type: object
   handlers.CreatePersonInput:
     properties:
+      aliases:
+        items:
+          $ref: '#/definitions/handlers.PersonAliasInput'
+        type: array
       bio:
         type: string
       birth_date:
         type: string
+      birth_historical:
+        $ref: '#/definitions/handlers.HistoricalDateInput'
+      change_summary:
+        type: string
       death_date:
         type: string
+      death_historical:
+        $ref: '#/definitions/handlers.HistoricalDateInput'
       is_public:
         type: boolean
       name:
         type: string
+      polity_id:
+        type: string
+      source:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
       tags:
         items:
           type: string
@@ -4360,6 +4471,22 @@ definitions:
     properties:
       data:
         $ref: '#/definitions/debate_voting.VoteStats'
+    type: object
+  handlers.DuplicateReportInput:
+    properties:
+      reason:
+        type: string
+      source_entity_id:
+        type: string
+      target_entity_id:
+        type: string
+      target_kind:
+        type: string
+    required:
+    - reason
+    - source_entity_id
+    - target_entity_id
+    - target_kind
     type: object
   handlers.EntryStatusInput:
     properties:
@@ -4523,6 +4650,223 @@ definitions:
       data:
         $ref: '#/definitions/model.ForumUserModerationAction'
     type: object
+  handlers.FusedTrajectoryStopDTO:
+    properties:
+      age_at_stop:
+        type: integer
+      date_display:
+        type: string
+      end_display:
+        type: string
+      event_id:
+        type: string
+      id:
+        type: string
+      latitude:
+        type: number
+      longitude:
+        type: number
+      note:
+        type: string
+      place_id:
+        type: string
+      place_name:
+        type: string
+      route_geojson:
+        type: string
+      source:
+        type: string
+      source_kind:
+        description: manual / event
+        type: string
+      start_sort_key:
+        type: integer
+      start_year:
+        type: integer
+      title:
+        type: string
+    type: object
+  handlers.HistoricalDateInput:
+    properties:
+      calendar_text:
+        type: string
+      circa:
+        type: boolean
+      day:
+        type: integer
+      month:
+        type: integer
+      precision:
+        type: string
+      season:
+        type: string
+      year:
+        type: integer
+    type: object
+  handlers.ImportEventItem:
+    properties:
+      calendar_text:
+        type: string
+      category:
+        type: string
+      circa:
+        type: boolean
+      content:
+        type: string
+      description:
+        type: string
+      end_year:
+        type: integer
+      key:
+        type: string
+      latitude:
+        type: number
+      location:
+        type: string
+      longitude:
+        type: number
+      person_keys:
+        items:
+          type: string
+        type: array
+      place_key:
+        type: string
+      polity_key:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      start_day:
+        type: integer
+      start_month:
+        type: integer
+      start_season:
+        type: string
+      start_year:
+        type: integer
+      tags:
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+    type: object
+  handlers.ImportPackagePayload:
+    properties:
+      csv_text:
+        type: string
+      events:
+        items:
+          $ref: '#/definitions/handlers.ImportEventItem'
+        type: array
+      format:
+        description: json / csv
+        type: string
+      persons:
+        items:
+          $ref: '#/definitions/handlers.ImportPersonItem'
+        type: array
+      places:
+        items:
+          $ref: '#/definitions/handlers.ImportPlaceItem'
+        type: array
+      polities:
+        items:
+          $ref: '#/definitions/handlers.ImportPolityItem'
+        type: array
+      relations:
+        items:
+          $ref: '#/definitions/handlers.ImportRelationItem'
+        type: array
+      resolutions:
+        additionalProperties:
+          type: string
+        description: key -> skip / supplement / create_new
+        type: object
+      title:
+        type: string
+    type: object
+  handlers.ImportPersonItem:
+    properties:
+      aliases:
+        items:
+          type: string
+        type: array
+      bio:
+        type: string
+      birth_year:
+        type: integer
+      death_year:
+        type: integer
+      key:
+        type: string
+      name:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      tags:
+        items:
+          type: string
+        type: array
+    type: object
+  handlers.ImportPlaceItem:
+    properties:
+      canonical_name:
+        type: string
+      key:
+        type: string
+      latitude:
+        type: number
+      longitude:
+        type: number
+      modern_admin_path:
+        type: string
+      modern_name:
+        type: string
+      place_type:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+    type: object
+  handlers.ImportPolityItem:
+    properties:
+      color_hex:
+        type: string
+      end_year:
+        type: integer
+      key:
+        type: string
+      name:
+        type: string
+      polity_type:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      start_year:
+        type: integer
+    type: object
+  handlers.ImportRelationItem:
+    properties:
+      description:
+        type: string
+      relation_type:
+        type: string
+      source_key:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      target_key:
+        type: string
+    type: object
   handlers.LoginInput:
     properties:
       password:
@@ -4532,6 +4876,23 @@ definitions:
     required:
     - password
     - username
+    type: object
+  handlers.MergeEntitiesInput:
+    properties:
+      reason:
+        type: string
+      source_id:
+        type: string
+      target_id:
+        type: string
+      target_kind:
+        description: person / polity / place / event
+        type: string
+    required:
+    - reason
+    - source_id
+    - target_id
+    - target_kind
     type: object
   handlers.MessageResponse:
     properties:
@@ -4699,6 +5060,15 @@ definitions:
     required:
     - email
     type: object
+  handlers.PersonAliasInput:
+    properties:
+      alias:
+        type: string
+      alias_type:
+        type: string
+    required:
+    - alias
+    type: object
   handlers.PersonLocationListResponse:
     properties:
       data:
@@ -4710,6 +5080,23 @@ definitions:
     properties:
       data:
         $ref: '#/definitions/model.PersonLocation'
+    type: object
+  handlers.PlaceNamePeriodInput:
+    properties:
+      era_label:
+        type: string
+      is_modern:
+        type: boolean
+      name:
+        type: string
+      polity_id:
+        type: string
+      valid_from_year:
+        type: integer
+      valid_to_year:
+        type: integer
+    required:
+    - name
     type: object
   handlers.PodcastEpisodeCreateInput:
     properties:
@@ -4879,6 +5266,11 @@ definitions:
         type: string
     required:
     - password
+    type: object
+  handlers.RevertEntityRevisionInput:
+    properties:
+      change_summary:
+        type: string
     type: object
   handlers.RevisionActionResponse:
     properties:
@@ -5089,6 +5481,12 @@ definitions:
     - payload
     - publish_mode
     type: object
+  handlers.TimelineDataResponse:
+    properties:
+      data: {}
+      message:
+        type: string
+    type: object
   handlers.TimelineEventListResponse:
     properties:
       data:
@@ -5109,6 +5507,29 @@ definitions:
     properties:
       data:
         $ref: '#/definitions/handlers.timelineEventDTO'
+    type: object
+  handlers.TimelinePagedListResponse:
+    properties:
+      data: {}
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+    type: object
+  handlers.TimelineParticipantDTO:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      participant_id:
+        type: string
+      participant_kind:
+        type: string
+      role:
+        type: string
     type: object
   handlers.TimelinePersonListResponse:
     properties:
@@ -5149,12 +5570,54 @@ definitions:
       data:
         $ref: '#/definitions/service.TimelineProposal'
     type: object
+  handlers.TimelineRelationViewDTO:
+    properties:
+      description:
+        type: string
+      id:
+        type: string
+      other_event_id:
+        type: string
+      other_title:
+        type: string
+      other_year:
+        type: integer
+      relation_type:
+        type: string
+      source_event_id:
+        type: string
+      target_event_id:
+        type: string
+    type: object
   handlers.TimelineRevisionListResponse:
     properties:
       data:
         items:
           $ref: '#/definitions/handlers.timelineRevisionDTO'
         type: array
+    type: object
+  handlers.TimelineSetProtectionInput:
+    properties:
+      protection_level:
+        description: open / protected
+        type: string
+    required:
+    - protection_level
+    type: object
+  handlers.TimelineSourceInput:
+    properties:
+      quote:
+        type: string
+      source_type:
+        type: string
+      title:
+        type: string
+      url:
+        type: string
+      volume:
+        type: string
+    required:
+    - title
     type: object
   handlers.UpdateAdminUserInput:
     properties:
@@ -5174,6 +5637,32 @@ definitions:
     required:
     - is_active
     type: object
+  handlers.UpdateGeoFeatureInput:
+    properties:
+      change_note:
+        type: string
+      change_summary:
+        type: string
+      effective_mode:
+        description: current / split_from_year / custom
+        type: string
+      geojson:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      split_year:
+        type: integer
+      valid_from_year:
+        type: integer
+      valid_to_year:
+        type: integer
+    required:
+    - change_summary
+    - geojson
+    - sources
+    type: object
   handlers.UpdateUserRoleInput:
     properties:
       role:
@@ -5185,6 +5674,130 @@ definitions:
       url:
         example: https://cdn.example.com/uploads/file.png
         type: string
+    type: object
+  handlers.UpsertCollectionInput:
+    properties:
+      change_summary:
+        type: string
+      cover_year_end:
+        type: integer
+      cover_year_start:
+        type: integer
+      default_view_mode:
+        type: string
+      slug:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      subtitle:
+        type: string
+      summary:
+        type: string
+      title:
+        type: string
+    required:
+    - title
+    type: object
+  handlers.UpsertCollectionItemInput:
+    properties:
+      curator_note:
+        type: string
+      event_id:
+        type: string
+      sort_order:
+        type: integer
+      track_id:
+        type: string
+    required:
+    - event_id
+    - track_id
+    type: object
+  handlers.UpsertEventRelationInput:
+    properties:
+      description:
+        type: string
+      relation_type:
+        description: causes / precedes / triggers / relates_to
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      target_event_id:
+        type: string
+    required:
+    - target_event_id
+    type: object
+  handlers.UpsertPlaceInput:
+    properties:
+      canonical_name:
+        type: string
+      change_summary:
+        type: string
+      description:
+        type: string
+      latitude:
+        maximum: 90
+        minimum: -90
+        type: number
+      longitude:
+        maximum: 180
+        minimum: -180
+        type: number
+      modern_admin_path:
+        type: string
+      modern_name:
+        type: string
+      names:
+        items:
+          $ref: '#/definitions/handlers.PlaceNamePeriodInput'
+        type: array
+      place_type:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+    required:
+    - canonical_name
+    - latitude
+    - longitude
+    - modern_name
+    type: object
+  handlers.UpsertPolityInput:
+    properties:
+      aliases:
+        items:
+          type: string
+        type: array
+      capital_place_id:
+        type: string
+      change_summary:
+        type: string
+      color_hex:
+        type: string
+      description:
+        type: string
+      end_year:
+        type: integer
+      name:
+        type: string
+      polity_type:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/handlers.TimelineSourceInput'
+        type: array
+      start_year:
+        type: integer
+    required:
+    - end_year
+    - name
+    - start_year
+    type: object
+  handlers.UpsertTrackInput:
     type: object
   handlers.UserListResponse:
     properties:
@@ -5703,6 +6316,66 @@ definitions:
     required:
     - feed_source_id
     type: object
+  handlers.personLocationDTO:
+    properties:
+      created_at:
+        type: string
+      date:
+        type: string
+      end_date:
+        type: string
+      end_sort_key:
+        type: integer
+      end_year:
+        type: integer
+      event_id:
+        type: string
+      id:
+        type: string
+      import_batch_id:
+        type: string
+      latitude:
+        type: number
+      longitude:
+        type: number
+      note:
+        type: string
+      person:
+        $ref: '#/definitions/model.TimelinePerson'
+      person_id:
+        type: string
+      place_id:
+        type: string
+      place_name:
+        type: string
+      route_geojson:
+        type: string
+      source:
+        description: 来源/参考资料（必填）
+        type: string
+      sources:
+        items:
+          type: object
+        type: array
+      start_calendar_text:
+        type: string
+      start_circa:
+        type: boolean
+      start_day:
+        type: integer
+      start_month:
+        type: integer
+      start_precision:
+        type: string
+      start_season:
+        type: string
+      start_sort_key:
+        type: integer
+      start_year:
+        type: integer
+      updated_at:
+        type: string
+    type: object
   handlers.podcastEpisodeBookmarkInput:
     properties:
       episode_id:
@@ -5737,20 +6410,50 @@ definitions:
     type: object
   handlers.timelineEventDTO:
     properties:
+      alternative_dates:
+        items:
+          $ref: '#/definitions/model.TimelineAlternativeDate'
+        type: array
       category:
+        type: string
+      category_label:
         type: string
       content:
         type: string
       created_at:
         type: string
+      date_display:
+        type: string
       description:
         type: string
+      end_calendar_text:
+        type: string
+      end_circa:
+        type: boolean
       end_date:
         type: string
+      end_day:
+        type: integer
+      end_month:
+        type: integer
+      end_precision:
+        type: string
+      end_season:
+        type: string
+      end_sort_key:
+        type: integer
+      end_year:
+        type: integer
       event_date:
         type: string
       id:
         type: string
+      import_batch_id:
+        type: string
+      incoming_links:
+        items:
+          $ref: '#/definitions/handlers.TimelineRelationViewDTO'
+        type: array
       is_public:
         type: boolean
       latitude:
@@ -5761,9 +6464,53 @@ definitions:
         type: string
       longitude:
         type: number
+      outgoing_links:
+        items:
+          $ref: '#/definitions/handlers.TimelineRelationViewDTO'
+        type: array
+      parent_event_id:
+        type: string
+      participants:
+        items:
+          $ref: '#/definitions/handlers.TimelineParticipantDTO'
+        type: array
+      place:
+        $ref: '#/definitions/model.TimelinePlace'
+      place_id:
+        type: string
+      polity:
+        $ref: '#/definitions/model.TimelinePolity'
+      polity_id:
+        type: string
+      protection_level:
+        type: string
+      redirect_to:
+        type: string
+      redirected_from:
+        type: string
       source:
         description: 来源/参考资料（必填）
         type: string
+      sources:
+        items:
+          type: object
+        type: array
+      start_calendar_text:
+        type: string
+      start_circa:
+        type: boolean
+      start_day:
+        type: integer
+      start_month:
+        type: integer
+      start_precision:
+        type: string
+      start_season:
+        type: string
+      start_sort_key:
+        type: integer
+      start_year:
+        type: integer
       tags:
         items:
           type: string
@@ -5779,27 +6526,85 @@ definitions:
     type: object
   handlers.timelinePersonDTO:
     properties:
+      aliases:
+        items:
+          $ref: '#/definitions/model.TimelinePersonAlias'
+        type: array
       bio:
         type: string
+      birth_calendar_text:
+        type: string
+      birth_circa:
+        type: boolean
       birth_date:
         type: string
+      birth_day:
+        type: integer
+      birth_month:
+        type: integer
+      birth_precision:
+        type: string
+      birth_sort_key:
+        type: integer
+      birth_year:
+        type: integer
       created_at:
         type: string
+      death_calendar_text:
+        type: string
+      death_circa:
+        type: boolean
       death_date:
         type: string
+      death_day:
+        type: integer
+      death_month:
+        type: integer
+      death_precision:
+        type: string
+      death_sort_key:
+        type: integer
+      death_year:
+        type: integer
       id:
+        type: string
+      import_batch_id:
         type: string
       is_public:
         type: boolean
       locations:
         items:
-          $ref: '#/definitions/model.PersonLocation'
+          $ref: '#/definitions/handlers.personLocationDTO'
         type: array
+      matched_alias:
+        type: string
       name:
         type: string
+      participated_events:
+        items:
+          $ref: '#/definitions/handlers.timelineEventDTO'
+        type: array
+      polity:
+        $ref: '#/definitions/model.TimelinePolity'
+      polity_id:
+        type: string
+      protection_level:
+        type: string
+      redirect_to:
+        type: string
+      redirected_from:
+        type: string
+      sources:
+        items:
+          type: object
+        type: array
       tags:
         items:
           type: string
+        type: array
+      trajectory:
+        items:
+          $ref: '#/definitions/handlers.FusedTrajectoryStopDTO'
         type: array
       updated_at:
         type: string
@@ -5830,6 +6635,8 @@ definitions:
     properties:
       category:
         type: string
+      change_summary:
+        type: string
       content:
         type: string
       created_at:
@@ -5858,6 +6665,10 @@ definitions:
         type: number
       source:
         type: string
+      sources:
+        items:
+          type: object
+        type: array
       tags:
         items:
           type: string
@@ -7466,7 +8277,15 @@ definitions:
         type: string
       end_date:
         type: string
+      end_sort_key:
+        type: integer
+      end_year:
+        type: integer
+      event_id:
+        type: string
       id:
+        type: string
+      import_batch_id:
         type: string
       latitude:
         type: number
@@ -7478,11 +8297,35 @@ definitions:
         $ref: '#/definitions/model.TimelinePerson'
       person_id:
         type: string
+      place_id:
+        type: string
       place_name:
+        type: string
+      route_geojson:
         type: string
       source:
         description: 来源/参考资料（必填）
         type: string
+      sources:
+        items:
+          type: object
+        type: array
+      start_calendar_text:
+        type: string
+      start_circa:
+        type: boolean
+      start_day:
+        type: integer
+      start_month:
+        type: integer
+      start_precision:
+        type: string
+      start_season:
+        type: string
+      start_sort_key:
+        type: integer
+      start_year:
+        type: integer
       updated_at:
         type: string
     type: object
@@ -8011,17 +8854,88 @@ definitions:
       user_id:
         type: string
     type: object
-  model.TimelinePerson:
+  model.TimelineAlternativeDate:
     properties:
-      bio:
-        type: string
-      birth_date:
+      calendar_text:
         type: string
       created_at:
         type: string
+      end_year:
+        type: integer
+      id:
+        type: string
+      label:
+        description: 如：《竹书纪年》说
+        type: string
+      sources:
+        items:
+          type: object
+        type: array
+      start_circa:
+        type: boolean
+      start_day:
+        type: integer
+      start_month:
+        type: integer
+      start_precision:
+        type: string
+      start_season:
+        type: string
+      start_year:
+        type: integer
+      target_id:
+        type: string
+      target_kind:
+        description: event / person_birth / person_death
+        type: string
+      updated_at:
+        type: string
+    type: object
+  model.TimelinePerson:
+    properties:
+      aliases:
+        items:
+          $ref: '#/definitions/model.TimelinePersonAlias'
+        type: array
+      bio:
+        type: string
+      birth_calendar_text:
+        type: string
+      birth_circa:
+        type: boolean
+      birth_date:
+        type: string
+      birth_day:
+        type: integer
+      birth_month:
+        type: integer
+      birth_precision:
+        type: string
+      birth_sort_key:
+        type: integer
+      birth_year:
+        type: integer
+      created_at:
+        type: string
+      death_calendar_text:
+        type: string
+      death_circa:
+        type: boolean
       death_date:
         type: string
+      death_day:
+        type: integer
+      death_month:
+        type: integer
+      death_precision:
+        type: string
+      death_sort_key:
+        type: integer
+      death_year:
+        type: integer
       id:
+        type: string
+      import_batch_id:
         type: string
       is_public:
         type: boolean
@@ -8031,10 +8945,143 @@ definitions:
         type: array
       name:
         type: string
+      polity_id:
+        type: string
+      protection_level:
+        type: string
+      redirect_to:
+        type: string
+      sources:
+        items:
+          type: object
+        type: array
       tags:
         items:
           type: string
         type: array
+      updated_at:
+        type: string
+      user:
+        $ref: '#/definitions/model.User'
+      user_id:
+        type: string
+    type: object
+  model.TimelinePersonAlias:
+    properties:
+      alias:
+        type: string
+      alias_type:
+        description: given / courtesy / posthumous / title / other
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      person_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  model.TimelinePlace:
+    properties:
+      canonical_name:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      import_batch_id:
+        type: string
+      latitude:
+        type: number
+      longitude:
+        type: number
+      modern_admin_path:
+        type: string
+      modern_name:
+        type: string
+      names:
+        items:
+          $ref: '#/definitions/model.TimelinePlaceName'
+        type: array
+      place_type:
+        description: capital / settlement / pass / battlefield / river / region
+        type: string
+      protection_level:
+        type: string
+      redirect_to:
+        type: string
+      sources:
+        items:
+          type: object
+        type: array
+      updated_at:
+        type: string
+      user:
+        $ref: '#/definitions/model.User'
+      user_id:
+        type: string
+    type: object
+  model.TimelinePlaceName:
+    properties:
+      created_at:
+        type: string
+      era_label:
+        type: string
+      id:
+        type: string
+      is_modern:
+        type: boolean
+      name:
+        type: string
+      place_id:
+        type: string
+      polity_id:
+        type: string
+      sources:
+        items:
+          type: object
+        type: array
+      updated_at:
+        type: string
+      valid_from_year:
+        type: integer
+      valid_to_year:
+        type: integer
+    type: object
+  model.TimelinePolity:
+    properties:
+      capital_place_id:
+        type: string
+      color_hex:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      end_year:
+        type: integer
+      id:
+        type: string
+      import_batch_id:
+        type: string
+      name:
+        type: string
+      polity_type:
+        description: dynasty / state / regime / confederation
+        type: string
+      protection_level:
+        type: string
+      redirect_to:
+        type: string
+      sources:
+        items:
+          type: object
+        type: array
+      start_year:
+        type: integer
       updated_at:
         type: string
       user:
@@ -33749,9 +34796,114 @@ paths:
       summary: 切换当前创作频道
       tags:
       - studio
-  /api/v1/timeline/events:
+  /api/v1/timeline/admin/geo-layers/import:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: GeoJSON 导入输入
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.AdminImportGeoJSONInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 管理员导入 QGIS GeoJSON 图层要素
+      tags:
+      - timeline
+  /api/v1/timeline/admin/merge:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 合并请求
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.MergeEntitiesInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 管理员无损合并重复时间线词条
+      tags:
+      - timeline
+  /api/v1/timeline/admin/protection/{kind}/{id}:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 词条类型
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: 词条 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 保护状态
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.TimelineSetProtectionInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.MessageResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 设置时间线词条保护状态
+      tags:
+      - timeline
+  /api/v1/timeline/backlinks:
     get:
-      description: 分页返回公开时间线事件，支持分类和年份范围筛选。
+      parameters:
+      - description: 引用资源类型 event / person / timeline_collection / timeline_place
+          / timeline_polity
+        in: query
+        name: target_type
+        required: true
+        type: string
+      - description: 资源 UUID
+        in: query
+        name: target_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 获取站内引用该时间线词条的反向链接列表
+      tags:
+      - timeline
+  /api/v1/timeline/collections:
+    get:
       parameters:
       - description: 页码
         in: query
@@ -33761,7 +34913,245 @@ paths:
         in: query
         name: limit
         type: integer
-      - description: 标题、描述或正文搜索
+      - description: 标题搜索
+        in: query
+        name: search
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelinePagedListResponse'
+      summary: 获取专题年表列表
+      tags:
+      - timeline
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 专题输入
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpsertCollectionInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 创建专题年表
+      tags:
+      - timeline
+  /api/v1/timeline/collections/{id}:
+    get:
+      description: 解析手动轨道、动态筛选轨道、人物生命年龄标尺轨道以及轨道间事件因果连线。
+      parameters:
+      - description: 专题年表 UUID 或 Slug
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 获取专题年表完整多轨画布数据
+      tags:
+      - timeline
+  /api/v1/timeline/collections/{id}/items:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 专题 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 条目输入
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpsertCollectionItemInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 向专题轨道添加事件与策展批注
+      tags:
+      - timeline
+  /api/v1/timeline/collections/{id}/items/{item_id}:
+    delete:
+      parameters:
+      - description: 专题 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 条目 UUID
+        in: path
+        name: item_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.MessageResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 从专题轨道移除事件
+      tags:
+      - timeline
+  /api/v1/timeline/collections/{id}/tracks:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 专题 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 轨道配置
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpsertTrackInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 添加专题年表轨道
+      tags:
+      - timeline
+  /api/v1/timeline/duplicate-reports:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 重复反馈
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.DuplicateReportInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 反馈重复词条并建议合并
+      tags:
+      - timeline
+  /api/v1/timeline/entities/{kind}/{id}/revisions:
+    get:
+      parameters:
+      - description: 词条类型 event/person/place/polity/collection/geo_feature
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: 词条 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 获取任意公共时间线词条的版本历史
+      tags:
+      - timeline
+  /api/v1/timeline/entities/{kind}/{id}/revisions/{revision_id}/revert:
+    post:
+      consumes:
+      - application/json
+      description: 所有已登录用户均可将未开启保护的公共词条或疆域边界回退到指定历史版本并生成新版本记录。
+      parameters:
+      - description: 词条类型
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: 词条 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 修订版本 UUID
+        in: path
+        name: revision_id
+        required: true
+        type: string
+      - description: 回退说明
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/handlers.RevertEntityRevisionInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 一键回退词条到指定版本
+      tags:
+      - timeline
+  /api/v1/timeline/events:
+    get:
+      description: 分页返回公开时间线事件，支持分类、政权、地名和公元前/后年份范围筛选。
+      parameters:
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页数量
+        in: query
+        name: limit
+        type: integer
+      - description: 标题、描述、地点或正文搜索
         in: query
         name: search
         type: string
@@ -33769,14 +35159,26 @@ paths:
         in: query
         name: category
         type: string
-      - description: 起始年份
+      - description: 起始年份（负数表示公元前）
         in: query
         name: year_start
         type: integer
-      - description: 结束年份
+      - description: 结束年份（负数表示公元前）
         in: query
         name: year_end
         type: integer
+      - description: 政权 UUID
+        in: query
+        name: polity_id
+        type: string
+      - description: 地名 UUID
+        in: query
+        name: place_id
+        type: string
+      - description: 排序 asc/desc
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
       responses:
@@ -33794,7 +35196,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: 创建时间线事件并保存首个修订快照。
+      description: 创建公共时间线事件并保存首个修订快照。
       parameters:
       - description: 事件输入
         in: body
@@ -33825,7 +35227,7 @@ paths:
       - timeline
   /api/v1/timeline/events/{id}:
     delete:
-      description: 事件作者或管理员可以删除时间线事件。
+      description: 管理员或版主可以软删除时间线事件；普通用户请通过提交重复合并反馈处理。
       parameters:
       - description: 事件 UUID
         in: path
@@ -33854,7 +35256,7 @@ paths:
       tags:
       - timeline
     get:
-      description: 返回单个时间线事件详情。
+      description: 返回单个时间线事件详情，含候选时间、参与人物/政权、因果上下游关系与重定向处理。
       parameters:
       - description: 事件 UUID
         in: path
@@ -33878,7 +35280,7 @@ paths:
     put:
       consumes:
       - application/json
-      description: 事件作者或管理员可以更新时间线事件。
+      description: 所有已登录用户均可直接协作完善未受保护的公共时间线事件，并需填写修改原因与史料出处；受保护词条需提交修订建议。
       parameters:
       - description: 事件 UUID
         in: path
@@ -33908,6 +35310,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -33944,6 +35350,67 @@ paths:
       - BearerAuth: []
       - CookieAuth: []
       summary: 获取事件修订历史
+      tags:
+      - timeline
+  /api/v1/timeline/events/{id}/relations:
+    post:
+      consumes:
+      - application/json
+      description: 在两个历史事件间建立有向因果/前驱连线，自动校验并防止自环与有向环。
+      parameters:
+      - description: 前置事件 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 关联参数
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpsertEventRelationInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 建立事件因果或前驱关系
+      tags:
+      - timeline
+  /api/v1/timeline/events/{id}/relations/{relation_id}:
+    delete:
+      description: 移除指定的事件有向关联边。
+      parameters:
+      - description: 前置事件 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 关联 UUID
+        in: path
+        name: relation_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.MessageResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 删除事件因果或前驱连线
       tags:
       - timeline
   /api/v1/timeline/events/{id}/revert/{revision_id}:
@@ -34062,9 +35529,139 @@ paths:
       summary: Create a timeline event revision proposal
       tags:
       - Timeline
+  /api/v1/timeline/events/check-duplicates:
+    get:
+      description: 按事件标题和发生年份检索公共库中可能重复的条目。
+      parameters:
+      - description: 事件标题
+        in: query
+        name: title
+        required: true
+        type: string
+      - description: 发生年份
+        in: query
+        name: year
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 检查同名或同年疑似重复事件
+      tags:
+      - timeline
+  /api/v1/timeline/export:
+    get:
+      parameters:
+      - description: 导出格式 json / csv / geojson
+        in: query
+        name: format
+        type: string
+      - description: 起始年份
+        in: query
+        name: year_start
+        type: integer
+      - description: 结束年份
+        in: query
+        name: year_end
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+      summary: 开放导出公开历史时间线数据（支持 json / csv / geojson）
+      tags:
+      - timeline
+  /api/v1/timeline/import/batches:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取历史导入批次列表
+      tags:
+      - timeline
+  /api/v1/timeline/import/batches/{id}/rollback:
+    post:
+      parameters:
+      - description: 导入批次 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.MessageResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 一键整批回退导入数据
+      tags:
+      - timeline
+  /api/v1/timeline/import/commit:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 导入数据包与消重策略
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ImportPackagePayload'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 执行批量导入写入公共时间线
+      tags:
+      - timeline
+  /api/v1/timeline/import/validate:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 导入数据包
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ImportPackagePayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 批量导入预检（事件、人物、轨迹与地名）
+      tags:
+      - timeline
   /api/v1/timeline/locations/{id}:
     delete:
-      description: 人物作者或管理员可以删除地点轨迹记录。
+      description: 移除指定人物的一条地点轨迹记录。
       parameters:
       - description: 地点记录 UUID
         in: path
@@ -34095,7 +35692,7 @@ paths:
     put:
       consumes:
       - application/json
-      description: 人物作者或管理员可以更新地点轨迹记录。
+      description: 已登录用户可协作更新未保护人物的地点轨迹记录。
       parameters:
       - description: 地点记录 UUID
         in: path
@@ -34127,6 +35724,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -34137,9 +35738,170 @@ paths:
       summary: 更新人物地点轨迹
       tags:
       - timeline
+  /api/v1/timeline/map/analysis/encounters:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 待探测人物与时空阈值
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.AnalyzeEncountersInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 空间分析四：多人物行迹时空交汇探测
+      tags:
+      - timeline
+  /api/v1/timeline/map/analysis/heatmap:
+    get:
+      parameters:
+      - description: 中心年份
+        in: query
+        name: year
+        type: integer
+      - description: 时间窗（年）
+        in: query
+        name: window
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 空间分析一：事件分布热力与分类统计
+      tags:
+      - timeline
+  /api/v1/timeline/map/analysis/polity/{feature_id}:
+    get:
+      parameters:
+      - description: 政权疆域地理要素 UUID
+        in: path
+        name: feature_id
+        required: true
+        type: string
+      - description: 参考年份
+        in: query
+        name: year
+        type: integer
+      - description: 时间窗
+        in: query
+        name: window
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 空间分析二：统计政权疆域版图内的事件、城邑与活动人物
+      tags:
+      - timeline
+  /api/v1/timeline/map/analysis/region:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 区域多边形与年份区间
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.AnalyzeRegionInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 空间分析三：框选或绘制地理区域自动生成区域编年史
+      tags:
+      - timeline
+  /api/v1/timeline/map/features/{id}:
+    put:
+      consumes:
+      - application/json
+      description: 支持边界合法性校验、按年份区间切分版本与保存修订前后图形对比快照。
+      parameters:
+      - description: 地理要素 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 边界修订输入
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateGeoFeatureInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 在线修订政权疆域多边形边界
+      tags:
+      - timeline
+  /api/v1/timeline/map/layers:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 获取历史地理图层元数据
+      tags:
+      - timeline
+  /api/v1/timeline/map/snapshot:
+    get:
+      description: 按单年精确查询有效政权疆域、先秦古水系、古今地名当期名称、时间窗内定位事件、叠加人物融合轨迹与当年变迁摘要。
+      parameters:
+      - description: 中心年份（默认 -632）
+        in: query
+        name: year
+        type: integer
+      - description: 时间窗口（默认 5 年，0 为仅当年）
+        in: query
+        name: window
+        type: integer
+      - description: 逗号分隔事件分类
+        in: query
+        name: categories
+        type: string
+      - description: 逗号分隔人物 UUID
+        in: query
+        name: person_ids
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 获取指定年份及时间窗的历史地图全量快照
+      tags:
+      - timeline
   /api/v1/timeline/persons:
     get:
-      description: 分页返回公开人物，支持按名称搜索。
+      description: 分页返回公开历史人物，支持按习惯称呼与名/字/谥/号别名联合检索。
       parameters:
       - description: 页码
         in: query
@@ -34149,9 +35911,13 @@ paths:
         in: query
         name: limit
         type: integer
-      - description: 名称搜索
+      - description: 姓名、名、字、谥号或简介搜索
         in: query
         name: search
+        type: string
+      - description: 所属政权 UUID
+        in: query
+        name: polity_id
         type: string
       produces:
       - application/json
@@ -34170,7 +35936,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: 创建一个时间线人物条目。
+      description: 创建一个公共时间线人物条目（支持习惯称呼及名、字、谥号别名）。
       parameters:
       - description: 人物输入
         in: body
@@ -34201,7 +35967,7 @@ paths:
       - timeline
   /api/v1/timeline/persons/{id}:
     delete:
-      description: 人物作者或管理员可以删除人物及其地点轨迹。
+      description: 管理员或版主可以软删除人物及其地点轨迹。
       parameters:
       - description: 人物 UUID
         in: path
@@ -34230,7 +35996,7 @@ paths:
       tags:
       - timeline
     get:
-      description: 返回人物详情及其地点轨迹。
+      description: 返回人物习惯称呼、别名、手动地点轨迹与参与历史事件的融合轨迹，支持 redirect_to 自动跳转。
       parameters:
       - description: 人物 UUID
         in: path
@@ -34254,7 +36020,7 @@ paths:
     put:
       consumes:
       - application/json
-      description: 人物作者或管理员可以更新时间线人物信息。
+      description: 已登录用户均可直接协作编辑未受保护的公共人物资料及别名，并记录修改原因。
       parameters:
       - description: 人物 UUID
         in: path
@@ -34286,6 +36052,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -34298,7 +36068,7 @@ paths:
       - timeline
   /api/v1/timeline/persons/{id}/locations:
     get:
-      description: 返回某个人物的地点轨迹列表。
+      description: 返回某个人物的手动维护地点轨迹列表（按历史时期排序）。
       parameters:
       - description: 人物 UUID
         in: path
@@ -34326,7 +36096,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: 为指定人物添加一条地点轨迹记录。
+      description: 为指定人物添加一条地点轨迹记录（支持结构化历史时间、自定义路线及必填史料出处）。
       parameters:
       - description: 人物 UUID
         in: path
@@ -34356,6 +36126,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -34445,6 +36219,258 @@ paths:
       summary: Create a timeline person revision proposal
       tags:
       - Timeline
+  /api/v1/timeline/places:
+    get:
+      description: 按古地名、今地名、行政区或历代异名联合检索。
+      parameters:
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页数量
+        in: query
+        name: limit
+        type: integer
+      - description: 地名关键字
+        in: query
+        name: search
+        type: string
+      - description: 地名类型
+        in: query
+        name: place_type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelinePagedListResponse'
+      summary: 获取古今地名列表
+      tags:
+      - timeline
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 地名输入
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpsertPlaceInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 创建古今地名词条
+      tags:
+      - timeline
+  /api/v1/timeline/places/{id}:
+    get:
+      parameters:
+      - description: 地名 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 获取古今地名详情
+      tags:
+      - timeline
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 地名 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 地名输入
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpsertPlaceInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 更新古今地名词条与坐标
+      tags:
+      - timeline
+  /api/v1/timeline/places/trace:
+    get:
+      parameters:
+      - description: 纬度
+        in: query
+        name: lat
+        required: true
+        type: number
+      - description: 经度
+        in: query
+        name: lng
+        required: true
+        type: number
+      - description: 关注年份
+        in: query
+        name: year
+        type: integer
+      - description: 检索半径（公里，默认 90）
+        in: query
+        name: radius_km
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 点地溯源：查询任意经纬度的历代政权沿革、古今地名、同期事件与经过人物
+      tags:
+      - timeline
+  /api/v1/timeline/polities:
+    get:
+      description: 分页返回公开历史政权词条及其别名与存续年代。
+      parameters:
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页数量
+        in: query
+        name: limit
+        type: integer
+      - description: 政权名称或别名
+        in: query
+        name: search
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelinePagedListResponse'
+      summary: 获取历史政权列表
+      tags:
+      - timeline
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 政权输入
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpsertPolityInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 创建历史政权词条
+      tags:
+      - timeline
+  /api/v1/timeline/polities/{id}:
+    get:
+      description: 返回政权词条详情、别名列表与相关历史事件。
+      parameters:
+      - description: 政权 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 获取历史政权详情
+      tags:
+      - timeline
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 政权 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 政权输入
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpsertPolityInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 更新历史政权词条
+      tags:
+      - timeline
+  /api/v1/timeline/recent-changes:
+    get:
+      description: 返回公共时间线各词条与疆域边界的公开修订流及导入批次，支持按类别筛选。
+      parameters:
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页数量
+        in: query
+        name: limit
+        type: integer
+      - description: 类别筛选 all/event/person/place/polity/collection/geo_feature/import
+        in: query
+        name: kind
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelinePagedListResponse'
+      summary: 获取时间线全站最近更改
+      tags:
+      - timeline
   /api/v1/timeline/revision-proposals/{comment_id}/decision:
     put:
       consumes:
@@ -34493,6 +36519,92 @@ paths:
       summary: Accept or reject a timeline revision proposal
       tags:
       - Timeline
+  /api/v1/timeline/tiles/{style}/{z}/{x}/{y}:
+    get:
+      parameters:
+      - description: 底图风格 relief / modern
+        in: path
+        name: style
+        required: true
+        type: string
+      - description: 缩放级别
+        in: path
+        name: z
+        required: true
+        type: integer
+      - description: 瓦片 X
+        in: path
+        name: x
+        required: true
+        type: integer
+      - description: 瓦片 Y
+        in: path
+        name: "y"
+        required: true
+        type: integer
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+      summary: 只读地图底图瓦片缓存代理
+      tags:
+      - timeline
+  /api/v1/timeline/tools/era-convert:
+    get:
+      parameters:
+      - description: 纪年原文或年份（如：鲁僖公二十八年 或 -632）
+        in: query
+        name: query
+        type: string
+      - description: 直接传入公元年份
+        in: query
+        name: year
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 历法、诸侯纪年与干支纪年换算
+      tags:
+      - timeline
+  /api/v1/timeline/tools/person-graph:
+    get:
+      parameters:
+      - description: 中心人物 UUID（留空返回精选人物网络）
+        in: query
+        name: person_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 获取历史人物交游关系网图谱数据
+      tags:
+      - timeline
+  /api/v1/timeline/tools/year-cross-section:
+    get:
+      parameters:
+      - description: 目标年份（默认 -632）
+        in: query
+        name: year
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+      summary: 同代历史横切面：查看指定年份的同期事件、在世人物及年龄、各政权都城
+      tags:
+      - timeline
   /api/v1/uploads:
     post:
       consumes:

@@ -29,7 +29,7 @@ if [[ -z "$dsn" ]]; then
     --tmpfs /var/lib/postgresql/data --shm-size=256m \
     -e POSTGRES_USER=atoman_test -e POSTGRES_PASSWORD=atoman_test \
     -e POSTGRES_DB=atoman_test -p 127.0.0.1::5432 \
-    "${TEST_POSTGRES_IMAGE:-postgres:16-alpine}")"
+    "${TEST_POSTGRES_IMAGE:-postgis/postgis:16-3.5-alpine}")"
   ready=false
   for ((attempt=0; attempt<60; attempt++)); do
     if docker exec "$container_id" pg_isready -U atoman_test -d atoman_test >/dev/null 2>&1; then

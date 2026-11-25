@@ -13,32 +13,36 @@ import (
 	"atoman/internal/model"
 )
 
-func saveEventRevision(db *gorm.DB, event model.TimelineEvent, editorID uuid.UUID) {
+func saveEventRevisionWithSummary(db *gorm.DB, event model.TimelineEvent, editorID uuid.UUID, changeSummary string) {
 	endDate := ""
 	if event.EndDate != nil {
 		endDate = event.EndDate.Format("2006-01-02")
 	}
 	rev := model.TimelineRevision{
-		EventID:     event.ID,
-		EditorID:    editorID,
-		Title:       event.Title,
-		Description: event.Description,
-		Content:     event.Content,
-		EventDate:   event.EventDate.Format("2006-01-02"),
-		EndDate:     endDate,
-		Location:    event.Location,
-		Latitude:    event.Latitude,
-		Longitude:   event.Longitude,
-		Source:      event.Source,
-		Category:    event.Category,
-		Tags:        append(pq.StringArray(nil), event.Tags...),
-		IsPublic:    event.IsPublic,
+		EventID:       event.ID,
+		EditorID:      editorID,
+		Title:         event.Title,
+		Description:   event.Description,
+		Content:       event.Content,
+		EventDate:     event.EventDate.Format("2006-01-02"),
+		EndDate:       endDate,
+		Location:      event.Location,
+		Latitude:      event.Latitude,
+		Longitude:     event.Longitude,
+		Source:        event.Source,
+		SourcesJSON:   event.SourcesJSON,
+		ChangeSummary: changeSummary,
+		Category:      event.Category,
+		Tags:          append(pq.StringArray(nil), event.Tags...),
+		IsPublic:      event.IsPublic,
 	}
 	db.Create(&rev)
 }
 
-// GetTimelineEventHistory returns revision history for an event.
-// Route: GET /api/timeline/events/:id/history
+func saveEventRevision(db *gorm.DB, event model.TimelineEvent, editorID uuid.UUID) {
+	saveEventRevisionWithSummary(db, event, editorID, "")
+}
+
 // GetTimelineEventHistory godoc
 // @Summary 获取事件修订历史
 // @Description 返回时间线事件的修订快照列表。
@@ -87,8 +91,6 @@ func GetTimelineEventHistory(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// RevertTimelineEvent reverts an event to a specific revision (admin only).
-// Route: POST /api/timeline/events/:id/revert/:revision_id
 // RevertTimelineEvent godoc
 // @Summary 回滚时间线事件
 // @Description 管理员将时间线事件回滚到指定修订版本。

@@ -25,6 +25,7 @@ func TestRegistryResolvesEveryResourceType(t *testing.T) {
 		"artist": {"Artist Name", "music"}, "album": {"Album Title", "music"}, "song": {"Song Title", "music"},
 		"playlist": {"Playlist Name", "music"}, "podcast": {"Podcast Show", "podcast"}, "episode": {"Podcast Episode", "podcast"},
 		"video": {"Video Title", "video"}, "person": {"Person Name", "timeline"}, "event": {"Event Title", "timeline"},
+		"timeline_collection": {"Collection Timeline", "timeline"}, "timeline_place": {"曲沃 · 今闻喜", "timeline"}, "timeline_polity": {"晋国", "timeline"},
 		"channel": {"Podcast Show", "blog"}, "collection": {"Collection Name", "blog"}, "comment": {"Comment body", "blog"},
 	}
 
@@ -226,7 +227,9 @@ func seedReferenceRegistry(t *testing.T) (*gorm.DB, map[string]uuid.UUID) {
 		&model.ForumCategory{}, &model.ForumTopic{}, &model.Debate{}, &model.FeedSource{}, &model.FeedItem{},
 		&model.ForumGroup{}, &model.ForumGroupMember{}, &model.ForumCategoryPermission{},
 		&model.Artist{}, &model.Album{}, &model.Song{}, &model.Playlist{}, &model.Video{}, &model.ShortNote{},
-		&model.TimelinePerson{}, &model.TimelineEvent{}, &model.DiscussionTarget{}, &model.CommentEntry{},
+		&model.TimelinePerson{}, &model.TimelinePersonAlias{}, &model.TimelineEvent{},
+		&model.TimelineCollection{}, &model.TimelinePlace{}, &model.TimelinePolity{},
+		&model.DiscussionTarget{}, &model.CommentEntry{},
 	)
 	user := model.User{Username: "alice", DisplayName: "Alice", Email: "alice@example.com", Password: "hash", IsActive: true}
 	require.NoError(t, db.Create(&user).Error)
@@ -266,6 +269,12 @@ func seedReferenceRegistry(t *testing.T) (*gorm.DB, map[string]uuid.UUID) {
 	require.NoError(t, db.Create(&person).Error)
 	event := model.TimelineEvent{UserID: user.UUID, Title: "Event Title", EventDate: time.Now(), IsPublic: true}
 	require.NoError(t, db.Create(&event).Error)
+	tlCollection := model.TimelineCollection{UserID: user.UUID, Slug: "spring-autumn-ref", Title: "Collection Timeline", Subtitle: "多轨专题"}
+	require.NoError(t, db.Create(&tlCollection).Error)
+	tlPlace := model.TimelinePlace{UserID: user.UUID, CanonicalName: "曲沃", ModernName: "闻喜", ModernAdminPath: "山西运城", Latitude: 35.35, Longitude: 111.21}
+	require.NoError(t, db.Create(&tlPlace).Error)
+	tlPolity := model.TimelinePolity{UserID: user.UUID, Name: "晋国", StartYear: -1033, EndYear: -376, Description: "姬姓诸侯"}
+	require.NoError(t, db.Create(&tlPolity).Error)
 	target := model.DiscussionTarget{Kind: "blog_post", ResourceID: post.ID, ResourceKey: fmt.Sprintf("blog_post:%s", post.ID)}
 	require.NoError(t, db.Create(&target).Error)
 	comment := model.CommentEntry{TargetID: target.ID, AuthorID: user.UUID, Content: "Comment body", ContentHash: "comment-hash", Status: "active"}
@@ -275,6 +284,7 @@ func seedReferenceRegistry(t *testing.T) (*gorm.DB, map[string]uuid.UUID) {
 		"post": post.ID, "short_note": shortNote.ID, "thread": thread.ID, "debate": debate.ID, "feed": feed.ID, "article": article.ID,
 		"artist": artist.ID, "album": album.ID, "song": song.ID, "playlist": playlist.ID,
 		"podcast": channel.ID, "episode": episode.ID, "video": video.ID, "person": person.ID, "event": event.ID,
+		"timeline_collection": tlCollection.ID, "timeline_place": tlPlace.ID, "timeline_polity": tlPolity.ID,
 		"channel": channel.ID, "collection": collection.ID, "comment": comment.ID,
 	}
 }
@@ -355,4 +365,47 @@ func TestRegistryResolvesCitationMetadataForReadingAndDiscussionTypes(t *testing
 			require.Equal(t, tc.hasDate, got.PublishedAt != nil)
 		})
 	}
+}
+
+func TestRegistryTimelineAliasesAndRedirect(t *testing.T) {
+	db, ids := seedReferenceRegistry(t)
+	registry := NewRegistry(db)
+
+	var author model.User
+	require.NoError(t, db.First(&author, "username = ?", "alice").Error)
+
+	canonPerson := model.TimelinePerson{UserID: author.UUID, Name: "晋文公", Bio: "春秋五霸之一", IsPublic: true}
+	require.NoError(t, db.Create(&canonPerson).Error)
+	require.NoError(t, db.Create(&model.TimelinePersonAlias{
+		PersonID:  canonPerson.ID,
+		Alias:     "重耳",
+		AliasType: "given",
+	}).Error)
+
+	mergedPerson := model.TimelinePerson{
+		UserID:     author.UUID,
+		Name:       "公子重耳",
+		IsPublic:   true,
+		RedirectTo: &canonPerson.ID,
+	}
+	require.NoError(t, db.Create(&mergedPerson).Error)
+
+	// 1. Alias search hits canonical person and hides redirected duplicate
+	hits, err := registry.Search(Viewer{}, "person", "重耳", 10)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	require.Equal(t, canonPerson.ID, hits[0].ID)
+	require.Equal(t, "晋文公", hits[0].Label)
+
+	// 2. Resolving merged duplicate follows redirect_to losslessly
+	resolved, err := registry.Resolve(Viewer{}, "person", mergedPerson.ID)
+	require.NoError(t, err)
+	require.Equal(t, canonPerson.ID, resolved.ID)
+	require.Equal(t, "晋文公", resolved.Label)
+
+	// 3. Searching timeline_place by modern name hits canonical place
+	placeHits, err := registry.Search(Viewer{}, "timeline_place", "闻喜", 10)
+	require.NoError(t, err)
+	require.Len(t, placeHits, 1)
+	require.Equal(t, ids["timeline_place"], placeHits[0].ID)
 }

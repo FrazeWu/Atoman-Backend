@@ -34947,9 +34947,565 @@
                 }
             }
         },
+        "/api/v1/timeline/admin/geo-layers/import": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "管理员导入 QGIS GeoJSON 图层要素",
+                "parameters": [
+                    {
+                        "description": "GeoJSON 导入输入",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AdminImportGeoJSONInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/admin/merge": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "管理员无损合并重复时间线词条",
+                "parameters": [
+                    {
+                        "description": "合并请求",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MergeEntitiesInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/admin/protection/{kind}/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "设置时间线词条保护状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "词条类型",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "词条 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "保护状态",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineSetProtectionInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MessageResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/backlinks": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取站内引用该时间线词条的反向链接列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "引用资源类型 event / person / timeline_collection / timeline_place / timeline_polity",
+                        "name": "target_type",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "资源 UUID",
+                        "name": "target_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/collections": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取专题年表列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页数量",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "标题搜索",
+                        "name": "search",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelinePagedListResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "创建专题年表",
+                "parameters": [
+                    {
+                        "description": "专题输入",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpsertCollectionInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/collections/{id}": {
+            "get": {
+                "description": "解析手动轨道、动态筛选轨道、人物生命年龄标尺轨道以及轨道间事件因果连线。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取专题年表完整多轨画布数据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "专题年表 UUID 或 Slug",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/collections/{id}/items": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "向专题轨道添加事件与策展批注",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "专题 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "条目输入",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpsertCollectionItemInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/collections/{id}/items/{item_id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "从专题轨道移除事件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "专题 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "条目 UUID",
+                        "name": "item_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MessageResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/collections/{id}/tracks": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "添加专题年表轨道",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "专题 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "轨道配置",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpsertTrackInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/duplicate-reports": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "反馈重复词条并建议合并",
+                "parameters": [
+                    {
+                        "description": "重复反馈",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DuplicateReportInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/entities/{kind}/{id}/revisions": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取任意公共时间线词条的版本历史",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "词条类型 event/person/place/polity/collection/geo_feature",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "词条 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/entities/{kind}/{id}/revisions/{revision_id}/revert": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "所有已登录用户均可将未开启保护的公共词条或疆域边界回退到指定历史版本并生成新版本记录。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "一键回退词条到指定版本",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "词条类型",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "词条 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "修订版本 UUID",
+                        "name": "revision_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "回退说明",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RevertEntityRevisionInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/timeline/events": {
             "get": {
-                "description": "分页返回公开时间线事件，支持分类和年份范围筛选。",
+                "description": "分页返回公开时间线事件，支持分类、政权、地名和公元前/后年份范围筛选。",
                 "produces": [
                     "application/json"
                 ],
@@ -34972,7 +35528,7 @@
                     },
                     {
                         "type": "string",
-                        "description": "标题、描述或正文搜索",
+                        "description": "标题、描述、地点或正文搜索",
                         "name": "search",
                         "in": "query"
                     },
@@ -34984,14 +35540,32 @@
                     },
                     {
                         "type": "integer",
-                        "description": "起始年份",
+                        "description": "起始年份（负数表示公元前）",
                         "name": "year_start",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "结束年份",
+                        "description": "结束年份（负数表示公元前）",
                         "name": "year_end",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "政权 UUID",
+                        "name": "polity_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "地名 UUID",
+                        "name": "place_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "排序 asc/desc",
+                        "name": "sort",
                         "in": "query"
                     }
                 ],
@@ -35019,7 +35593,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "创建时间线事件并保存首个修订快照。",
+                "description": "创建公共时间线事件并保存首个修订快照。",
                 "consumes": [
                     "application/json"
                 ],
@@ -35063,9 +35637,44 @@
                 }
             }
         },
+        "/api/v1/timeline/events/check-duplicates": {
+            "get": {
+                "description": "按事件标题和发生年份检索公共库中可能重复的条目。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "检查同名或同年疑似重复事件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "事件标题",
+                        "name": "title",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "发生年份",
+                        "name": "year",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/timeline/events/{id}": {
             "get": {
-                "description": "返回单个时间线事件详情。",
+                "description": "返回单个时间线事件详情，含候选时间、参与人物/政权、因果上下游关系与重定向处理。",
                 "produces": [
                     "application/json"
                 ],
@@ -35106,7 +35715,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "事件作者或管理员可以更新时间线事件。",
+                "description": "所有已登录用户均可直接协作完善未受保护的公共时间线事件，并需填写修改原因与史料出处；受保护词条需提交修订建议。",
                 "consumes": [
                     "application/json"
                 ],
@@ -35160,6 +35769,12 @@
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -35177,7 +35792,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "事件作者或管理员可以删除时间线事件。",
+                "description": "管理员或版主可以软删除时间线事件；普通用户请通过提交重复合并反馈处理。",
                 "produces": [
                     "application/json"
                 ],
@@ -35254,6 +35869,105 @@
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/events/{id}/relations": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "在两个历史事件间建立有向因果/前驱连线，自动校验并防止自环与有向环。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "建立事件因果或前驱关系",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "前置事件 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "关联参数",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpsertEventRelationInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/events/{id}/relations/{relation_id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "移除指定的事件有向关联边。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "删除事件因果或前驱连线",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "前置事件 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "关联 UUID",
+                        "name": "relation_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MessageResponse"
                         }
                     }
                 }
@@ -35440,6 +36154,187 @@
                 }
             }
         },
+        "/api/v1/timeline/export": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "开放导出公开历史时间线数据（支持 json / csv / geojson）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "导出格式 json / csv / geojson",
+                        "name": "format",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "起始年份",
+                        "name": "year_start",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "结束年份",
+                        "name": "year_end",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/import/batches": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取历史导入批次列表",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/import/batches/{id}/rollback": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "一键整批回退导入数据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "导入批次 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MessageResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/import/commit": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "执行批量导入写入公共时间线",
+                "parameters": [
+                    {
+                        "description": "导入数据包与消重策略",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImportPackagePayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/import/validate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "批量导入预检（事件、人物、轨迹与地名）",
+                "parameters": [
+                    {
+                        "description": "导入数据包",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ImportPackagePayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/timeline/locations/{id}": {
             "put": {
                 "security": [
@@ -35450,7 +36345,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "人物作者或管理员可以更新地点轨迹记录。",
+                "description": "已登录用户可协作更新未保护人物的地点轨迹记录。",
                 "consumes": [
                     "application/json"
                 ],
@@ -35504,6 +36399,12 @@
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -35521,7 +36422,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "人物作者或管理员可以删除地点轨迹记录。",
+                "description": "移除指定人物的一条地点轨迹记录。",
                 "produces": [
                     "application/json"
                 ],
@@ -35560,9 +36461,262 @@
                 }
             }
         },
+        "/api/v1/timeline/map/analysis/encounters": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "空间分析四：多人物行迹时空交汇探测",
+                "parameters": [
+                    {
+                        "description": "待探测人物与时空阈值",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AnalyzeEncountersInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/map/analysis/heatmap": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "空间分析一：事件分布热力与分类统计",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "中心年份",
+                        "name": "year",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "时间窗（年）",
+                        "name": "window",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/map/analysis/polity/{feature_id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "空间分析二：统计政权疆域版图内的事件、城邑与活动人物",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "政权疆域地理要素 UUID",
+                        "name": "feature_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "参考年份",
+                        "name": "year",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "时间窗",
+                        "name": "window",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/map/analysis/region": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "空间分析三：框选或绘制地理区域自动生成区域编年史",
+                "parameters": [
+                    {
+                        "description": "区域多边形与年份区间",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AnalyzeRegionInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/map/features/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "支持边界合法性校验、按年份区间切分版本与保存修订前后图形对比快照。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "在线修订政权疆域多边形边界",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "地理要素 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "边界修订输入",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpdateGeoFeatureInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/map/layers": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取历史地理图层元数据",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/map/snapshot": {
+            "get": {
+                "description": "按单年精确查询有效政权疆域、先秦古水系、古今地名当期名称、时间窗内定位事件、叠加人物融合轨迹与当年变迁摘要。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取指定年份及时间窗的历史地图全量快照",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "中心年份（默认 -632）",
+                        "name": "year",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "时间窗口（默认 5 年，0 为仅当年）",
+                        "name": "window",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "逗号分隔事件分类",
+                        "name": "categories",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "逗号分隔人物 UUID",
+                        "name": "person_ids",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/timeline/persons": {
             "get": {
-                "description": "分页返回公开人物，支持按名称搜索。",
+                "description": "分页返回公开历史人物，支持按习惯称呼与名/字/谥/号别名联合检索。",
                 "produces": [
                     "application/json"
                 ],
@@ -35585,8 +36739,14 @@
                     },
                     {
                         "type": "string",
-                        "description": "名称搜索",
+                        "description": "姓名、名、字、谥号或简介搜索",
                         "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "所属政权 UUID",
+                        "name": "polity_id",
                         "in": "query"
                     }
                 ],
@@ -35614,7 +36774,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "创建一个时间线人物条目。",
+                "description": "创建一个公共时间线人物条目（支持习惯称呼及名、字、谥号别名）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -35660,7 +36820,7 @@
         },
         "/api/v1/timeline/persons/{id}": {
             "get": {
-                "description": "返回人物详情及其地点轨迹。",
+                "description": "返回人物习惯称呼、别名、手动地点轨迹与参与历史事件的融合轨迹，支持 redirect_to 自动跳转。",
                 "produces": [
                     "application/json"
                 ],
@@ -35701,7 +36861,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "人物作者或管理员可以更新时间线人物信息。",
+                "description": "已登录用户均可直接协作编辑未受保护的公共人物资料及别名，并记录修改原因。",
                 "consumes": [
                     "application/json"
                 ],
@@ -35755,6 +36915,12 @@
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -35772,7 +36938,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "人物作者或管理员可以删除人物及其地点轨迹。",
+                "description": "管理员或版主可以软删除人物及其地点轨迹。",
                 "produces": [
                     "application/json"
                 ],
@@ -35813,7 +36979,7 @@
         },
         "/api/v1/timeline/persons/{id}/locations": {
             "get": {
-                "description": "返回某个人物的地点轨迹列表。",
+                "description": "返回某个人物的手动维护地点轨迹列表（按历史时期排序）。",
                 "produces": [
                     "application/json"
                 ],
@@ -35860,7 +37026,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "为指定人物添加一条地点轨迹记录。",
+                "description": "为指定人物添加一条地点轨迹记录（支持结构化历史时间、自定义路线及必填史料出处）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -35910,6 +37076,12 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -36042,6 +37214,406 @@
                 }
             }
         },
+        "/api/v1/timeline/places": {
+            "get": {
+                "description": "按古地名、今地名、行政区或历代异名联合检索。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取古今地名列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页数量",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "地名关键字",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "地名类型",
+                        "name": "place_type",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelinePagedListResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "创建古今地名词条",
+                "parameters": [
+                    {
+                        "description": "地名输入",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpsertPlaceInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/places/trace": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "点地溯源：查询任意经纬度的历代政权沿革、古今地名、同期事件与经过人物",
+                "parameters": [
+                    {
+                        "type": "number",
+                        "description": "纬度",
+                        "name": "lat",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "经度",
+                        "name": "lng",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "关注年份",
+                        "name": "year",
+                        "in": "query"
+                    },
+                    {
+                        "type": "number",
+                        "description": "检索半径（公里，默认 90）",
+                        "name": "radius_km",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/places/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取古今地名详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "地名 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "更新古今地名词条与坐标",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "地名 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "地名输入",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpsertPlaceInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/polities": {
+            "get": {
+                "description": "分页返回公开历史政权词条及其别名与存续年代。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取历史政权列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页数量",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "政权名称或别名",
+                        "name": "search",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelinePagedListResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "创建历史政权词条",
+                "parameters": [
+                    {
+                        "description": "政权输入",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpsertPolityInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/polities/{id}": {
+            "get": {
+                "description": "返回政权词条详情、别名列表与相关历史事件。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取历史政权详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "政权 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "更新历史政权词条",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "政权 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "政权输入",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpsertPolityInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/recent-changes": {
+            "get": {
+                "description": "返回公共时间线各词条与疆域边界的公开修订流及导入批次，支持按类别筛选。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取时间线全站最近更改",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页数量",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "类别筛选 all/event/person/place/polity/collection/geo_feature/import",
+                        "name": "kind",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelinePagedListResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/timeline/revision-proposals/{comment_id}/decision": {
             "put": {
                 "security": [
@@ -36112,6 +37684,139 @@
                         "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/tiles/{style}/{z}/{x}/{y}": {
+            "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "只读地图底图瓦片缓存代理",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "底图风格 relief / modern",
+                        "name": "style",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "缩放级别",
+                        "name": "z",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "瓦片 X",
+                        "name": "x",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "瓦片 Y",
+                        "name": "y",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/tools/era-convert": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "历法、诸侯纪年与干支纪年换算",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "纪年原文或年份（如：鲁僖公二十八年 或 -632）",
+                        "name": "query",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "直接传入公元年份",
+                        "name": "year",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/tools/person-graph": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "获取历史人物交游关系网图谱数据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "中心人物 UUID（留空返回精选人物网络）",
+                        "name": "person_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/tools/year-cross-section": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "同代历史横切面：查看指定年份的同期事件、在世人物及年龄、各政权都城",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "目标年份（默认 -632）",
+                        "name": "year",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
                         }
                     }
                 }
@@ -44652,6 +46357,9 @@
                 }
             }
         },
+        "handlers.AdminImportGeoJSONInput": {
+            "type": "object"
+        },
         "handlers.AdminLoginEventDTO": {
             "type": "object",
             "properties": {
@@ -44882,6 +46590,81 @@
             "properties": {
                 "data": {
                     "$ref": "#/definitions/handlers.AdminUserDTO"
+                }
+            }
+        },
+        "handlers.AlternativeDateInput": {
+            "type": "object",
+            "properties": {
+                "calendar_text": {
+                    "type": "string"
+                },
+                "circa": {
+                    "type": "boolean"
+                },
+                "end_year": {
+                    "type": "integer"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "precision": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "start_day": {
+                    "type": "integer"
+                },
+                "start_month": {
+                    "type": "integer"
+                },
+                "start_season": {
+                    "type": "string"
+                },
+                "start_year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.AnalyzeEncountersInput": {
+            "type": "object",
+            "required": [
+                "person_ids"
+            ],
+            "properties": {
+                "person_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "radius_km": {
+                    "type": "number"
+                },
+                "year_tolerance": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.AnalyzeRegionInput": {
+            "type": "object",
+            "required": [
+                "geojson"
+            ],
+            "properties": {
+                "geojson": {
+                    "type": "string"
+                },
+                "year_end": {
+                    "type": "integer"
+                },
+                "year_start": {
+                    "type": "integer"
                 }
             }
         },
@@ -45250,13 +47033,19 @@
         "handlers.CreateEventInput": {
             "type": "object",
             "required": [
-                "event_date",
-                "location",
-                "source",
                 "title"
             ],
             "properties": {
+                "alternative_dates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.AlternativeDateInput"
+                    }
+                },
                 "category": {
+                    "type": "string"
+                },
+                "change_summary": {
                     "type": "string"
                 },
                 "content": {
@@ -45267,6 +47056,9 @@
                 },
                 "end_date": {
                     "type": "string"
+                },
+                "end_historical": {
+                    "$ref": "#/definitions/handlers.HistoricalDateInput"
                 },
                 "event_date": {
                     "type": "string"
@@ -45283,8 +47075,32 @@
                 "longitude": {
                     "type": "number"
                 },
+                "parent_event_id": {
+                    "type": "string"
+                },
+                "participants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CreateEventParticipantInput"
+                    }
+                },
+                "place_id": {
+                    "type": "string"
+                },
+                "polity_id": {
+                    "type": "string"
+                },
                 "source": {
                     "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "start_date": {
+                    "$ref": "#/definitions/handlers.HistoricalDateInput"
                 },
                 "tags": {
                     "type": "array",
@@ -45297,20 +47113,38 @@
                 }
             }
         },
+        "handlers.CreateEventParticipantInput": {
+            "type": "object",
+            "properties": {
+                "participant_id": {
+                    "type": "string"
+                },
+                "participant_kind": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.CreateLocationInput": {
             "type": "object",
             "required": [
-                "date",
                 "latitude",
                 "longitude",
-                "place_name",
-                "source"
+                "place_name"
             ],
             "properties": {
                 "date": {
                     "type": "string"
                 },
                 "end_date": {
+                    "type": "string"
+                },
+                "end_historical": {
+                    "$ref": "#/definitions/handlers.HistoricalDateInput"
+                },
+                "event_id": {
                     "type": "string"
                 },
                 "latitude": {
@@ -45326,11 +47160,26 @@
                 "note": {
                     "type": "string"
                 },
+                "place_id": {
+                    "type": "string"
+                },
                 "place_name": {
+                    "type": "string"
+                },
+                "route_geojson": {
                     "type": "string"
                 },
                 "source": {
                     "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "start_historical": {
+                    "$ref": "#/definitions/handlers.HistoricalDateInput"
                 }
             }
         },
@@ -45340,20 +47189,47 @@
                 "name"
             ],
             "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.PersonAliasInput"
+                    }
+                },
                 "bio": {
                     "type": "string"
                 },
                 "birth_date": {
                     "type": "string"
                 },
+                "birth_historical": {
+                    "$ref": "#/definitions/handlers.HistoricalDateInput"
+                },
+                "change_summary": {
+                    "type": "string"
+                },
                 "death_date": {
                     "type": "string"
+                },
+                "death_historical": {
+                    "$ref": "#/definitions/handlers.HistoricalDateInput"
                 },
                 "is_public": {
                     "type": "boolean"
                 },
                 "name": {
                     "type": "string"
+                },
+                "polity_id": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
                 },
                 "tags": {
                     "type": "array",
@@ -45531,6 +47407,29 @@
             "properties": {
                 "data": {
                     "$ref": "#/definitions/debate_voting.VoteStats"
+                }
+            }
+        },
+        "handlers.DuplicateReportInput": {
+            "type": "object",
+            "required": [
+                "reason",
+                "source_entity_id",
+                "target_entity_id",
+                "target_kind"
+            ],
+            "properties": {
+                "reason": {
+                    "type": "string"
+                },
+                "source_entity_id": {
+                    "type": "string"
+                },
+                "target_entity_id": {
+                    "type": "string"
+                },
+                "target_kind": {
+                    "type": "string"
                 }
             }
         },
@@ -45778,6 +47677,334 @@
                 }
             }
         },
+        "handlers.FusedTrajectoryStopDTO": {
+            "type": "object",
+            "properties": {
+                "age_at_stop": {
+                    "type": "integer"
+                },
+                "date_display": {
+                    "type": "string"
+                },
+                "end_display": {
+                    "type": "string"
+                },
+                "event_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "place_id": {
+                    "type": "string"
+                },
+                "place_name": {
+                    "type": "string"
+                },
+                "route_geojson": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "source_kind": {
+                    "description": "manual / event",
+                    "type": "string"
+                },
+                "start_sort_key": {
+                    "type": "integer"
+                },
+                "start_year": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.HistoricalDateInput": {
+            "type": "object",
+            "properties": {
+                "calendar_text": {
+                    "type": "string"
+                },
+                "circa": {
+                    "type": "boolean"
+                },
+                "day": {
+                    "type": "integer"
+                },
+                "month": {
+                    "type": "integer"
+                },
+                "precision": {
+                    "type": "string"
+                },
+                "season": {
+                    "type": "string"
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.ImportEventItem": {
+            "type": "object",
+            "properties": {
+                "calendar_text": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "circa": {
+                    "type": "boolean"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "end_year": {
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "location": {
+                    "type": "string"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "person_keys": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "place_key": {
+                    "type": "string"
+                },
+                "polity_key": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "start_day": {
+                    "type": "integer"
+                },
+                "start_month": {
+                    "type": "integer"
+                },
+                "start_season": {
+                    "type": "string"
+                },
+                "start_year": {
+                    "type": "integer"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ImportPackagePayload": {
+            "type": "object",
+            "properties": {
+                "csv_text": {
+                    "type": "string"
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ImportEventItem"
+                    }
+                },
+                "format": {
+                    "description": "json / csv",
+                    "type": "string"
+                },
+                "persons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ImportPersonItem"
+                    }
+                },
+                "places": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ImportPlaceItem"
+                    }
+                },
+                "polities": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ImportPolityItem"
+                    }
+                },
+                "relations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ImportRelationItem"
+                    }
+                },
+                "resolutions": {
+                    "description": "key -\u003e skip / supplement / create_new",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ImportPersonItem": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "bio": {
+                    "type": "string"
+                },
+                "birth_year": {
+                    "type": "integer"
+                },
+                "death_year": {
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.ImportPlaceItem": {
+            "type": "object",
+            "properties": {
+                "canonical_name": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "modern_admin_path": {
+                    "type": "string"
+                },
+                "modern_name": {
+                    "type": "string"
+                },
+                "place_type": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                }
+            }
+        },
+        "handlers.ImportPolityItem": {
+            "type": "object",
+            "properties": {
+                "color_hex": {
+                    "type": "string"
+                },
+                "end_year": {
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "polity_type": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "start_year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.ImportRelationItem": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "relation_type": {
+                    "type": "string"
+                },
+                "source_key": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "target_key": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.LoginInput": {
             "type": "object",
             "required": [
@@ -45789,6 +48016,30 @@
                     "type": "string"
                 },
                 "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.MergeEntitiesInput": {
+            "type": "object",
+            "required": [
+                "reason",
+                "source_id",
+                "target_id",
+                "target_kind"
+            ],
+            "properties": {
+                "reason": {
+                    "type": "string"
+                },
+                "source_id": {
+                    "type": "string"
+                },
+                "target_id": {
+                    "type": "string"
+                },
+                "target_kind": {
+                    "description": "person / polity / place / event",
                     "type": "string"
                 }
             }
@@ -46036,6 +48287,20 @@
                 }
             }
         },
+        "handlers.PersonAliasInput": {
+            "type": "object",
+            "required": [
+                "alias"
+            ],
+            "properties": {
+                "alias": {
+                    "type": "string"
+                },
+                "alias_type": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.PersonLocationListResponse": {
             "type": "object",
             "properties": {
@@ -46052,6 +48317,32 @@
             "properties": {
                 "data": {
                     "$ref": "#/definitions/model.PersonLocation"
+                }
+            }
+        },
+        "handlers.PlaceNamePeriodInput": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "era_label": {
+                    "type": "string"
+                },
+                "is_modern": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "polity_id": {
+                    "type": "string"
+                },
+                "valid_from_year": {
+                    "type": "integer"
+                },
+                "valid_to_year": {
+                    "type": "integer"
                 }
             }
         },
@@ -46286,6 +48577,14 @@
             ],
             "properties": {
                 "password": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.RevertEntityRevisionInput": {
+            "type": "object",
+            "properties": {
+                "change_summary": {
                     "type": "string"
                 }
             }
@@ -46596,6 +48895,15 @@
                 }
             }
         },
+        "handlers.TimelineDataResponse": {
+            "type": "object",
+            "properties": {
+                "data": {},
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.TimelineEventListResponse": {
             "type": "object",
             "properties": {
@@ -46624,6 +48932,41 @@
             "properties": {
                 "data": {
                     "$ref": "#/definitions/handlers.timelineEventDTO"
+                }
+            }
+        },
+        "handlers.TimelinePagedListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {},
+                "limit": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.TimelineParticipantDTO": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "participant_id": {
+                    "type": "string"
+                },
+                "participant_kind": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
                 }
             }
         },
@@ -46686,6 +49029,35 @@
                 }
             }
         },
+        "handlers.TimelineRelationViewDTO": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "other_event_id": {
+                    "type": "string"
+                },
+                "other_title": {
+                    "type": "string"
+                },
+                "other_year": {
+                    "type": "integer"
+                },
+                "relation_type": {
+                    "type": "string"
+                },
+                "source_event_id": {
+                    "type": "string"
+                },
+                "target_event_id": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.TimelineRevisionListResponse": {
             "type": "object",
             "properties": {
@@ -46694,6 +49066,41 @@
                     "items": {
                         "$ref": "#/definitions/handlers.timelineRevisionDTO"
                     }
+                }
+            }
+        },
+        "handlers.TimelineSetProtectionInput": {
+            "type": "object",
+            "required": [
+                "protection_level"
+            ],
+            "properties": {
+                "protection_level": {
+                    "description": "open / protected",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.TimelineSourceInput": {
+            "type": "object",
+            "required": [
+                "title"
+            ],
+            "properties": {
+                "quote": {
+                    "type": "string"
+                },
+                "source_type": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "volume": {
+                    "type": "string"
                 }
             }
         },
@@ -46725,6 +49132,44 @@
                 }
             }
         },
+        "handlers.UpdateGeoFeatureInput": {
+            "type": "object",
+            "required": [
+                "change_summary",
+                "geojson",
+                "sources"
+            ],
+            "properties": {
+                "change_note": {
+                    "type": "string"
+                },
+                "change_summary": {
+                    "type": "string"
+                },
+                "effective_mode": {
+                    "description": "current / split_from_year / custom",
+                    "type": "string"
+                },
+                "geojson": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "split_year": {
+                    "type": "integer"
+                },
+                "valid_from_year": {
+                    "type": "integer"
+                },
+                "valid_to_year": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.UpdateUserRoleInput": {
             "type": "object",
             "properties": {
@@ -46742,6 +49187,189 @@
                     "example": "https://cdn.example.com/uploads/file.png"
                 }
             }
+        },
+        "handlers.UpsertCollectionInput": {
+            "type": "object",
+            "required": [
+                "title"
+            ],
+            "properties": {
+                "change_summary": {
+                    "type": "string"
+                },
+                "cover_year_end": {
+                    "type": "integer"
+                },
+                "cover_year_start": {
+                    "type": "integer"
+                },
+                "default_view_mode": {
+                    "type": "string"
+                },
+                "slug": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "subtitle": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.UpsertCollectionItemInput": {
+            "type": "object",
+            "required": [
+                "event_id",
+                "track_id"
+            ],
+            "properties": {
+                "curator_note": {
+                    "type": "string"
+                },
+                "event_id": {
+                    "type": "string"
+                },
+                "sort_order": {
+                    "type": "integer"
+                },
+                "track_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.UpsertEventRelationInput": {
+            "type": "object",
+            "required": [
+                "target_event_id"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "relation_type": {
+                    "description": "causes / precedes / triggers / relates_to",
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "target_event_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.UpsertPlaceInput": {
+            "type": "object",
+            "required": [
+                "canonical_name",
+                "latitude",
+                "longitude",
+                "modern_name"
+            ],
+            "properties": {
+                "canonical_name": {
+                    "type": "string"
+                },
+                "change_summary": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number",
+                    "maximum": 90,
+                    "minimum": -90
+                },
+                "longitude": {
+                    "type": "number",
+                    "maximum": 180,
+                    "minimum": -180
+                },
+                "modern_admin_path": {
+                    "type": "string"
+                },
+                "modern_name": {
+                    "type": "string"
+                },
+                "names": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.PlaceNamePeriodInput"
+                    }
+                },
+                "place_type": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                }
+            }
+        },
+        "handlers.UpsertPolityInput": {
+            "type": "object",
+            "required": [
+                "end_year",
+                "name",
+                "start_year"
+            ],
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "capital_place_id": {
+                    "type": "string"
+                },
+                "change_summary": {
+                    "type": "string"
+                },
+                "color_hex": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "end_year": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "polity_type": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineSourceInput"
+                    }
+                },
+                "start_year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.UpsertTrackInput": {
+            "type": "object"
         },
         "handlers.UserListResponse": {
             "type": "object",
@@ -47506,6 +50134,96 @@
                 }
             }
         },
+        "handlers.personLocationDTO": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "end_sort_key": {
+                    "type": "integer"
+                },
+                "end_year": {
+                    "type": "integer"
+                },
+                "event_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "import_batch_id": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "person": {
+                    "$ref": "#/definitions/model.TimelinePerson"
+                },
+                "person_id": {
+                    "type": "string"
+                },
+                "place_id": {
+                    "type": "string"
+                },
+                "place_name": {
+                    "type": "string"
+                },
+                "route_geojson": {
+                    "type": "string"
+                },
+                "source": {
+                    "description": "来源/参考资料（必填）",
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "start_calendar_text": {
+                    "type": "string"
+                },
+                "start_circa": {
+                    "type": "boolean"
+                },
+                "start_day": {
+                    "type": "integer"
+                },
+                "start_month": {
+                    "type": "integer"
+                },
+                "start_precision": {
+                    "type": "string"
+                },
+                "start_season": {
+                    "type": "string"
+                },
+                "start_sort_key": {
+                    "type": "integer"
+                },
+                "start_year": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.podcastEpisodeBookmarkInput": {
             "type": "object",
             "required": [
@@ -47558,7 +50276,16 @@
         "handlers.timelineEventDTO": {
             "type": "object",
             "properties": {
+                "alternative_dates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.TimelineAlternativeDate"
+                    }
+                },
                 "category": {
+                    "type": "string"
+                },
+                "category_label": {
                     "type": "string"
                 },
                 "content": {
@@ -47567,17 +50294,53 @@
                 "created_at": {
                     "type": "string"
                 },
+                "date_display": {
+                    "type": "string"
+                },
                 "description": {
                     "type": "string"
                 },
+                "end_calendar_text": {
+                    "type": "string"
+                },
+                "end_circa": {
+                    "type": "boolean"
+                },
                 "end_date": {
                     "type": "string"
+                },
+                "end_day": {
+                    "type": "integer"
+                },
+                "end_month": {
+                    "type": "integer"
+                },
+                "end_precision": {
+                    "type": "string"
+                },
+                "end_season": {
+                    "type": "string"
+                },
+                "end_sort_key": {
+                    "type": "integer"
+                },
+                "end_year": {
+                    "type": "integer"
                 },
                 "event_date": {
                     "type": "string"
                 },
                 "id": {
                     "type": "string"
+                },
+                "import_batch_id": {
+                    "type": "string"
+                },
+                "incoming_links": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineRelationViewDTO"
+                    }
                 },
                 "is_public": {
                     "type": "boolean"
@@ -47593,9 +50356,75 @@
                 "longitude": {
                     "type": "number"
                 },
+                "outgoing_links": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineRelationViewDTO"
+                    }
+                },
+                "parent_event_id": {
+                    "type": "string"
+                },
+                "participants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TimelineParticipantDTO"
+                    }
+                },
+                "place": {
+                    "$ref": "#/definitions/model.TimelinePlace"
+                },
+                "place_id": {
+                    "type": "string"
+                },
+                "polity": {
+                    "$ref": "#/definitions/model.TimelinePolity"
+                },
+                "polity_id": {
+                    "type": "string"
+                },
+                "protection_level": {
+                    "type": "string"
+                },
+                "redirect_to": {
+                    "type": "string"
+                },
+                "redirected_from": {
+                    "type": "string"
+                },
                 "source": {
                     "description": "来源/参考资料（必填）",
                     "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "start_calendar_text": {
+                    "type": "string"
+                },
+                "start_circa": {
+                    "type": "boolean"
+                },
+                "start_day": {
+                    "type": "integer"
+                },
+                "start_month": {
+                    "type": "integer"
+                },
+                "start_precision": {
+                    "type": "string"
+                },
+                "start_season": {
+                    "type": "string"
+                },
+                "start_sort_key": {
+                    "type": "integer"
+                },
+                "start_year": {
+                    "type": "integer"
                 },
                 "tags": {
                     "type": "array",
@@ -47620,19 +50449,70 @@
         "handlers.timelinePersonDTO": {
             "type": "object",
             "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.TimelinePersonAlias"
+                    }
+                },
                 "bio": {
                     "type": "string"
+                },
+                "birth_calendar_text": {
+                    "type": "string"
+                },
+                "birth_circa": {
+                    "type": "boolean"
                 },
                 "birth_date": {
                     "type": "string"
                 },
+                "birth_day": {
+                    "type": "integer"
+                },
+                "birth_month": {
+                    "type": "integer"
+                },
+                "birth_precision": {
+                    "type": "string"
+                },
+                "birth_sort_key": {
+                    "type": "integer"
+                },
+                "birth_year": {
+                    "type": "integer"
+                },
                 "created_at": {
                     "type": "string"
+                },
+                "death_calendar_text": {
+                    "type": "string"
+                },
+                "death_circa": {
+                    "type": "boolean"
                 },
                 "death_date": {
                     "type": "string"
                 },
+                "death_day": {
+                    "type": "integer"
+                },
+                "death_month": {
+                    "type": "integer"
+                },
+                "death_precision": {
+                    "type": "string"
+                },
+                "death_sort_key": {
+                    "type": "integer"
+                },
+                "death_year": {
+                    "type": "integer"
+                },
                 "id": {
+                    "type": "string"
+                },
+                "import_batch_id": {
                     "type": "string"
                 },
                 "is_public": {
@@ -47641,16 +50521,52 @@
                 "locations": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/model.PersonLocation"
+                        "$ref": "#/definitions/handlers.personLocationDTO"
                     }
+                },
+                "matched_alias": {
+                    "type": "string"
                 },
                 "name": {
                     "type": "string"
+                },
+                "participated_events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.timelineEventDTO"
+                    }
+                },
+                "polity": {
+                    "$ref": "#/definitions/model.TimelinePolity"
+                },
+                "polity_id": {
+                    "type": "string"
+                },
+                "protection_level": {
+                    "type": "string"
+                },
+                "redirect_to": {
+                    "type": "string"
+                },
+                "redirected_from": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
                 },
                 "tags": {
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                },
+                "trajectory": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.FusedTrajectoryStopDTO"
                     }
                 },
                 "updated_at": {
@@ -47697,6 +50613,9 @@
                 "category": {
                     "type": "string"
                 },
+                "change_summary": {
+                    "type": "string"
+                },
                 "content": {
                     "type": "string"
                 },
@@ -47738,6 +50657,12 @@
                 },
                 "source": {
                     "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
                 },
                 "tags": {
                     "type": "array",
@@ -50164,7 +53089,19 @@
                 "end_date": {
                     "type": "string"
                 },
+                "end_sort_key": {
+                    "type": "integer"
+                },
+                "end_year": {
+                    "type": "integer"
+                },
+                "event_id": {
+                    "type": "string"
+                },
                 "id": {
+                    "type": "string"
+                },
+                "import_batch_id": {
                     "type": "string"
                 },
                 "latitude": {
@@ -50182,12 +53119,48 @@
                 "person_id": {
                     "type": "string"
                 },
+                "place_id": {
+                    "type": "string"
+                },
                 "place_name": {
+                    "type": "string"
+                },
+                "route_geojson": {
                     "type": "string"
                 },
                 "source": {
                     "description": "来源/参考资料（必填）",
                     "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "start_calendar_text": {
+                    "type": "string"
+                },
+                "start_circa": {
+                    "type": "boolean"
+                },
+                "start_day": {
+                    "type": "integer"
+                },
+                "start_month": {
+                    "type": "integer"
+                },
+                "start_precision": {
+                    "type": "string"
+                },
+                "start_season": {
+                    "type": "string"
+                },
+                "start_sort_key": {
+                    "type": "integer"
+                },
+                "start_year": {
+                    "type": "integer"
                 },
                 "updated_at": {
                     "type": "string"
@@ -50983,22 +53956,128 @@
                 }
             }
         },
-        "model.TimelinePerson": {
+        "model.TimelineAlternativeDate": {
             "type": "object",
             "properties": {
-                "bio": {
-                    "type": "string"
-                },
-                "birth_date": {
+                "calendar_text": {
                     "type": "string"
                 },
                 "created_at": {
                     "type": "string"
                 },
+                "end_year": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "description": "如：《竹书纪年》说",
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "start_circa": {
+                    "type": "boolean"
+                },
+                "start_day": {
+                    "type": "integer"
+                },
+                "start_month": {
+                    "type": "integer"
+                },
+                "start_precision": {
+                    "type": "string"
+                },
+                "start_season": {
+                    "type": "string"
+                },
+                "start_year": {
+                    "type": "integer"
+                },
+                "target_id": {
+                    "type": "string"
+                },
+                "target_kind": {
+                    "description": "event / person_birth / person_death",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.TimelinePerson": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.TimelinePersonAlias"
+                    }
+                },
+                "bio": {
+                    "type": "string"
+                },
+                "birth_calendar_text": {
+                    "type": "string"
+                },
+                "birth_circa": {
+                    "type": "boolean"
+                },
+                "birth_date": {
+                    "type": "string"
+                },
+                "birth_day": {
+                    "type": "integer"
+                },
+                "birth_month": {
+                    "type": "integer"
+                },
+                "birth_precision": {
+                    "type": "string"
+                },
+                "birth_sort_key": {
+                    "type": "integer"
+                },
+                "birth_year": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "death_calendar_text": {
+                    "type": "string"
+                },
+                "death_circa": {
+                    "type": "boolean"
+                },
                 "death_date": {
                     "type": "string"
                 },
+                "death_day": {
+                    "type": "integer"
+                },
+                "death_month": {
+                    "type": "integer"
+                },
+                "death_precision": {
+                    "type": "string"
+                },
+                "death_sort_key": {
+                    "type": "integer"
+                },
+                "death_year": {
+                    "type": "integer"
+                },
                 "id": {
+                    "type": "string"
+                },
+                "import_batch_id": {
                     "type": "string"
                 },
                 "is_public": {
@@ -51013,11 +54092,211 @@
                 "name": {
                     "type": "string"
                 },
+                "polity_id": {
+                    "type": "string"
+                },
+                "protection_level": {
+                    "type": "string"
+                },
+                "redirect_to": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
                 "tags": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/model.User"
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.TimelinePersonAlias": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "type": "string"
+                },
+                "alias_type": {
+                    "description": "given / courtesy / posthumous / title / other",
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "person_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.TimelinePlace": {
+            "type": "object",
+            "properties": {
+                "canonical_name": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "import_batch_id": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "modern_admin_path": {
+                    "type": "string"
+                },
+                "modern_name": {
+                    "type": "string"
+                },
+                "names": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.TimelinePlaceName"
+                    }
+                },
+                "place_type": {
+                    "description": "capital / settlement / pass / battlefield / river / region",
+                    "type": "string"
+                },
+                "protection_level": {
+                    "type": "string"
+                },
+                "redirect_to": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/model.User"
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.TimelinePlaceName": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "era_label": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_modern": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "place_id": {
+                    "type": "string"
+                },
+                "polity_id": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "valid_from_year": {
+                    "type": "integer"
+                },
+                "valid_to_year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.TimelinePolity": {
+            "type": "object",
+            "properties": {
+                "capital_place_id": {
+                    "type": "string"
+                },
+                "color_hex": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "end_year": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "import_batch_id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "polity_type": {
+                    "description": "dynasty / state / regime / confederation",
+                    "type": "string"
+                },
+                "protection_level": {
+                    "type": "string"
+                },
+                "redirect_to": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "start_year": {
+                    "type": "integer"
                 },
                 "updated_at": {
                     "type": "string"

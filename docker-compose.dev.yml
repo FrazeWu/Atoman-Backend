@@ -2,7 +2,7 @@ name: atoman-dev
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgis/postgis:16-3.5-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: atoman
@@ -42,7 +42,7 @@ services:
       retries: 20
 
   db-init:
-    image: postgres:16-alpine
+    image: postgis/postgis:16-3.5-alpine
     depends_on:
       postgres:
         condition: service_healthy

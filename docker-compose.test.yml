@@ -2,7 +2,7 @@ name: atoman-test
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgis/postgis:16-3.5-alpine
     environment:
       POSTGRES_USER: atoman_test
       POSTGRES_PASSWORD: atoman_test

@@ -3,6 +3,9 @@ package main
 import (
 	"log"
 
+	"atoman/internal/model"
+	timelinecore "atoman/internal/timeline"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -21,5 +24,16 @@ ON CONFLICT (key) DO NOTHING`)
 	log.Println("Running internal RSS feed source backfill...")
 	backfillInternalRSSFeedSources(db)
 	ensureSoftDeleteColumns(db)
-	return bootstrapOwnerFromEnv(db)
+	if err := bootstrapOwnerFromEnv(db); err != nil {
+		return err
+	}
+	var firstUser model.User
+	curatorID := uuid.Nil
+	if err := db.Order("created_at ASC").First(&firstUser).Error; err == nil {
+		curatorID = firstUser.UUID
+	}
+	if err := timelinecore.EnsureSpringAutumnBaseline(db, curatorID); err != nil {
+		log.Printf("WARN: failed to seed Spring & Autumn timeline baseline: %v", err)
+	}
+	return nil
 }

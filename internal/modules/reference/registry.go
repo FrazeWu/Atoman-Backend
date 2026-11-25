@@ -231,12 +231,26 @@ func (r *Registry) Resolve(viewer Viewer, targetType string, id uuid.UUID) (Targ
 		if err := query.First(&row, "id = ?", id).Error; err != nil {
 			return Target{}, targetError(err)
 		}
-		return target(targetType, row.ID, row.Name, "timeline", "/person/"+row.ID.String()), nil
+		if row.RedirectTo != nil {
+			var redirected model.TimelinePerson
+			if err := visiblePublicOwned(r.db, viewer).First(&redirected, "id = ?", *row.RedirectTo).Error; err == nil {
+				row = redirected
+			}
+		}
+		t := target(targetType, row.ID, row.Name, "timeline", "/person/"+row.ID.String())
+		t.Excerpt = firstReferenceExcerpt(160, row.Bio)
+		return t, nil
 	case "event":
 		var row model.TimelineEvent
 		query := visiblePublicOwned(r.db, viewer)
 		if err := query.First(&row, "id = ?", id).Error; err != nil {
 			return Target{}, targetError(err)
+		}
+		if row.RedirectTo != nil {
+			var redirected model.TimelineEvent
+			if err := visiblePublicOwned(r.db, viewer).First(&redirected, "id = ?", *row.RedirectTo).Error; err == nil {
+				row = redirected
+			}
 		}
 		t := target(targetType, row.ID, row.Title, "timeline", "/?event="+row.ID.String())
 		if strings.TrimSpace(row.Source) != "" {
@@ -246,6 +260,42 @@ func (r *Registry) Resolve(viewer Viewer, targetType string, id uuid.UUID) (Targ
 		}
 		t.Excerpt = firstReferenceExcerpt(160, row.Description, row.Content)
 		t.PublishedAt = nonZeroTimePtr(row.EventDate)
+		return t, nil
+	case "timeline_collection":
+		var row model.TimelineCollection
+		if err := r.db.First(&row, "id = ?", id).Error; err != nil {
+			return Target{}, targetError(err)
+		}
+		t := target(targetType, row.ID, row.Title, "timeline", "/?collection="+row.ID.String())
+		t.Excerpt = firstReferenceExcerpt(160, row.Subtitle, row.Summary)
+		return t, nil
+	case "timeline_place":
+		var row model.TimelinePlace
+		if err := r.db.First(&row, "id = ?", id).Error; err != nil {
+			return Target{}, targetError(err)
+		}
+		if row.RedirectTo != nil {
+			var redirected model.TimelinePlace
+			if err := r.db.First(&redirected, "id = ?", *row.RedirectTo).Error; err == nil {
+				row = redirected
+			}
+		}
+		t := target(targetType, row.ID, row.CanonicalName+" · 今"+row.ModernName, "timeline", "/gazetteer?place="+row.ID.String())
+		t.Excerpt = firstReferenceExcerpt(160, row.Description, row.ModernAdminPath)
+		return t, nil
+	case "timeline_polity":
+		var row model.TimelinePolity
+		if err := r.db.First(&row, "id = ?", id).Error; err != nil {
+			return Target{}, targetError(err)
+		}
+		if row.RedirectTo != nil {
+			var redirected model.TimelinePolity
+			if err := r.db.First(&redirected, "id = ?", *row.RedirectTo).Error; err == nil {
+				row = redirected
+			}
+		}
+		t := target(targetType, row.ID, row.Name, "timeline", "/gazetteer?polity="+row.ID.String())
+		t.Excerpt = firstReferenceExcerpt(160, row.Description)
 		return t, nil
 	case "channel":
 		var row model.Channel
@@ -449,11 +499,32 @@ func (r *Registry) searchResourceTargets(viewer Viewer, targetType, search strin
 			query = query.Where("posts.visibility IN ? OR "+contentmodule.VideoAuthorColumn(r.db)+" = ?", []string{"", "public"}, viewer.UserID)
 		}
 	case "person":
-		query = visiblePublicOwned(r.db.Model(&model.TimelinePerson{}).Where("LOWER(timeline_persons.name) LIKE ? ESCAPE '\\'", like), viewer).
-			Select("timeline_persons.id, timeline_persons.name AS label")
+		if r.db.Migrator().HasTable(&model.TimelinePersonAlias{}) {
+			var aliasIDs []uuid.UUID
+			_ = r.db.Model(&model.TimelinePersonAlias{}).Where("LOWER(alias) LIKE ? ESCAPE '\\'", like).Pluck("person_id", &aliasIDs).Error
+			base := visiblePublicOwned(r.db.Model(&model.TimelinePerson{}).Where("redirect_to IS NULL"), viewer)
+			if len(aliasIDs) > 0 {
+				query = base.Where("LOWER(timeline_persons.name) LIKE ? ESCAPE '\\' OR timeline_persons.id IN ?", like, aliasIDs)
+			} else {
+				query = base.Where("LOWER(timeline_persons.name) LIKE ? ESCAPE '\\'", like)
+			}
+			query = query.Select("timeline_persons.id, timeline_persons.name AS label")
+		} else {
+			query = visiblePublicOwned(r.db.Model(&model.TimelinePerson{}).Where("redirect_to IS NULL AND LOWER(timeline_persons.name) LIKE ? ESCAPE '\\'", like), viewer).
+				Select("timeline_persons.id, timeline_persons.name AS label")
+		}
 	case "event":
-		query = visiblePublicOwned(r.db.Model(&model.TimelineEvent{}).Where("LOWER(timeline_events.title) LIKE ? ESCAPE '\\'", like), viewer).
+		query = visiblePublicOwned(r.db.Model(&model.TimelineEvent{}).Where("redirect_to IS NULL AND LOWER(timeline_events.title) LIKE ? ESCAPE '\\'", like), viewer).
 			Select("timeline_events.id, timeline_events.title AS label")
+	case "timeline_collection":
+		query = r.db.Model(&model.TimelineCollection{}).Where("LOWER(timeline_collections.title) LIKE ? ESCAPE '\\'", like).
+			Select("timeline_collections.id, timeline_collections.title AS label")
+	case "timeline_place":
+		query = r.db.Model(&model.TimelinePlace{}).Where("redirect_to IS NULL AND (LOWER(timeline_places.canonical_name) LIKE ? ESCAPE '\\' OR LOWER(timeline_places.modern_name) LIKE ? ESCAPE '\\')", like, like).
+			Select("timeline_places.id, timeline_places.canonical_name AS label")
+	case "timeline_polity":
+		query = r.db.Model(&model.TimelinePolity{}).Where("redirect_to IS NULL AND LOWER(timeline_polities.name) LIKE ? ESCAPE '\\'", like).
+			Select("timeline_polities.id, timeline_polities.name AS label")
 	case "channel":
 		query = visibleBlogChannels(r.db, r.db.Model(&model.Channel{}), viewer).
 			Where("LOWER(channels.name) LIKE ? ESCAPE '\\' OR LOWER(channels.slug) LIKE ? ESCAPE '\\'", like, like).
@@ -506,6 +577,12 @@ func (r *Registry) searchResourceTargets(viewer Viewer, targetType, search strin
 		rankingColumns = []string{"timeline_persons.name"}
 	case "event":
 		rankingColumns = []string{"timeline_events.title"}
+	case "timeline_collection":
+		rankingColumns = []string{"timeline_collections.title"}
+	case "timeline_place":
+		rankingColumns = []string{"timeline_places.canonical_name", "timeline_places.modern_name"}
+	case "timeline_polity":
+		rankingColumns = []string{"timeline_polities.name"}
 	case "channel":
 		rankingColumns = []string{"channels.name", "channels.slug"}
 	case "collection":
@@ -572,6 +649,12 @@ func searchTargetLocation(targetType string, row searchTargetRow) (string, strin
 		return "timeline", "/person/" + row.ID.String()
 	case "event":
 		return "timeline", "/?event=" + row.ID.String()
+	case "timeline_collection":
+		return "timeline", "/?collection=" + row.ID.String()
+	case "timeline_place":
+		return "timeline", "/gazetteer?place=" + row.ID.String()
+	case "timeline_polity":
+		return "timeline", "/gazetteer?polity=" + row.ID.String()
 	case "channel":
 		return "blog", "/channel/" + row.Slug
 	case "collection":
@@ -675,9 +758,15 @@ func (r *Registry) searchResourceIDs(viewer Viewer, targetType, search string, l
 		idColumn = "videos.video_id"
 		createdAtColumn = "videos.created_at"
 	case "person":
-		query = visiblePublicOwned(r.db.Model(&model.TimelinePerson{}).Where("LOWER(name) LIKE ? ESCAPE '\\'", like), viewer)
+		query = visiblePublicOwned(r.db.Model(&model.TimelinePerson{}).Where("redirect_to IS NULL AND LOWER(name) LIKE ? ESCAPE '\\'", like), viewer)
 	case "event":
-		query = visiblePublicOwned(r.db.Model(&model.TimelineEvent{}).Where("LOWER(title) LIKE ? ESCAPE '\\'", like), viewer)
+		query = visiblePublicOwned(r.db.Model(&model.TimelineEvent{}).Where("redirect_to IS NULL AND LOWER(title) LIKE ? ESCAPE '\\'", like), viewer)
+	case "timeline_collection":
+		query = r.db.Model(&model.TimelineCollection{}).Where("LOWER(title) LIKE ? ESCAPE '\\'", like)
+	case "timeline_place":
+		query = r.db.Model(&model.TimelinePlace{}).Where("redirect_to IS NULL AND (LOWER(canonical_name) LIKE ? ESCAPE '\\' OR LOWER(modern_name) LIKE ? ESCAPE '\\')", like, like)
+	case "timeline_polity":
+		query = r.db.Model(&model.TimelinePolity{}).Where("redirect_to IS NULL AND LOWER(name) LIKE ? ESCAPE '\\'", like)
 	case "channel":
 		query = visibleBlogChannels(r.db, r.db.Model(&model.Channel{}), viewer).
 			Where("LOWER(channels.name) LIKE ? ESCAPE '\\' OR LOWER(channels.slug) LIKE ? ESCAPE '\\'", like, like)

@@ -473,6 +473,14 @@ func preparePostgresExtensions(db *gorm.DB) error {
 	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS ltree").Error; err != nil {
 		return fmt.Errorf("enable ltree extension: %w", err)
 	}
+	for _, ext := range []string{"postgis", "pg_trgm"} {
+		var available int64
+		if err := db.Raw("SELECT COUNT(*) FROM pg_available_extensions WHERE name = ?", ext).Scan(&available).Error; err == nil && available > 0 {
+			if err := db.Exec("CREATE EXTENSION IF NOT EXISTS " + ext + " SCHEMA public").Error; err != nil {
+				return fmt.Errorf("enable %s extension: %w", ext, err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -519,6 +527,14 @@ func MigrateSchema(db *gorm.DB) error {
 		&model.CommentTimeAnchor{}, &model.CommentPublishRecord{}, &model.ContentReference{},
 		&model.TimelineEvent{}, &model.TimelinePerson{}, &model.PersonLocation{},
 		&model.TimelineRevisionProposal{}, &model.TimelineRevision{},
+		&model.TimelinePolity{}, &model.TimelinePolityAlias{},
+		&model.TimelinePlace{}, &model.TimelinePlaceName{},
+		&model.TimelineAlternativeDate{}, &model.TimelineEventRelation{}, &model.TimelineEventParticipant{},
+		&model.TimelinePersonAlias{},
+		&model.TimelineCollection{}, &model.TimelineCollectionTrack{}, &model.TimelineCollectionItem{},
+		&model.TimelineEntityRevision{}, &model.TimelineDuplicateReport{}, &model.TimelineMergeLog{},
+		&model.TimelineImportBatch{},
+		&model.TimelineGeoLayer{}, &model.TimelineGeoFeature{},
 	}
 	if !db.Migrator().HasTable(&model.ForumDraft{}) {
 		models = append(models, &model.ForumDraft{})
@@ -548,6 +564,7 @@ func MigrateSchema(db *gorm.DB) error {
 		{"feed subscription management migration", migrations.RunFeedSubscriptionManagementMigration},
 		{"reputation indexes migration", migrations.RunReputationIndexes},
 		{"debate structured migration", migrations.RunDebateStructuredMigration},
+		{"timeline wiki migration", migrations.RunTimelineWikiMigration},
 	}
 	for _, step := range steps {
 		if err := step.run(db); err != nil {
