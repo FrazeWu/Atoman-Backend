@@ -5,6 +5,7 @@ package papersworker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"golang.org/x/sys/unix"
@@ -31,10 +32,17 @@ type ArchiveFetcher interface {
 	FetchArchive(context.Context, string) (string, error)
 }
 
+// VerifiedArchiveOpener is the privileged signed-cache boundary. It must
+// return a fully verified, rewound read-only descriptor; a returned error
+// never permits a fallback to a less restrictive local archive.
+type VerifiedArchiveOpener interface {
+	OpenVerifiedArchive(context.Context, string) (*os.File, papersassets.Environment, error)
+}
 type Config struct {
 	WorkRoot         string // private persistent P0 workspace, not HTTP-supplied
 	Store            papersassets.CompileAssetReader
 	ArchivePath      string                    // trusted operator-pinned Docker export .tar
+	VerifiedArchive  VerifiedArchiveOpener     // production signed cache; mutually exclusive with legacy fetcher
 	ArchiveFetcher   ArchiveFetcher            // optional P0 signed-release cache
 	PDFPublisher     papersassets.PDFPublisher // separately scoped private result gateway
 	EnableXeLaTeX    bool
@@ -61,7 +69,7 @@ type Config struct {
 type Executor struct{ cfg Config }
 
 func New(cfg Config) (*Executor, error) {
-	if cfg.Store == nil || cfg.Timeout < time.Second || cfg.Timeout > 4*time.Minute ||
+	if cfg.Store == nil || (cfg.VerifiedArchive != nil && cfg.ArchiveFetcher != nil) || cfg.Timeout < time.Second || cfg.Timeout > 4*time.Minute ||
 		cfg.Limits.Validate() != nil || cfg.WrapperMemory == "" ||
 		cfg.WrapperCPUQuota == "" || cfg.WrapperTasksMax < 32 || cfg.WrapperTasksMax > 512 {
 		return nil, ErrInvalid
@@ -226,20 +234,51 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim, verified *pap
 	// failed, or the job's environment identity could silently change.
 	nextPhase("archive_fetch")
 	archivePath := e.cfg.ArchivePath
-	if e.cfg.ArchiveFetcher != nil {
-		archivePath, err = e.cfg.ArchiveFetcher.FetchArchive(ctx, c.Job.EnvironmentDigest)
+	var archive *os.File
+	var environment papersassets.Environment
+	if e.cfg.VerifiedArchive != nil {
+		// One signed release read and full archive hash per warm compile.
+		// Keep the verified descriptor until extraction completes, rather
+		// than re-opening a potentially changed pathname.
+		nextPhase("archive_verify")
+		archive, environment, err = e.cfg.VerifiedArchive.OpenVerifiedArchive(ctx, c.Job.EnvironmentDigest)
+		defer func() {
+			if archive != nil {
+				_ = archive.Close()
+			}
+		}()
 		if err != nil {
-			return fmt.Errorf("trusted archive fetch rejected: %w", err)
+			return fmt.Errorf("trusted archive open rejected: %w", err)
 		}
-		if !filepath.IsAbs(archivePath) {
+		if archive == nil {
 			return ErrInvalid
 		}
+		info, statErr := archive.Stat()
+		raw, encodeErr := json.Marshal(environment)
+		flags, flagErr := unix.FcntlInt(archive.Fd(), unix.F_GETFL, 0)
+		if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 != 0 || info.Size() < 1 || info.Size() > papersassets.MaxTrustedArchiveBytes || flagErr != nil || flags&unix.O_ACCMODE != unix.O_RDONLY || encodeErr != nil || environment.Validate() != nil || papersassets.HashBytes(raw) != c.Job.EnvironmentDigest {
+			return ErrInvalid
+		}
+		if offset, seekErr := archive.Seek(0, io.SeekCurrent); seekErr != nil || offset != 0 {
+			return ErrInvalid
+		}
+	} else {
+		if e.cfg.ArchiveFetcher != nil {
+			archivePath, err = e.cfg.ArchiveFetcher.FetchArchive(ctx, c.Job.EnvironmentDigest)
+			if err != nil {
+				return fmt.Errorf("trusted archive fetch rejected: %w", err)
+			}
+			if !filepath.IsAbs(archivePath) {
+				return ErrInvalid
+			}
+		}
+		nextPhase("archive_verify")
+		environment, err = e.cfg.Store.VerifyCompileArchive(ctx, c.Job.EnvironmentDigest, archivePath)
+		if err != nil {
+			return fmt.Errorf("environment rejected: %w", err)
+		}
 	}
-	nextPhase("archive_verify")
-	environment, err := e.cfg.Store.VerifyCompileArchive(ctx, c.Job.EnvironmentDigest, archivePath)
-	if err != nil {
-		return fmt.Errorf("environment rejected: %w", err)
-	}
+
 	if (compiler == papersassets.CompilerLuaLaTeX && !e.cfg.EnableLuaLaTeX) || (compiler == papersassets.CompilerXeLaTeX && !e.cfg.EnableXeLaTeX) || !environment.SupportsCompiler(compiler) {
 		return fmt.Errorf("%w: compiler not supported by verified environment", ErrInvalid)
 	}
@@ -283,8 +322,18 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim, verified *pap
 	// verified byte-for-byte immediately above. Do not generalize this P0
 	// extraction path to uploads or arbitrary project ZIP files.
 	nextPhase("archive_extract")
-	cmd := exec.CommandContext(ctx, e.cfg.TarBinary, "--no-same-owner", "-xf", archivePath, "-C", rootfs)
+	var cmd *exec.Cmd
+	if archive != nil {
+		cmd = exec.CommandContext(ctx, e.cfg.TarBinary, "--no-same-owner", "-xf", "-", "-C", rootfs)
+		cmd.Stdin = archive
+	} else {
+		cmd = exec.CommandContext(ctx, e.cfg.TarBinary, "--no-same-owner", "-xf", archivePath, "-C", rootfs)
+	}
 	output, err := cmd.CombinedOutput()
+	if archive != nil {
+		err = errors.Join(err, archive.Close())
+		archive = nil
+	}
 	if err != nil {
 		if len(output) > 1024 {
 			output = output[:1024]

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -44,38 +43,79 @@ func (c *TrustedArchiveCache) cachePath(digest string) (string, error) {
 	}
 	return filepath.Join(c.CacheRoot, strings.TrimPrefix(digest, "sha256:")+".tar"), nil
 }
-func verifyLocalCachedFile(ctx context.Context, file string, size int64, digest string) error {
+
+// openVerifiedLocalCachedFile hashes the complete object on every open and
+// returns that same read-only descriptor rewound to byte zero. The caller
+// owns it. Never re-open a pathname after accepting its digest.
+func openVerifiedLocalCachedFile(ctx context.Context, file string, size int64, digest string) (_ *os.File, retErr error) {
 	if ctx == nil || !digestRE.MatchString(digest) || size < 1 || size > MaxTrustedArchiveBytes {
-		return ErrInvalid
+		return nil, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	validStat := func(st os.FileInfo) bool {
+		owner, ok := st.Sys().(*syscall.Stat_t)
+		return ok && owner.Uid == uint32(os.Geteuid()) && st.Mode().IsRegular() && st.Mode().Perm()&0222 == 0 && st.Size() == size
 	}
 	st, err := os.Lstat(file)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !st.Mode().IsRegular() || st.Mode().Perm()&0222 != 0 || st.Size() != size {
-		return ErrIntegrity
+	if !validStat(st) {
+		return nil, ErrIntegrity
 	}
-	f, err := os.Open(file)
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer f.Close()
+	defer func() {
+		if retErr != nil {
+			_ = f.Close()
+		}
+	}()
 	info, err := f.Stat()
-	if err != nil || !os.SameFile(st, info) {
-		return ErrIntegrity
+	if err != nil || !os.SameFile(st, info) || !validStat(info) {
+		return nil, ErrIntegrity
 	}
 	hasher := sha256.New()
-	n, err := io.Copy(hasher, io.LimitReader(f, size+1))
+	n, err := io.Copy(hasher, io.LimitReader(contextArchiveReader{ctx: ctx, reader: f}, size+1))
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if n != size || "sha256:"+hex.EncodeToString(hasher.Sum(nil)) != digest {
+		return nil, ErrIntegrity
+	}
+	after, err := f.Stat()
+	if err != nil || !validStat(after) || !os.SameFile(info, after) || !info.ModTime().Equal(after.ModTime()) {
+		return nil, ErrIntegrity
+	}
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+type contextArchiveReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextArchiveReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
+}
+func verifyLocalCachedFile(ctx context.Context, file string, size int64, digest string) error {
+	f, err := openVerifiedLocalCachedFile(ctx, file, size, digest)
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if n != size || "sha256:"+hex.EncodeToString(hasher.Sum(nil)) != digest {
-		return ErrIntegrity
-	}
-	return nil
+	return f.Close()
 }
 
 // FetchArchive verifies the signed release BEFORE a single archive byte
@@ -83,22 +123,53 @@ func verifyLocalCachedFile(ctx context.Context, file string, size int64, digest 
 // rejected, and the partially staged temporary file is removed. Existing
 // trusted cache objects are verified and never overwritten.
 func (c *TrustedArchiveCache) FetchArchive(ctx context.Context, envDigest string) (string, error) {
-	if c == nil || c.Registry == nil || ctx == nil {
-		return "", ErrInvalid
-	}
-	release, err := c.Registry.LoadRelease(ctx, envDigest)
+	f, _, err := c.OpenVerifiedArchive(ctx, envDigest)
 	if err != nil {
 		return "", err
 	}
+	name := f.Name()
+	return name, f.Close()
+}
+
+// OpenVerifiedArchive combines signed release verification, private cache
+// installation, and byte verification. A cache hit performs exactly one full
+// digest read; a cold download is additionally checked before publication.
+// The same verified descriptor is handed to the trusted extractor.
+func (c *TrustedArchiveCache) OpenVerifiedArchive(ctx context.Context, envDigest string) (*os.File, Environment, error) {
+	if c == nil || c.Registry == nil || ctx == nil {
+		return nil, Environment{}, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, Environment{}, err
+	}
+	if _, err := NewTrustedArchiveCache(c.Registry, c.CacheRoot); err != nil {
+		return nil, Environment{}, err
+	}
+	release, err := c.Registry.LoadRelease(ctx, envDigest)
+	if err != nil {
+		return nil, Environment{}, err
+	}
+	dest, err := c.ensureArchive(ctx, release)
+	if err != nil {
+		return nil, Environment{}, err
+	}
+	f, err := openVerifiedLocalCachedFile(ctx, dest, release.Claim.ArchiveBytes, release.Claim.Environment.ArchiveDigest)
+	if err != nil {
+		return nil, Environment{}, err
+	}
+	return f, release.Claim.Environment, nil
+}
+
+// ensureArchive may only be called with the freshly verified signed release.
+// All returned paths, including an existing object or a competing writer's
+// object, must be verified by the descriptor-opening caller.
+func (c *TrustedArchiveCache) ensureArchive(ctx context.Context, release SignedArchiveRelease) (string, error) {
 	digest := release.Claim.Environment.ArchiveDigest
 	dest, err := c.cachePath(digest)
 	if err != nil {
 		return "", err
 	}
 	if _, err := os.Lstat(dest); err == nil {
-		if err := verifyLocalCachedFile(ctx, dest, release.Claim.ArchiveBytes, digest); err != nil {
-			return "", err
-		}
 		return dest, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -123,7 +194,7 @@ func (c *TrustedArchiveCache) FetchArchive(ctx context.Context, envDigest string
 	tempPath := tmp.Name()
 	defer os.Remove(tempPath)
 	hasher := sha256.New()
-	copied, copyErr := io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(content, size+1))
+	copied, copyErr := io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(contextArchiveReader{ctx: ctx, reader: content}, size+1))
 	if copyErr != nil {
 		tmp.Close()
 		return "", copyErr
@@ -151,9 +222,6 @@ func (c *TrustedArchiveCache) FetchArchive(ctx context.Context, envDigest string
 		if !errors.Is(err, os.ErrExist) {
 			return "", err
 		}
-		if err := verifyLocalCachedFile(ctx, dest, size, digest); err != nil {
-			return "", err
-		}
 		return dest, nil
 	}
 	dir, err := os.Open(c.CacheRoot)
@@ -166,9 +234,6 @@ func (c *TrustedArchiveCache) FetchArchive(ctx context.Context, envDigest string
 	}
 	if err := dir.Close(); err != nil {
 		return "", err
-	}
-	if err := verifyLocalCachedFile(ctx, dest, size, digest); err != nil {
-		return "", fmt.Errorf("trusted archive cache post-commit verification: %w", err)
 	}
 	return dest, nil
 }

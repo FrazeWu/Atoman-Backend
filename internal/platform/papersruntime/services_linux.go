@@ -135,6 +135,13 @@ func (p pinnedArchive) FetchArchive(ctx context.Context, d string) (string, erro
 	return p.cache.FetchArchive(ctx, d)
 }
 
+func (p pinnedArchive) OpenVerifiedArchive(ctx context.Context, d string) (*os.File, papersassets.Environment, error) {
+	if d != p.digest {
+		return nil, papersassets.Environment{}, ErrConfig
+	}
+	return p.cache.OpenVerifiedArchive(ctx, d)
+}
+
 func verifyRootExecutable(path, digest string) error {
 	if !digestRE.MatchString(digest) || !filepath.IsAbs(path) {
 		return ErrConfig
@@ -214,7 +221,7 @@ func runLauncher(ctx context.Context) error {
 		return err
 	}
 	executor, err := papersworker.New(papersworker.Config{
-		WorkRoot: WorkRoot, Store: assets, ArchiveFetcher: assets, ArchivePath: filepath.Join(ArchiveCache, "never-fallback.tar"),
+		WorkRoot: WorkRoot, Store: assets, VerifiedArchive: assets, ArchivePath: filepath.Join(ArchiveCache, "never-fallback.tar"),
 		PDFPublisher: publisher, BoundedWorkspace: true, EnableLuaLaTeX: cfg.EnableLuaLaTeX, EnableXeLaTeX: cfg.EnableXeLaTeX,
 		RunscBinary: RunscPath, ScopeHelper: ScopeHelper, SystemdRunBinary: "/usr/bin/systemd-run", SystemctlBinary: "/usr/bin/systemctl",
 		MountpointBinary: "/usr/bin/mountpoint", FindmntBinary: "/usr/bin/findmnt", UmountBinary: "/usr/bin/umount", TarBinary: "/usr/bin/tar",

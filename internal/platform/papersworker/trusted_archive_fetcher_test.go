@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"atoman/internal/platform/papersassets"
@@ -63,4 +64,79 @@ func TestP0WorkerRejectsUnverifiedSignedCachePath(t *testing.T) {
 	result, err = f.exec.Run(context.Background(), f.claim)
 	require.ErrorIs(t, err, papersassets.ErrIntegrity)
 	require.False(t, result.CleanupVerified)
+}
+
+type verifiedOpenerFunc func(context.Context, string) (*os.File, papersassets.Environment, error)
+
+func (f verifiedOpenerFunc) OpenVerifiedArchive(ctx context.Context, digest string) (*os.File, papersassets.Environment, error) {
+	return f(ctx, digest)
+}
+
+type rejectRedundantArchiveReader struct {
+	papersassets.CompileAssetReader
+}
+
+func (r rejectRedundantArchiveReader) VerifyCompileArchive(context.Context, string, string) (papersassets.Environment, error) {
+	return papersassets.Environment{}, errors.New("redundant verification")
+}
+
+func TestWorkerExtractsVerifiedDescriptorNotReopenedPath(t *testing.T) {
+	f := newFixture(t)
+	require.NoError(t, os.Chmod(f.archive, 0400))
+	env, err := f.store.VerifyCompileArchive(context.Background(), f.claim.Job.EnvironmentDigest, f.archive)
+	require.NoError(t, err)
+	f.exec.cfg.Store = rejectRedundantArchiveReader{f.store}
+	calls := 0
+	var opened *os.File
+	f.exec.cfg.VerifiedArchive = verifiedOpenerFunc(func(_ context.Context, digest string) (*os.File, papersassets.Environment, error) {
+		calls++
+		require.Equal(t, f.claim.Job.EnvironmentDigest, digest)
+		var err error
+		opened, err = os.Open(f.archive)
+		require.NoError(t, err)
+		require.NoError(t, os.Rename(f.archive, f.archive+".verified"))
+		require.NoError(t, os.WriteFile(f.archive, []byte("not a tar"), 0400))
+		return opened, env, nil
+	})
+	result, err := f.exec.Run(context.Background(), f.claim)
+	require.NoError(t, err)
+	require.Equal(t, paperssandbox.Completed, result.Status)
+	require.Equal(t, 1, calls)
+	require.DirExists(t, filepath.Join(f.root, "runs", f.claim.SandboxID, "bundle", "rootfs", "usr"))
+	_, err = opened.Stat()
+	require.Error(t, err, "verified descriptor must be closed after extraction")
+}
+func TestWorkerVerifiedArchiveFailureDoesNotFallBack(t *testing.T) {
+	f := newFixture(t)
+	f.exec.cfg.VerifiedArchive = verifiedOpenerFunc(func(context.Context, string) (*os.File, papersassets.Environment, error) {
+		return nil, papersassets.Environment{}, papersassets.ErrIntegrity
+	})
+	_, err := f.exec.Run(context.Background(), f.claim)
+	require.ErrorIs(t, err, papersassets.ErrIntegrity)
+	require.NoDirExists(t, filepath.Join(f.root, "runs", f.claim.SandboxID))
+}
+func TestWorkerRejectsWrongEnvironmentAndNonzeroDescriptorOffset(t *testing.T) {
+	f := newFixture(t)
+	require.NoError(t, os.Chmod(f.archive, 0400))
+	env, err := f.store.VerifyCompileArchive(context.Background(), f.claim.Job.EnvironmentDigest, f.archive)
+	require.NoError(t, err)
+	f.exec.cfg.VerifiedArchive = verifiedOpenerFunc(func(context.Context, string) (*os.File, papersassets.Environment, error) {
+		file, err := os.Open(f.archive)
+		require.NoError(t, err)
+		bad := env
+		bad.ArchiveDigest = "sha256:" + strings.Repeat("0", 64)
+		return file, bad, nil
+	})
+	_, err = f.exec.Run(context.Background(), f.claim)
+	require.ErrorIs(t, err, ErrInvalid)
+	f.exec.cfg.VerifiedArchive = verifiedOpenerFunc(func(context.Context, string) (*os.File, papersassets.Environment, error) {
+		file, err := os.Open(f.archive)
+		require.NoError(t, err)
+		_, err = file.Seek(1, 0)
+		require.NoError(t, err)
+		return file, env, nil
+	})
+	_, err = f.exec.Run(context.Background(), f.claim)
+	require.ErrorIs(t, err, ErrInvalid)
+	require.NoDirExists(t, filepath.Join(f.root, "runs", f.claim.SandboxID))
 }

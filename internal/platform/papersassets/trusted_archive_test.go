@@ -369,3 +369,110 @@ func makeLargeTrustedTarFixture(t *testing.T) (string, Environment) {
 	env.ArchiveDigest = digest
 	return filename, env
 }
+
+type countingArchiveReads struct {
+	*fakeArchiveStore
+	releaseReads int
+	archiveReads int
+}
+
+func (s *countingArchiveReads) Read(ctx context.Context, bucket, key string, max int64) ([]byte, error) {
+	s.releaseReads++
+	return s.fakeArchiveStore.Read(ctx, bucket, key, max)
+}
+func (s *countingArchiveReads) OpenArchive(ctx context.Context, bucket, key string) (io.ReadCloser, int64, error) {
+	s.archiveReads++
+	return s.fakeArchiveStore.OpenArchive(ctx, bucket, key)
+}
+
+func TestOpenVerifiedArchiveRejectsSameLengthTamperAndRechecksSignedRelease(t *testing.T) {
+	registry, store, private := fakeTrusted(t)
+	archive, env := makeTrustedTarFixture(t)
+	ctx := context.Background()
+	digest, err := registry.PublishTrustedArchive(ctx, env, archive, "offline-publisher", private)
+	require.NoError(t, err)
+	root := t.TempDir()
+	require.NoError(t, os.Chmod(root, 0700))
+	cache, err := NewTrustedArchiveCache(registry, root)
+	require.NoError(t, err)
+	expected := mustReadTrusted(t, archive)
+	counting := &countingArchiveReads{fakeArchiveStore: store}
+	registry.storage = counting
+	file, environment, err := cache.OpenVerifiedArchive(ctx, digest)
+	require.NoError(t, err)
+	require.Equal(t, env, environment)
+	installed := file.Name()
+	raw, err := io.ReadAll(file)
+	require.NoError(t, err)
+	require.Equal(t, expected, raw)
+	require.NoError(t, file.Close())
+	require.Equal(t, 1, counting.releaseReads)
+	require.Equal(t, 1, counting.archiveReads)
+	// A warm cache hit must not download the archive object again.
+	key, err := trustedArchiveKey(env.ArchiveDigest)
+	require.NoError(t, err)
+	store.mu.Lock()
+	delete(store.blobs, registry.manifest.bucket+"/"+key)
+	store.mu.Unlock()
+	file, environment, err = cache.OpenVerifiedArchive(ctx, digest)
+	require.NoError(t, err)
+	require.Equal(t, env, environment)
+	require.Equal(t, 2, counting.releaseReads, "one signed manifest read per invocation")
+	require.Equal(t, 1, counting.archiveReads, "warm archive must not download again")
+	// Once verified, extraction keeps that exact file descriptor, not a
+	// pathname. A newly replaced pathname cannot affect the verified bytes.
+	require.NoError(t, os.Rename(installed, installed+".original"))
+	corrupt := append([]byte(nil), expected...)
+	corrupt[len(corrupt)/2] ^= 0xff
+	require.NoError(t, os.WriteFile(installed, corrupt, 0400))
+	raw, err = io.ReadAll(file)
+	require.NoError(t, err)
+	require.Equal(t, expected, raw)
+	require.NoError(t, file.Close())
+	file, _, err = cache.OpenVerifiedArchive(ctx, digest)
+	require.ErrorIs(t, err, ErrIntegrity)
+	require.Nil(t, file)
+	require.NoError(t, os.Remove(installed))
+	require.NoError(t, os.Symlink(installed+".original", installed))
+	file, _, err = cache.OpenVerifiedArchive(ctx, digest)
+	require.ErrorIs(t, err, ErrIntegrity)
+	require.Nil(t, file)
+	require.NoError(t, os.Remove(installed))
+	require.NoError(t, os.Rename(installed+".original", installed))
+	// The signed manifest is checked even for an already-cached valid object.
+	store.fakeConditional.mu.Lock()
+	releaseKey, _ := trustedReleaseKey(digest)
+	store.fakeConditional.objects[registry.manifest.bucket+"/"+releaseKey] = []byte("tampered")
+	store.fakeConditional.mu.Unlock()
+	file, _, err = cache.OpenVerifiedArchive(ctx, digest)
+	require.ErrorIs(t, err, ErrIntegrity)
+	require.Nil(t, file)
+}
+
+func TestOpenVerifiedArchiveRejectsMutableCacheAndCanceledContext(t *testing.T) {
+	registry, _, private := fakeTrusted(t)
+	archive, env := makeTrustedTarFixture(t)
+	digest, err := registry.PublishTrustedArchive(context.Background(), env, archive, "offline-publisher", private)
+	require.NoError(t, err)
+	root := t.TempDir()
+	require.NoError(t, os.Chmod(root, 0700))
+	cache, err := NewTrustedArchiveCache(registry, root)
+	require.NoError(t, err)
+	path, err := cache.FetchArchive(context.Background(), digest)
+	require.NoError(t, err)
+	require.NoError(t, os.Chmod(path, 0600))
+	f, _, err := cache.OpenVerifiedArchive(context.Background(), digest)
+	require.ErrorIs(t, err, ErrIntegrity)
+	require.Nil(t, f)
+	require.NoError(t, os.Chmod(path, 0400))
+	require.NoError(t, os.Chmod(root, 0755))
+	f, _, err = cache.OpenVerifiedArchive(context.Background(), digest)
+	require.ErrorIs(t, err, ErrInvalid)
+	require.Nil(t, f)
+	require.NoError(t, os.Chmod(root, 0700))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	f, _, err = cache.OpenVerifiedArchive(ctx, digest)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, f)
+}
