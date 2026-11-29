@@ -258,7 +258,7 @@ func paperAIDial(ctx context.Context, network, address string) (net.Conn, error)
 }
 func paperAIHTTPClient() *http.Client {
 	return &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{
-		DialContext: paperAIDial, DisableKeepAlives: true, TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 40 * time.Second, MaxResponseHeaderBytes: 64 << 10,
+		DialContext: paperAIDial, TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 40 * time.Second, MaxResponseHeaderBytes: 64 << 10,
 	}}
 }
 

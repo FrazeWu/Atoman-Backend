@@ -501,7 +501,7 @@ func (s *Service) hydrateRecommendationArticles(items []RecommendationItemDTO) e
 	postStatsByID := make(map[string]postRecommendationStats, len(postIDs))
 	if len(postIDs) > 0 {
 		bookmarkSQL := "0 AS bookmark_count"
-		if s.db.Migrator().HasTable(&model.Bookmark{}) {
+		if model.HasTableCached(s.db, &model.Bookmark{}) {
 			bookmarkSQL = "COALESCE((SELECT COUNT(*) FROM bookmarks WHERE bookmarks.content_id = posts.id AND bookmarks.deleted_at IS NULL), 0) AS bookmark_count"
 		}
 		hasCanonical := hasCanonicalBlogExtensions(s.db)
@@ -519,7 +519,7 @@ func (s *Service) hydrateRecommendationArticles(items []RecommendationItemDTO) e
 			` + viewColumn + `, ` + bookmarkSQL + `,
 			0 AS rating_score,
 			0 AS rating_count`
-		if s.db.Migrator().HasTable(&model.PostRating{}) {
+		if model.HasTableCached(s.db, &model.PostRating{}) {
 			selectSQL = `posts.id AS post_id,
 				` + viewColumn + `, ` + bookmarkSQL + `,
 				COALESCE((SELECT AVG(score) FROM post_ratings WHERE post_ratings.content_id = posts.id AND post_ratings.deleted_at IS NULL), 0) AS rating_score,
@@ -542,11 +542,11 @@ func (s *Service) hydrateRecommendationArticles(items []RecommendationItemDTO) e
 	feedStatsByID := make(map[string]feedRecommendationStats, len(feedItemIDs))
 	if len(feedItemIDs) > 0 {
 		readSQL := "0 AS read_count"
-		if s.db.Migrator().HasTable(&model.FeedItemRead{}) {
+		if model.HasTableCached(s.db, &model.FeedItemRead{}) {
 			readSQL = "COALESCE((SELECT COUNT(*) FROM feed_item_reads WHERE feed_item_reads.feed_item_id = feed_items.id), 0) AS read_count"
 		}
 		starSQL := "0 AS bookmark_count"
-		if s.db.Migrator().HasTable(&model.FeedItemStar{}) {
+		if model.HasTableCached(s.db, &model.FeedItemStar{}) {
 			starSQL = "COALESCE((SELECT COUNT(*) FROM feed_item_stars WHERE feed_item_stars.feed_item_id = feed_items.id), 0) AS bookmark_count"
 		}
 		var stats []feedRecommendationStats

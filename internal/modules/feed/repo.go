@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Repo struct{ db *gorm.DB }
@@ -72,7 +73,7 @@ func (r *Repo) ListSubscriptionsWithSources(userID uuid.UUID, query FeedQuery) (
 }
 
 func (r *Repo) ListFollowedUserIDs(userID uuid.UUID) ([]uuid.UUID, error) {
-	if !r.db.Migrator().HasTable(&model.Follow{}) {
+	if !model.HasTableCached(r.db, &model.Follow{}) {
 		return []uuid.UUID{}, nil
 	}
 	var ids []uuid.UUID
@@ -313,7 +314,7 @@ func (r *Repo) listEngagementCounts(postIDs []uuid.UUID) ([]PostEngagementCount,
 	selectSQL := `posts.id AS post_id,
 		(SELECT COUNT(*) FROM likes WHERE likes.target_type = 'post' AND likes.target_id = posts.id AND likes.deleted_at IS NULL) AS likes_count,
 		COALESCE((SELECT targets.comment_count FROM discussion_targets AS targets WHERE targets.kind = 'blog_post' AND targets.resource_id = posts.id AND targets.deleted_at IS NULL LIMIT 1), 0) AS comments_count`
-	if r.db.Migrator().HasTable(&model.Bookmark{}) {
+	if model.HasTableCached(r.db, &model.Bookmark{}) {
 		selectSQL += `,
 			(SELECT COUNT(*) FROM bookmarks WHERE bookmarks.content_id = posts.id AND bookmarks.deleted_at IS NULL) AS bookmarks_count`
 	} else {
@@ -324,7 +325,7 @@ func (r *Repo) listEngagementCounts(postIDs []uuid.UUID) ([]PostEngagementCount,
 	if err := query.Select(selectSQL).Where("posts.id IN ?", postIDs).Scan(&counts).Error; err != nil {
 		return nil, err
 	}
-	if r.db.Migrator().HasTable(&model.PostRating{}) {
+	if model.HasTableCached(r.db, &model.PostRating{}) {
 		type ratingAggregate struct {
 			PostID      uuid.UUID `gorm:"column:post_id"`
 			RatingScore float64   `gorm:"column:rating_score"`
@@ -409,7 +410,7 @@ func (r *Repo) ListSubscribedBlogPosts(
 			)
 		}
 		if query.IsRead != nil && query.viewerID != uuid.Nil {
-			if !r.db.Migrator().HasTable(&model.ContentLifecycleEvent{}) {
+			if !model.HasTableCached(r.db, &model.ContentLifecycleEvent{}) {
 				if *query.IsRead {
 					db = db.Where("1 = 0")
 				}
@@ -631,13 +632,30 @@ func (r *Repo) MarkRead(userID uuid.UUID, ids []uuid.UUID) error {
 		return nil
 	}
 	now := r.db.NowFunc()
+	reads := make([]model.FeedItemRead, 0, len(ids))
 	for _, id := range ids {
-		read := model.FeedItemRead{UserID: userID, FeedItemID: id, ReadAt: now}
-		if err := r.db.Where("user_id = ? AND feed_item_id = ?", userID, id).FirstOrCreate(&read).Error; err != nil {
-			return err
+		if id == uuid.Nil {
+			continue
 		}
+		reads = append(reads, model.FeedItemRead{UserID: userID, FeedItemID: id, ReadAt: now})
 	}
-	return nil
+	if len(reads) == 0 {
+		return nil
+	}
+	return r.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "feed_item_id"}},
+		DoNothing: true,
+	}).CreateInBatches(&reads, 200).Error
+}
+
+func (r *Repo) ListSubscribedExternalFeedItemIDs(userID uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := r.db.Table("feed_items").
+		Joins("JOIN subscriptions ON subscriptions.feed_source_id = feed_items.feed_source_id").
+		Joins("JOIN feed_sources ON feed_sources.id = subscriptions.feed_source_id").
+		Where("subscriptions.user_id = ? AND feed_sources.source_type = ? AND feed_sources.hidden = ? AND subscriptions.deleted_at IS NULL AND feed_sources.deleted_at IS NULL AND feed_items.deleted_at IS NULL", userID, "external_rss", false).
+		Pluck("feed_items.id", &ids).Error
+	return ids, err
 }
 
 func (r *Repo) ListSubscribedExternalFeedItems(userID uuid.UUID) ([]model.FeedItem, error) {

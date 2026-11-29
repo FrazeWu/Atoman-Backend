@@ -89,8 +89,20 @@ func (r *Repo) FindOrCreateConversation(first, second TargetRef) (model.DMConver
 }
 
 func (r *Repo) GetConversationForActor(conversationID, actorUserID uuid.UUID) (ConversationAccess, error) {
+	return r.getConversationForActor(conversationID, actorUserID, true)
+}
+
+func (r *Repo) GetConversationForActorReadOnly(conversationID, actorUserID uuid.UUID) (ConversationAccess, error) {
+	return r.getConversationForActor(conversationID, actorUserID, false)
+}
+
+func (r *Repo) getConversationForActor(conversationID, actorUserID uuid.UUID, lock bool) (ConversationAccess, error) {
 	var conversation model.DMConversation
-	query := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&conversation, "id = ?", conversationID)
+	db := r.db
+	if lock {
+		db = db.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	query := db.First(&conversation, "id = ?", conversationID)
 	if query.Error != nil {
 		if errors.Is(query.Error, gorm.ErrRecordNotFound) {
 			return ConversationAccess{}, ErrConversationForbidden
@@ -593,38 +605,64 @@ func (r *Repo) CountUnreadForConversation(actorID uuid.UUID, conversation model.
 }
 
 func (r *Repo) CountUnreadForMailbox(actorID uuid.UUID, mailbox TargetRef) (int64, error) {
-	conversations, err := r.ListMailboxConversations(actorID, mailbox, nil, 1000000)
-	if err != nil {
-		return 0, err
-	}
 	var total int64
-	for _, conversation := range conversations {
-		count, err := r.CountUnreadForConversation(actorID, conversation)
-		if err != nil {
-			return 0, err
-		}
-		total += count
+	if mailbox.Type == model.DMPartyUser {
+		err := r.db.Model(&model.DMMessage{}).
+			Joins("JOIN dm_conversations ON dm_conversations.id = dm_messages.conversation_id").
+			Where("dm_messages.deleted_at IS NULL AND dm_conversations.deleted_at IS NULL AND dm_messages.read_at IS NULL").
+			Where(`(
+				(dm_conversations.participant_b_type = ? AND (dm_conversations.participant_a = ? OR dm_conversations.participant_b = ?) AND dm_messages.sender_type = ? AND dm_messages.sender_id != ?)
+				OR
+				(dm_conversations.participant_b_type = ? AND dm_conversations.participant_a = ? AND dm_messages.sender_type = ?)
+			)`,
+				model.DMPartyUser, actorID, actorID, model.DMPartyUser, actorID,
+				model.DMPartyChannel, actorID, model.DMPartyChannel,
+			).
+			Count(&total).Error
+		return total, err
 	}
-	return total, nil
+	if mailbox.Type != model.DMPartyChannel || mailbox.ID == uuid.Nil {
+		return 0, nil
+	}
+	err := r.db.Model(&model.DMMessage{}).
+		Joins("JOIN dm_conversations ON dm_conversations.id = dm_messages.conversation_id").
+		Where("dm_messages.deleted_at IS NULL AND dm_conversations.deleted_at IS NULL AND dm_messages.read_at IS NULL").
+		Where("dm_conversations.participant_b_type = ? AND dm_conversations.participant_b = ?", model.DMPartyChannel, mailbox.ID).
+		Where("((dm_conversations.participant_a = ? AND dm_messages.sender_type = ?) OR (dm_conversations.participant_a != ? AND dm_messages.sender_type = ?))",
+			actorID, model.DMPartyChannel, actorID, model.DMPartyUser,
+		).
+		Count(&total).Error
+	return total, err
 }
 
 func (r *Repo) CountUnreadDM(actorID uuid.UUID) (int64, error) {
-	mailboxes, err := r.ListOwnedChannels(actorID)
-	if err != nil {
-		return 0, err
-	}
 	total, err := r.CountUnreadForMailbox(actorID, TargetRef{Type: model.DMPartyUser, ID: actorID})
 	if err != nil {
 		return 0, err
 	}
-	for _, mailbox := range mailboxes {
-		count, err := r.CountUnreadForMailbox(actorID, TargetRef{Type: model.DMPartyChannel, ID: mailbox.ID})
-		if err != nil {
-			return 0, err
-		}
-		total += count
+	mailboxes, err := r.ListOwnedChannels(actorID)
+	if err != nil {
+		return 0, err
 	}
-	return total, nil
+	if len(mailboxes) == 0 {
+		return total, nil
+	}
+	channelIDs := make([]uuid.UUID, 0, len(mailboxes))
+	for _, mailbox := range mailboxes {
+		channelIDs = append(channelIDs, mailbox.ID)
+	}
+	var channelTotal int64
+	if err := r.db.Model(&model.DMMessage{}).
+		Joins("JOIN dm_conversations ON dm_conversations.id = dm_messages.conversation_id").
+		Where("dm_messages.deleted_at IS NULL AND dm_conversations.deleted_at IS NULL AND dm_messages.read_at IS NULL").
+		Where("dm_conversations.participant_b_type = ? AND dm_conversations.participant_b IN ?", model.DMPartyChannel, channelIDs).
+		Where("((dm_conversations.participant_a = ? AND dm_messages.sender_type = ?) OR (dm_conversations.participant_a != ? AND dm_messages.sender_type = ?))",
+			actorID, model.DMPartyChannel, actorID, model.DMPartyUser,
+		).
+		Count(&channelTotal).Error; err != nil {
+		return 0, err
+	}
+	return total + channelTotal, nil
 }
 
 func (r *Repo) MarkConversationRead(actorID uuid.UUID, conversation model.DMConversation, readAt time.Time) error {

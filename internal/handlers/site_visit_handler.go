@@ -1,22 +1,78 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"atoman/internal/model"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-const siteVisitBaseline int64 = 640_050
+const (
+	siteVisitBaseline = 640_050
+	siteVisitCacheTTL = 15 * time.Second
+)
 
 type SiteVisitStats struct {
 	Users int64 `json:"users"`
 	Total int64 `json:"total"`
 	Today int64 `json:"today"`
+}
+
+type cachedSiteVisitEntry struct {
+	stats     SiteVisitStats
+	expiresAt time.Time
+}
+
+var (
+	siteVisitStatsCache sync.Map
+	siteVisitStatsGroup singleflight.Group
+)
+
+func loadCachedSiteVisitStats(db *gorm.DB) (SiteVisitStats, error) {
+	today := time.Now().UTC().Format("2006-01-02")
+	var cacheKey any
+	if sqlDB, err := db.DB(); err == nil && sqlDB != nil {
+		cacheKey = sqlDB
+		if raw, ok := siteVisitStatsCache.Load(cacheKey); ok {
+			entry := raw.(cachedSiteVisitEntry)
+			if time.Now().Before(entry.expiresAt) && entry.stats != (SiteVisitStats{}) {
+				return entry.stats, nil
+			}
+		}
+	}
+
+	sfKey := fmt.Sprintf("%p:%s", cacheKey, today)
+	val, err, _ := siteVisitStatsGroup.Do(sfKey, func() (any, error) {
+		var stats SiteVisitStats
+		if err := db.Model(&model.SiteVisitDaily{}).Select("COALESCE(SUM(view_count), 0)").Scan(&stats.Total).Error; err != nil {
+			return SiteVisitStats{}, err
+		}
+		if err := db.Model(&model.SiteVisitDaily{}).Where("date = ?", today).Select("COALESCE(SUM(view_count), 0)").Scan(&stats.Today).Error; err != nil {
+			return SiteVisitStats{}, err
+		}
+		stats.Total += siteVisitBaseline
+		if err := db.Unscoped().Model(&model.User{}).Count(&stats.Users).Error; err != nil {
+			return SiteVisitStats{}, err
+		}
+		if cacheKey != nil {
+			siteVisitStatsCache.Store(cacheKey, cachedSiteVisitEntry{
+				stats:     stats,
+				expiresAt: time.Now().Add(siteVisitCacheTTL),
+			})
+		}
+		return stats, nil
+	})
+	if err != nil {
+		return SiteVisitStats{}, err
+	}
+	return val.(SiteVisitStats), nil
 }
 
 // GetSiteVisitStats godoc
@@ -29,21 +85,12 @@ type SiteVisitStats struct {
 // @Router /site/visits [get]
 func GetSiteVisitStats(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		today := time.Now().UTC().Format("2006-01-02")
-		var stats SiteVisitStats
-		if err := db.Model(&model.SiteVisitDaily{}).Select("COALESCE(SUM(view_count), 0)").Scan(&stats.Total).Error; err != nil {
+		stats, err := loadCachedSiteVisitStats(db.WithContext(c.Request.Context()))
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load site visit stats"})
 			return
 		}
-		if err := db.Model(&model.SiteVisitDaily{}).Where("date = ?", today).Select("COALESCE(SUM(view_count), 0)").Scan(&stats.Today).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load today's site visit stats"})
-			return
-		}
-		stats.Total += siteVisitBaseline
-		if err := db.Unscoped().Model(&model.User{}).Count(&stats.Users).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load user stats"})
-			return
-		}
+		c.Header("Cache-Control", "public, max-age=15, stale-while-revalidate=60")
 		c.JSON(http.StatusOK, gin.H{"data": stats, "message": "ok"})
 	}
 }

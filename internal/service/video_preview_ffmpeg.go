@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"atoman/internal/model"
 
@@ -190,9 +192,12 @@ func (g FFmpegPreviewGenerator) generateFiles(video model.Video, inputPath, outp
 		}
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
 	duration := video.DurationSec
 	if duration <= 0 {
-		duration = probeDuration(inputPath)
+		duration = probeDuration(ctx, inputPath)
 	}
 	interval := 10
 	if duration > 1200 {
@@ -200,13 +205,13 @@ func (g FFmpegPreviewGenerator) generateFiles(video model.Video, inputPath, outp
 	}
 
 	coverPath := filepath.Join(outputDir, "cover.webp")
-	if output, err := exec.Command("ffmpeg", "-y", "-i", inputPath, "-vf", "scale=1280:-2:force_original_aspect_ratio=decrease", "-frames:v", "1", coverPath).CombinedOutput(); err != nil {
+	if output, err := exec.CommandContext(ctx, "ffmpeg", "-y", "-i", inputPath, "-vf", "scale=1280:-2:force_original_aspect_ratio=decrease", "-frames:v", "1", coverPath).CombinedOutput(); err != nil {
 		return videoPreviewResultWithAssets{}, fmt.Errorf("ffmpeg cover failed: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 
 	pattern := filepath.Join(outputDir, "thumb-%03d.webp")
-	if output, err := exec.Command("ffmpeg", "-y", "-i", inputPath, "-vf", fmt.Sprintf("fps=1/%d,scale=160:90", interval), "-frames:v", "120", pattern).CombinedOutput(); err != nil {
-		if fallbackErr := createFallbackThumbnail(coverPath, filepath.Join(outputDir, "thumb-001.webp")); fallbackErr != nil {
+	if output, err := exec.CommandContext(ctx, "ffmpeg", "-y", "-i", inputPath, "-vf", fmt.Sprintf("fps=1/%d,scale=160:90", interval), "-frames:v", "120", pattern).CombinedOutput(); err != nil {
+		if fallbackErr := createFallbackThumbnail(ctx, coverPath, filepath.Join(outputDir, "thumb-001.webp")); fallbackErr != nil {
 			return videoPreviewResultWithAssets{}, fmt.Errorf("ffmpeg previews failed: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 	}
@@ -217,7 +222,7 @@ func (g FFmpegPreviewGenerator) generateFiles(video model.Video, inputPath, outp
 	}
 	sort.Strings(files)
 	if len(files) == 0 {
-		if err := createFallbackThumbnail(coverPath, filepath.Join(outputDir, "thumb-001.webp")); err != nil {
+		if err := createFallbackThumbnail(ctx, coverPath, filepath.Join(outputDir, "thumb-001.webp")); err != nil {
 			return videoPreviewResultWithAssets{}, fmt.Errorf("ffmpeg produced no preview thumbnails: %w", err)
 		}
 		files = []string{filepath.Join(outputDir, "thumb-001.webp")}
@@ -255,8 +260,10 @@ func (g FFmpegPreviewGenerator) publicURL(key string) string {
 	return strings.TrimRight(g.PublicBase, "/") + "/" + strings.TrimLeft(key, "/")
 }
 
-func probeDuration(inputPath string) int {
-	output, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", inputPath).Output()
+func probeDuration(ctx context.Context, inputPath string) int {
+	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(probeCtx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", inputPath).Output()
 	if err != nil {
 		return 0
 	}
@@ -267,8 +274,8 @@ func probeDuration(inputPath string) int {
 	return int(seconds + 0.5)
 }
 
-func createFallbackThumbnail(coverPath, thumbnailPath string) error {
-	output, err := exec.Command("ffmpeg", "-y", "-i", coverPath, "-vf", "scale=160:90", "-frames:v", "1", thumbnailPath).CombinedOutput()
+func createFallbackThumbnail(ctx context.Context, coverPath, thumbnailPath string) error {
+	output, err := exec.CommandContext(ctx, "ffmpeg", "-y", "-i", coverPath, "-vf", "scale=160:90", "-frames:v", "1", thumbnailPath).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("create fallback thumbnail: %w: %s", err, strings.TrimSpace(string(output)))
 	}

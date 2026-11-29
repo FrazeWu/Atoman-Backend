@@ -20,6 +20,8 @@ import (
 	"atoman/internal/model"
 )
 
+var multiUnderscorePattern = regexp.MustCompile(`_+`)
+
 // SanitizeName sanitizes artist and album names for consistent file paths
 // Rules:
 // 1. Convert to lowercase
@@ -46,8 +48,7 @@ func SanitizeName(name string) string {
 	result = sb.String()
 
 	// Replace consecutive underscores with single underscore
-	re := regexp.MustCompile(`_+`)
-	result = re.ReplaceAllString(result, "_")
+	result = multiUnderscorePattern.ReplaceAllString(result, "_")
 
 	// Strip leading/trailing underscores
 	result = strings.Trim(result, "_")

@@ -85,7 +85,8 @@ func GetRecommendedPodcastEpisodes(db *gorm.DB) gin.HandlerFunc {
 
 		episodes, err := contentmodule.LoadPodcastEpisodes(db, contentmodule.PodcastQuery(db).
 			Where("posts.status = ? AND posts.visibility = ?", "published", "public").
-			Order("posts.created_at DESC"))
+			Order("posts.created_at DESC").
+			Limit(500))
 		if err != nil {
 			httpx.Error(c, err)
 			return

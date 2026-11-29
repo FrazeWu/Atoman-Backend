@@ -88,7 +88,7 @@ func (s *Service) blogContentDTOs(db *gorm.DB, contents []BlogContent, viewerID 
 }
 
 func (s *Service) populatePostRatings(db *gorm.DB, dtos []BlogContentDTO, viewerID *uuid.UUID) error {
-	if len(dtos) == 0 || !db.Migrator().HasTable(&model.PostRating{}) {
+	if len(dtos) == 0 || !model.HasTableCached(db, &model.PostRating{}) {
 		return nil
 	}
 	ids := make([]uuid.UUID, 0, len(dtos))
@@ -139,7 +139,7 @@ func (s *Service) populatePostRatings(db *gorm.DB, dtos []BlogContentDTO, viewer
 }
 
 func (s *Service) populatePostWeightedRatings(db *gorm.DB, dtos []BlogContentDTO) error {
-	if len(dtos) == 0 || !db.Migrator().HasTable(&model.ReputationRun{}) || !db.Migrator().HasTable(&model.BlogQualitySnapshot{}) {
+	if len(dtos) == 0 || !model.HasTableCached(db, &model.ReputationRun{}) || !model.HasTableCached(db, &model.BlogQualitySnapshot{}) {
 		return nil
 	}
 	var run model.ReputationRun

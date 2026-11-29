@@ -348,6 +348,28 @@ func GetStarredItems(db *gorm.DB) gin.HandlerFunc {
 			feedItemsByID[item.ID] = item
 		}
 
+		sourceIDs := make([]uuid.UUID, 0, len(feedItems))
+		seenSourceIDs := make(map[uuid.UUID]struct{}, len(feedItems))
+		for _, item := range feedItems {
+			if item.FeedSourceID == uuid.Nil {
+				continue
+			}
+			if _, seen := seenSourceIDs[item.FeedSourceID]; !seen {
+				seenSourceIDs[item.FeedSourceID] = struct{}{}
+				sourceIDs = append(sourceIDs, item.FeedSourceID)
+			}
+		}
+
+		sourcesByID := make(map[uuid.UUID]model.FeedSource, len(sourceIDs))
+		if len(sourceIDs) > 0 {
+			var sources []model.FeedSource
+			if err := db.Select("id, title, rss_url").Where("id IN ?", sourceIDs).Find(&sources).Error; err == nil {
+				for _, source := range sources {
+					sourcesByID[source.ID] = source
+				}
+			}
+		}
+
 		result := make([]FeedItemWithSource, 0, len(feedItems))
 		for _, star := range stars {
 			item, ok := feedItemsByID[star.FeedItemID]
@@ -355,8 +377,7 @@ func GetStarredItems(db *gorm.DB) gin.HandlerFunc {
 				continue
 			}
 
-			var source model.FeedSource
-			if err := db.First(&source, item.FeedSourceID).Error; err == nil {
+			if source, ok := sourcesByID[item.FeedSourceID]; ok {
 				result = append(result, FeedItemWithSource{
 					FeedItem:       item,
 					GroupID:        starGroups[item.ID],

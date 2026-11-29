@@ -38,10 +38,13 @@ type entry[T any] struct {
 	RetainUntil time.Time `json:"retain_until"`
 }
 
+const defaultVersionCheckTTL = 2 * time.Second
+
 type Cache[T any] struct {
 	mu                  sync.Mutex
 	values              map[string]entry[T]
 	version             string
+	versionCheckedAt    time.Time
 	store               Store
 	prefix              string
 	freshTTL, retainTTL time.Duration
@@ -53,16 +56,27 @@ func New[T any](store Store, prefix string, freshTTL, retainTTL time.Duration) *
 }
 
 func (c *Cache[T]) cacheKey(key string) string {
+	now := time.Now()
 	c.mu.Lock()
 	version := c.version
+	needFetch := c.store != nil && (version == "" || now.Sub(c.versionCheckedAt) >= defaultVersionCheckTTL)
 	c.mu.Unlock()
-	if c.store != nil {
+	if needFetch {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
 		sharedVersion, err := c.store.Get(ctx, redisx.Key(c.prefix+":version"))
 		cancel()
-		if err == nil {
+		c.mu.Lock()
+		c.versionCheckedAt = time.Now()
+		if err == nil && sharedVersion != "" {
+			if sharedVersion != c.version {
+				c.values = make(map[string]entry[T])
+			}
+			c.version = sharedVersion
 			version = sharedVersion
+		} else {
+			version = c.version
 		}
+		c.mu.Unlock()
 	}
 	return redisx.Key(c.prefix + ":" + version + ":" + key)
 }
@@ -166,6 +180,7 @@ func (c *Cache[T]) Invalidate() {
 	version := uuid.NewString()
 	c.mu.Lock()
 	c.version = version
+	c.versionCheckedAt = time.Now()
 	c.values = make(map[string]entry[T])
 	c.mu.Unlock()
 	if c.store != nil {

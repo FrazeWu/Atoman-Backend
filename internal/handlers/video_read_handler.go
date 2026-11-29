@@ -39,7 +39,8 @@ func GetRecommendedVideoItems(db *gorm.DB) gin.HandlerFunc {
 
 		videos, err := contentmodule.LoadVideos(db, contentmodule.VideoQuery(db).
 			Where("posts.status = ? AND posts.visibility = ?", "published", "public").
-			Order("videos.created_at DESC"))
+			Order("videos.created_at DESC").
+			Limit(500))
 		if err != nil {
 			httpx.Error(c, err)
 			return

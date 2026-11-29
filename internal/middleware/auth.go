@@ -21,10 +21,18 @@ import (
 )
 
 const (
-	AuthSessionCookieName = "atoman_session"
-	CSRFHeaderName        = "X-CSRF-Token"
-	authSessionContextKey = "auth_session"
+	AuthSessionCookieName    = "atoman_session"
+	CSRFHeaderName           = "X-CSRF-Token"
+	authSessionContextKey    = "auth_session"
+	authResolutionContextKey = "auth_resolved_result"
 )
+
+type cachedAuthResolution struct {
+	db         *gorm.DB
+	credential requestCredential
+	resolved   authsession.Resolved
+	ok         bool
+}
 
 var (
 	authDBMu sync.RWMutex
@@ -101,11 +109,47 @@ func resolveRequestSession(c *gin.Context) (authsession.Resolved, requestCredent
 	if !credential.present || credential.token == "" || db == nil {
 		return authsession.Resolved{}, credential, false
 	}
-	resolved, err := authsession.New(db).Authenticate(credential.token, credential.kind)
+	if raw, exists := c.Get(authResolutionContextKey); exists {
+		if cached, ok := raw.(cachedAuthResolution); ok &&
+			cached.db == db &&
+			cached.credential.kind == credential.kind &&
+			cached.credential.token == credential.token {
+			return cached.resolved, cached.credential, cached.ok
+		}
+	}
+	resolved, err := authsession.New(db).AuthenticateWithContext(c.Request.Context(), credential.token, credential.kind)
 	if err != nil {
+		c.Set(authResolutionContextKey, cachedAuthResolution{
+			db:         db,
+			credential: credential,
+			ok:         false,
+		})
 		return authsession.Resolved{}, credential, false
 	}
+	c.Set(authResolutionContextKey, cachedAuthResolution{
+		db:         db,
+		credential: credential,
+		resolved:   resolved,
+		ok:         true,
+	})
 	return resolved, credential, true
+}
+
+// CurrentResolvedAuthSession returns the already-authenticated session and user
+// resolved by middleware for the current request, avoiding duplicate DB lookups.
+func CurrentResolvedAuthSession(c *gin.Context) (authsession.Resolved, bool) {
+	if c == nil {
+		return authsession.Resolved{}, false
+	}
+	raw, exists := c.Get(authResolutionContextKey)
+	if !exists {
+		return authsession.Resolved{}, false
+	}
+	cached, ok := raw.(cachedAuthResolution)
+	if !ok || !cached.ok {
+		return authsession.Resolved{}, false
+	}
+	return cached.resolved, true
 }
 
 func setAuthContext(c *gin.Context, resolved authsession.Resolved) {
@@ -212,11 +256,10 @@ func requiresCSRF(method string) bool {
 	}
 }
 
-// ExemptFromWebCSRF allows the public client-error beacon to be sent without
-// a CSRF header. sendBeacon cannot set custom headers, and the payload is
-// sanitized telemetry rather than an account mutation.
+// ExemptFromWebCSRF allows unprivileged public telemetry beacons to be sent
+// without a CSRF header (e.g. sendBeacon or idle mobile page-view pings).
 func ExemptFromWebCSRF(method, path string) bool {
-	return method == http.MethodPost && path == "/api/v1/client-errors"
+	return method == http.MethodPost && (path == "/api/v1/client-errors" || path == "/api/v1/site/visits")
 }
 
 func verifyWebRequest(c *gin.Context, resolved authsession.Resolved, credential requestCredential) bool {

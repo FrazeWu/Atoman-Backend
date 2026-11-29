@@ -22,6 +22,10 @@ var syncFeedSource = func(db *gorm.DB, source model.FeedSource) {
 }
 
 func syncImportedFeedSources(db *gorm.DB, sources []model.FeedSource) {
+	syncImportedFeedSourcesWith(db, sources, syncFeedSource)
+}
+
+func syncImportedFeedSourcesWith(db *gorm.DB, sources []model.FeedSource, syncFn func(*gorm.DB, model.FeedSource)) {
 	workerCount := min(maxSubscriptionSyncWorkers, len(sources))
 	if workerCount == 0 {
 		return
@@ -34,7 +38,7 @@ func syncImportedFeedSources(db *gorm.DB, sources []model.FeedSource) {
 		go func() {
 			defer workers.Done()
 			for source := range jobs {
-				syncFeedSource(db, source)
+				syncFn(db, source)
 			}
 		}()
 	}

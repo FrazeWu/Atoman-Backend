@@ -304,7 +304,7 @@ func (s *Service) buildPublicWorkDTOs(ctx context.Context, works []model.BookWor
 		}
 	}
 	publishers := make(map[uuid.UUID]model.BookPublisher)
-	if s.db.Migrator().HasTable(&model.BookPublisher{}) {
+	if model.HasTableCached(s.db, &model.BookPublisher{}) {
 		publisherIDs := make([]uuid.UUID, 0, len(editions))
 		for _, edition := range editions {
 			if edition.PublisherID != nil {
@@ -322,7 +322,7 @@ func (s *Service) buildPublicWorkDTOs(ctx context.Context, works []model.BookWor
 		}
 	}
 	producers := make(map[uuid.UUID]model.BookProducer)
-	if s.db.Migrator().HasTable(&model.BookProducer{}) {
+	if model.HasTableCached(s.db, &model.BookProducer{}) {
 		producerIDs := make([]uuid.UUID, 0, len(editions))
 		for _, edition := range editions {
 			if edition.ProducerID != nil {
@@ -342,7 +342,7 @@ func (s *Service) buildPublicWorkDTOs(ctx context.Context, works []model.BookWor
 	var sources []model.BookSource
 	if includeSources {
 		sourceQuery := s.db.WithContext(ctx).Where("target_type IN ? AND target_id IN ?", []string{"work", "book_work"}, workIDs)
-		if s.db.Migrator().HasTable(&model.BookEdit{}) {
+		if model.HasTableCached(s.db, &model.BookEdit{}) {
 			sourceQuery = sourceQuery.Where("book_edit_id IS NULL OR EXISTS (SELECT 1 FROM book_edits WHERE book_edits.id = book_sources.book_edit_id AND book_edits.status = ?)", model.BookEditStatusApproved)
 		} else {
 			sourceQuery = sourceQuery.Where("book_edit_id IS NULL")
@@ -358,7 +358,7 @@ func (s *Service) buildPublicWorkDTOs(ctx context.Context, works []model.BookWor
 		Summary     string     `gorm:"column:summary"`
 		PublishedAt *time.Time `gorm:"column:published_at"`
 	}
-	if s.db.Migrator().HasTable(&model.BookPostLink{}) && s.db.Migrator().HasTable(&model.Post{}) {
+	if model.HasTableCached(s.db, &model.BookPostLink{}) && model.HasTableCached(s.db, &model.Post{}) {
 		if err := s.db.WithContext(ctx).Table("book_post_links AS links").Select("links.work_id, posts.id AS post_id, posts.title, posts.summary, posts.published_at").Joins("JOIN posts ON posts.id = links.post_id AND posts.status = ? AND posts.visibility = ?", "published", "public").Where("links.work_id IN ? AND links.deleted_at IS NULL", workIDs).Order("posts.published_at DESC NULLS LAST").Scan(&relatedPosts).Error; err != nil {
 			return nil, err
 		}
@@ -471,7 +471,7 @@ func buildBookPublicEditionDTO(edition model.BookEdition, publisher *model.BookP
 }
 
 func (s *Service) findBookPublisher(ctx context.Context, id *uuid.UUID) *model.BookPublisher {
-	if id == nil || !s.db.Migrator().HasTable(&model.BookPublisher{}) {
+	if id == nil || !model.HasTableCached(s.db, &model.BookPublisher{}) {
 		return nil
 	}
 	var publisher model.BookPublisher
@@ -482,7 +482,7 @@ func (s *Service) findBookPublisher(ctx context.Context, id *uuid.UUID) *model.B
 }
 
 func (s *Service) findBookProducer(ctx context.Context, id *uuid.UUID) *model.BookProducer {
-	if id == nil || !s.db.Migrator().HasTable(&model.BookProducer{}) {
+	if id == nil || !model.HasTableCached(s.db, &model.BookProducer{}) {
 		return nil
 	}
 	var producer model.BookProducer

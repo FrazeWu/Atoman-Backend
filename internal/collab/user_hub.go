@@ -58,13 +58,15 @@ func (h *UserHub) run() {
 		case client := <-h.leave:
 			h.mu.Lock()
 			if clients, ok := h.clients[client.userID]; ok {
-				delete(clients, client)
+				if _, present := clients[client]; present {
+					delete(clients, client)
+					close(client.send)
+				}
 				if len(clients) == 0 {
 					delete(h.clients, client.userID)
 				}
 			}
 			h.mu.Unlock()
-			close(client.send)
 		}
 	}
 }
@@ -76,9 +78,9 @@ func (h *UserHub) Push(userID uuid.UUID, event string, data interface{}) {
 	}
 
 	h.mu.RLock()
-	clients := h.clients[userID]
-	h.mu.RUnlock()
+	defer h.mu.RUnlock()
 
+	clients := h.clients[userID]
 	for client := range clients {
 		select {
 		case client.send <- payload:

@@ -302,7 +302,7 @@ func (s *Service) hydrateSubscriptionHubUnreadCounts(userID uuid.UUID, membershi
 	feedSourceIDs = dedupeUUIDs(feedSourceIDs)
 
 	read := make(map[string]map[uuid.UUID]bool)
-	if s.db.Migrator().HasTable(&model.ContentLifecycleEvent{}) {
+	if model.HasTableCached(s.db, &model.ContentLifecycleEvent{}) {
 		type readRow struct {
 			ContentType string    `gorm:"column:content_type"`
 			ContentID   uuid.UUID `gorm:"column:content_id"`
@@ -321,7 +321,7 @@ func (s *Service) hydrateSubscriptionHubUnreadCounts(userID uuid.UUID, membershi
 			read[row.ContentType][row.ContentID] = true
 		}
 	}
-	if s.db.Migrator().HasTable(&model.ShortNoteRead{}) {
+	if model.HasTableCached(s.db, &model.ShortNoteRead{}) {
 		var rows []model.ShortNoteRead
 		if err := s.db.Where("user_id = ?", userID).Find(&rows).Error; err != nil {
 			return err
@@ -412,7 +412,7 @@ func (s *Service) hydrateSubscriptionHubUnreadCounts(userID uuid.UUID, membershi
 	}
 	shortNotes, err := s.repo.ListPublishedShortNotesByUserIDs(userIDs)
 	if err != nil {
-		if !s.db.Migrator().HasTable(&model.ShortNote{}) {
+		if !model.HasTableCached(s.db, &model.ShortNote{}) {
 			shortNotes = nil
 		} else {
 			return err
@@ -838,7 +838,7 @@ func (s *Service) subscriptionContentReadMap(userID uuid.UUID) (map[string]map[u
 		"podcast": {},
 		"video":   {},
 	}
-	if userID == uuid.Nil || !s.db.Migrator().HasTable(&model.ContentLifecycleEvent{}) {
+	if userID == uuid.Nil || !model.HasTableCached(s.db, &model.ContentLifecycleEvent{}) {
 		return read, nil
 	}
 	type readRow struct {

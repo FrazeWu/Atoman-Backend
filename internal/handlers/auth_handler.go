@@ -363,10 +363,14 @@ func SessionHandler(db *gorm.DB) gin.HandlerFunc {
 			c.Status(http.StatusNoContent)
 			return
 		}
-		resolved, err := authsession.New(db).Authenticate(cookie, authsession.KindWeb)
-		if err != nil {
-			clearSessionAndAuthError(c, authInvalidToken, "登录状态已失效，请重新登录")
-			return
+		resolved, ok := middleware.CurrentResolvedAuthSession(c)
+		if !ok || resolved.Session.Kind != authsession.KindWeb {
+			var authErr error
+			resolved, authErr = authsession.New(db).AuthenticateWithContext(c.Request.Context(), cookie, authsession.KindWeb)
+			if authErr != nil {
+				clearSessionAndAuthError(c, authInvalidToken, "登录状态已失效，请重新登录")
+				return
+			}
 		}
 		csrfToken, err := authsession.New(db).RotateCSRF(resolved.Session.ID)
 		if err != nil {

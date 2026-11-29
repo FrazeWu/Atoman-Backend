@@ -1,6 +1,7 @@
 package authsession
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -134,11 +135,19 @@ func (service *Service) CreateAtVersion(userID uuid.UUID, kind string, authVersi
 }
 
 func (service *Service) Authenticate(token, kind string) (Resolved, error) {
+	return service.AuthenticateWithContext(context.Background(), token, kind)
+}
+
+func (service *Service) AuthenticateWithContext(ctx context.Context, token, kind string) (Resolved, error) {
 	if token == "" {
 		return Resolved{}, ErrInvalid
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	db := service.db.WithContext(ctx)
 	var session model.AuthSession
-	err := service.db.Where(
+	err := db.Where(
 		"token_hash = ? AND kind = ? AND revoked_at IS NULL AND expires_at > ?",
 		Hash(token), kind, service.now().UTC(),
 	).First(&session).Error
@@ -146,12 +155,12 @@ func (service *Service) Authenticate(token, kind string) (Resolved, error) {
 		return Resolved{}, ErrInvalid
 	}
 	var user model.User
-	if err := service.db.Where("uuid = ? AND is_active = ? AND auth_version = ?", session.UserID, true, session.AuthVersion).First(&user).Error; err != nil {
+	if err := db.Where("uuid = ? AND is_active = ? AND auth_version = ?", session.UserID, true, session.AuthVersion).First(&user).Error; err != nil {
 		return Resolved{}, ErrInvalid
 	}
 	now := service.now().UTC()
 	if session.LastActiveAt.Before(now.Add(-lastActiveWriteInterval)) {
-		_ = service.db.Model(&model.AuthSession{}).
+		_ = db.Model(&model.AuthSession{}).
 			Where("id = ? AND last_active_at < ?", session.ID, now.Add(-lastActiveWriteInterval)).
 			Update("last_active_at", now).Error
 	}
