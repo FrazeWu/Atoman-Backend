@@ -48,3 +48,21 @@ func AcademicCJKEnvironmentDigest() string {
 	raw, _ := json.Marshal(AcademicCJKEnvironment())
 	return HashBytes(raw)
 }
+
+// Compile modes are immutable inputs, never inferred from priority or PDF bytes.
+const CompileModeFull = "full"
+const CompileModeFast = "fast"
+
+func NormalizeCompileMode(value string) (string, bool) {
+	switch value {
+	case "", CompileModeFull:
+		return CompileModeFull, true
+	case CompileModeFast:
+		return CompileModeFast, true
+	default:
+		return "", false
+	}
+}
+func (e Environment) SupportsFastPreview() bool {
+	return e == AcademicEnvironment() || e == AcademicCJKEnvironment()
+}

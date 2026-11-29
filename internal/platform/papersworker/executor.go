@@ -39,29 +39,30 @@ type VerifiedArchiveOpener interface {
 	OpenVerifiedArchive(context.Context, string) (*os.File, papersassets.Environment, error)
 }
 type Config struct {
-	WorkRoot         string // private persistent P0 workspace, not HTTP-supplied
-	Store            papersassets.CompileAssetReader
-	ArchivePath      string                    // trusted operator-pinned Docker export .tar
-	VerifiedArchive  VerifiedArchiveOpener     // production signed cache; mutually exclusive with legacy fetcher
-	ArchiveFetcher   ArchiveFetcher            // optional P0 signed-release cache
-	PDFPublisher     papersassets.PDFPublisher // separately scoped private result gateway
-	EnableXeLaTeX    bool
-	EnableLuaLaTeX   bool // Operator-reviewed opt-in for the exact pinned archive.
-	BoundedWorkspace bool // mandatory when publishing persistent PDF results
-	RunscBinary      string
-	ScopeHelper      string
-	SystemdRunBinary string
-	SystemctlBinary  string
-	MountpointBinary string
-	FindmntBinary    string
-	UmountBinary     string
-	TarBinary        string
-	Limits           paperssandbox.Limits
-	Timeout          time.Duration
-	WrapperMemory    string
-	WrapperCPUQuota  string
-	WrapperTasksMax  int
-	Command          paperssandbox.CommandExecutor
+	WorkRoot          string // private persistent P0 workspace, not HTTP-supplied
+	Store             papersassets.CompileAssetReader
+	ArchivePath       string                    // trusted operator-pinned Docker export .tar
+	VerifiedArchive   VerifiedArchiveOpener     // production signed cache; mutually exclusive with legacy fetcher
+	ArchiveFetcher    ArchiveFetcher            // optional P0 signed-release cache
+	PDFPublisher      papersassets.PDFPublisher // separately scoped private result gateway
+	EnableFastPreview bool
+	EnableXeLaTeX     bool
+	EnableLuaLaTeX    bool // Operator-reviewed opt-in for the exact pinned archive.
+	BoundedWorkspace  bool // mandatory when publishing persistent PDF results
+	RunscBinary       string
+	ScopeHelper       string
+	SystemdRunBinary  string
+	SystemctlBinary   string
+	MountpointBinary  string
+	FindmntBinary     string
+	UmountBinary      string
+	TarBinary         string
+	Limits            paperssandbox.Limits
+	Timeout           time.Duration
+	WrapperMemory     string
+	WrapperCPUQuota   string
+	WrapperTasksMax   int
+	Command           paperssandbox.CommandExecutor
 }
 
 // Executor may run only where the global PostgreSQL compile slot has been
@@ -221,6 +222,11 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim, verified *pap
 	}
 	compiler, validCompiler := papersassets.NormalizeCompiler(snapshot.Compiler)
 	jobCompiler, validJobCompiler := papersassets.NormalizeCompiler(c.Job.Compiler)
+	snapshotMode, validMode := papersassets.NormalizeCompileMode(snapshot.CompileMode)
+	jobMode, validJobMode := papersassets.NormalizeCompileMode(c.Job.CompileMode)
+	if snapshot.Validate() != nil || !validMode || !validJobMode || snapshotMode != jobMode {
+		return fmt.Errorf("%w: compile mode differs from immutable job", ErrInvalid)
+	}
 	if !validCompiler || !validJobCompiler || compiler != jobCompiler {
 		return fmt.Errorf("%w: compiler differs from immutable job", ErrInvalid)
 	}
@@ -292,6 +298,21 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim, verified *pap
 		}
 	}
 
+	if jobMode == papersassets.CompileModeFast {
+		if !e.cfg.EnableFastPreview || !environment.SupportsFastPreview() {
+			return fmt.Errorf("%w: fast preview not approved", ErrInvalid)
+		}
+		switch compiler {
+		case papersassets.CompilerPDFLaTeX:
+			mode = paperssandbox.P0FastPDF
+		case papersassets.CompilerLuaLaTeX:
+			mode = paperssandbox.P0FastLua
+		case papersassets.CompilerXeLaTeX:
+			mode = paperssandbox.P0FastXe
+		default:
+			return ErrInvalid
+		}
+	}
 	nextPhase("workspace")
 	root := filepath.Join(e.cfg.WorkRoot, c.SandboxID)
 	if err := mkdirGuestPath(root); err != nil {

@@ -140,3 +140,30 @@ func TestWorkerRejectsWrongEnvironmentAndNonzeroDescriptorOffset(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalid)
 	require.NoDirExists(t, filepath.Join(f.root, "runs", f.claim.SandboxID))
 }
+
+func TestWorkerRejectsFastModeMismatchBeforeArchiveRead(t *testing.T) {
+	f := newFixture(t)
+	// The v1 source manifest is a complete compile. A fast claim must not
+	// reinterpret it even if all other immutable inputs match.
+	f.claim.Job.CompileMode = papersassets.CompileModeFast
+	called := false
+	f.exec.cfg.VerifiedArchive = verifiedOpenerFunc(func(context.Context, string) (*os.File, papersassets.Environment, error) {
+		called = true
+		return nil, papersassets.Environment{}, papersassets.ErrIntegrity
+	})
+	_, err := f.exec.Run(context.Background(), f.claim)
+	require.ErrorIs(t, err, ErrInvalid)
+	require.False(t, called)
+	require.NoDirExists(t, filepath.Join(f.root, "runs", f.claim.SandboxID))
+	snapshot, err := f.store.LoadSnapshot(f.claim.Job.SnapshotDigest)
+	require.NoError(t, err)
+	snapshot.Version = 2
+	snapshot.CompileMode = papersassets.CompileModeFast
+	f.claim.Job.SnapshotDigest, err = f.store.PublishSnapshot(snapshot)
+	require.NoError(t, err)
+	// A complete claim cannot promote a fast source manifest.
+	f.claim.Job.CompileMode = papersassets.CompileModeFull
+	_, err = f.exec.Run(context.Background(), f.claim)
+	require.ErrorIs(t, err, ErrInvalid)
+	require.False(t, called)
+}

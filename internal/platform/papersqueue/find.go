@@ -35,6 +35,9 @@ func (q *Queue) FindByIdempotencyKey(ctx context.Context, ownerID, projectID uui
 // read-only status projection; lease tokens and sandbox IDs must not be exposed
 // from HTTP (the caller uses the restricted CompileJobView).
 func (q *Queue) ListForProject(ctx context.Context, ownerID, projectID uuid.UUID, limit int) ([]model.PaperCompileJob, error) {
+	return q.ListForProjectWithPreview(ctx, ownerID, projectID, limit, false)
+}
+func (q *Queue) ListForProjectWithPreview(ctx context.Context, ownerID, projectID uuid.UUID, limit int, includePreview bool) ([]model.PaperCompileJob, error) {
 	if q == nil || q.db == nil {
 		return nil, ErrNotReady
 	}
@@ -42,20 +45,22 @@ func (q *Queue) ListForProject(ctx context.Context, ownerID, projectID uuid.UUID
 		return nil, ErrInvalid
 	}
 	var jobs []model.PaperCompileJob
-	err := q.db.WithContext(ctx).
-		Where("owner_id = ? AND project_id = ?", ownerID, projectID).
-		Order("created_at DESC, id DESC").Limit(limit).Find(&jobs).Error
+	query := q.db.WithContext(ctx).Where("owner_id = ? AND project_id = ?", ownerID, projectID)
+	if !includePreview {
+		query = query.Where("compile_mode=?", papersassets.CompileModeFull)
+	}
+	err := query.Order("created_at DESC, id DESC").Limit(limit).Find(&jobs).Error
 	if err != nil || len(jobs) < limit {
 		return jobs, err
 	}
 	// A long sequence of failures must not hide the last usable PDF.
 	for _, j := range jobs {
-		if j.Status == StatusSucceeded && (papersassets.PDFRef{JobID: j.ID, Epoch: j.LeaseEpoch, Digest: j.PDFDigest, Size: j.PDFSize}).Validate() == nil {
+		if j.CompileMode == papersassets.CompileModeFull && j.Status == StatusSucceeded && (papersassets.PDFRef{JobID: j.ID, Epoch: j.LeaseEpoch, Digest: j.PDFDigest, Size: j.PDFSize}).Validate() == nil {
 			return jobs, nil
 		}
 	}
 	var last model.PaperCompileJob
-	err = q.db.WithContext(ctx).Where("owner_id=? AND project_id=? AND status=? AND lease_epoch>0 AND pdf_size>=8 AND pdf_size<=? AND pdf_digest ~ ?", ownerID, projectID, StatusSucceeded, papersassets.MaxPDFBytes, "^sha256:[a-f0-9]{64}$").Order("created_at DESC, id DESC").Take(&last).Error
+	err = q.db.WithContext(ctx).Where("owner_id=? AND project_id=? AND compile_mode='full' AND status=? AND lease_epoch>0 AND pdf_size>=8 AND pdf_size<=? AND pdf_digest ~ ?", ownerID, projectID, StatusSucceeded, papersassets.MaxPDFBytes, "^sha256:[a-f0-9]{64}$").Order("created_at DESC, id DESC").Take(&last).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return jobs, nil
 	}
@@ -69,15 +74,19 @@ func (q *Queue) ListForProject(ctx context.Context, ownerID, projectID uuid.UUID
 // normalized engine and verified environment. A successful job must have
 // a valid durable PDF reference; the result gateway still verifies bytes.
 func (q *Queue) FindReusableCompile(ctx context.Context, ownerID, projectID uuid.UUID, revision int64, compiler, environment string) (model.PaperCompileJob, bool, error) {
+	return q.FindReusableCompileMode(ctx, ownerID, projectID, revision, compiler, environment, papersassets.CompileModeFull)
+}
+func (q *Queue) FindReusableCompileMode(ctx context.Context, ownerID, projectID uuid.UUID, revision int64, compiler, environment, requestedMode string) (model.PaperCompileJob, bool, error) {
 	var job model.PaperCompileJob
 	if q == nil || q.db == nil {
 		return job, false, ErrNotReady
 	}
 	engine, ok := papersassets.NormalizeCompiler(compiler)
-	if ctx == nil || ownerID == uuid.Nil || projectID == uuid.Nil || revision <= 0 || !ok || !digestPattern.MatchString(environment) {
+	mode, validMode := papersassets.NormalizeCompileMode(requestedMode)
+	if ctx == nil || ownerID == uuid.Nil || projectID == uuid.Nil || revision <= 0 || !ok || !validMode || !digestPattern.MatchString(environment) {
 		return job, false, ErrInvalid
 	}
-	err := q.db.WithContext(ctx).Where("owner_id=? AND project_id=? AND source_revision=? AND compiler=? AND environment_digest=? AND main_file='main.tex'", ownerID, projectID, revision, engine, environment).
+	err := q.db.WithContext(ctx).Where("owner_id=? AND project_id=? AND source_revision=? AND compiler=? AND environment_digest=? AND compile_mode=? AND main_file='main.tex'", ownerID, projectID, revision, engine, environment, mode).
 		Where("((status IN ('queued','running','recovering') AND cancel_requested=false) OR (status='succeeded' AND lease_epoch>0 AND pdf_size>=8 AND pdf_size<=? AND pdf_digest ~ ?))", papersassets.MaxPDFBytes, "^sha256:[a-f0-9]{64}$").
 		Order("created_at DESC, id DESC").Take(&job).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

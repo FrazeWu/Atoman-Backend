@@ -33,18 +33,20 @@ type SourceFile struct {
 	Kind    string `json:"kind,omitempty"`
 }
 type Snapshot struct {
-	Version   int          `json:"version"`
-	ProjectID uuid.UUID    `json:"project_id"`
-	Revision  int64        `json:"revision"`
-	Files     []SourceFile `json:"files"`
-	Compiler  string       `json:"compiler,omitempty"`
+	Version     int          `json:"version"`
+	ProjectID   uuid.UUID    `json:"project_id"`
+	Revision    int64        `json:"revision"`
+	Files       []SourceFile `json:"files"`
+	Compiler    string       `json:"compiler,omitempty"`
+	CompileMode string       `json:"compile_mode,omitempty"`
 }
 
 func (s *Snapshot) Validate() error {
 	if _, ok := NormalizeCompiler(s.Compiler); !ok {
 		return ErrInvalid
 	}
-	if s.Version != 1 || s.ProjectID == uuid.Nil || s.Revision <= 0 || len(s.Files) == 0 || len(s.Files) > 64 {
+	mode, validMode := NormalizeCompileMode(s.CompileMode)
+	if !validMode || (mode == CompileModeFast && s.Version != 2) || (mode == CompileModeFull && s.Version != 1) || s.ProjectID == uuid.Nil || s.Revision <= 0 || len(s.Files) == 0 || len(s.Files) > 64 {
 		return ErrInvalid
 	}
 	seen := make(map[string]bool)

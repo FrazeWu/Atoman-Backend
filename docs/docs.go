@@ -56731,6 +56731,9 @@ const docTemplate = `{
                 "base_revision": {
                     "type": "integer"
                 },
+                "compile_mode": {
+                    "type": "string"
+                },
                 "compiler": {
                     "type": "string"
                 },

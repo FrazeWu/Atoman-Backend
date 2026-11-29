@@ -16,6 +16,9 @@ const (
 	P0AcademicLatex    P0Mode = "academic-latex"
 	P0AcademicLuaLatex P0Mode = "academic-lualatex"
 	P0AcademicXeLatex  P0Mode = "academic-xelatex"
+	P0FastPDF          P0Mode = "fast-pdf"
+	P0FastLua          P0Mode = "fast-lua"
+	P0FastXe           P0Mode = "fast-xe"
 	P0PIDPressure      P0Mode = "pids"
 )
 
@@ -49,7 +52,7 @@ func WriteP0BundleConfig(bundle, outputDir, jobID string, limits Limits, mode P0
 		if _, err := os.Stat(filepath.Join(bundle, "rootfs", "inputs", "main.tex")); err != nil {
 			return err
 		}
-	case P0AcademicLatex, P0AcademicLuaLatex, P0AcademicXeLatex:
+	case P0AcademicLatex, P0AcademicLuaLatex, P0AcademicXeLatex, P0FastPDF, P0FastLua, P0FastXe:
 		if _, err := os.Stat(filepath.Join(bundle, "rootfs", "inputs", "main.tex")); err != nil {
 			return err
 		}
@@ -58,6 +61,14 @@ func WriteP0BundleConfig(bundle, outputDir, jobID string, limits Limits, mode P0
 			guestPath = luaCompileDriverGuestPath
 		} else if mode == P0AcademicXeLatex {
 			guestPath = xeCompileDriverGuestPath
+		}
+		switch mode {
+		case P0FastPDF:
+			guestPath = fastPDFDriverGuestPath
+		case P0FastLua:
+			guestPath = fastLuaDriverGuestPath
+		case P0FastXe:
+			guestPath = fastXeDriverGuestPath
 		}
 		if err := installCompileDriver(bundle, guestPath); err != nil {
 			return err

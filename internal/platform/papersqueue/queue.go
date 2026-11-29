@@ -76,12 +76,16 @@ type SubmitInput struct {
 	EnvironmentDigest string
 	MainFile          string
 	Compiler          string
+	CompileMode       string
 	IdempotencyKey    string
 	Priority          int
 	MaxAttempts       int
 }
 
 func (i SubmitInput) validate() error {
+	if _, ok := papersassets.NormalizeCompileMode(i.CompileMode); !ok {
+		return ErrInvalid
+	}
 	if _, ok := papersassets.NormalizeCompiler(i.Compiler); !ok {
 		return ErrInvalid
 	}
@@ -99,7 +103,7 @@ func matching(existing model.PaperCompileJob, i SubmitInput) bool {
 		existing.SourceRevision == i.SourceRevision &&
 		existing.SnapshotDigest == i.SnapshotDigest &&
 		existing.EnvironmentDigest == i.EnvironmentDigest &&
-		existing.MainFile == i.MainFile && existing.Compiler == i.Compiler && existing.IdempotencyKey == i.IdempotencyKey &&
+		existing.MainFile == i.MainFile && existing.Compiler == i.Compiler && existing.CompileMode == i.CompileMode && existing.IdempotencyKey == i.IdempotencyKey &&
 		existing.Priority == i.Priority && existing.MaxAttempts == i.MaxAttempts
 }
 
@@ -115,6 +119,7 @@ func (q *Queue) Submit(ctx context.Context, i SubmitInput) (model.PaperCompileJo
 		return job, err
 	}
 	i.Compiler, _ = papersassets.NormalizeCompiler(i.Compiler)
+	i.CompileMode, _ = papersassets.NormalizeCompileMode(i.CompileMode)
 	err := q.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var seeded int64
 		if err := tx.Model(&model.PaperCompileSlot{}).Where("id = 1").Count(&seeded).Error; err != nil {
@@ -174,7 +179,7 @@ func (q *Queue) Submit(ctx context.Context, i SubmitInput) (model.PaperCompileJo
 		job = model.PaperCompileJob{
 			ID: uuid.New(), ProjectID: i.ProjectID, OwnerID: i.OwnerID, SourceRevision: i.SourceRevision,
 			SnapshotDigest: i.SnapshotDigest, EnvironmentDigest: i.EnvironmentDigest,
-			MainFile: i.MainFile, Compiler: i.Compiler, IdempotencyKey: i.IdempotencyKey, Priority: i.Priority,
+			MainFile: i.MainFile, Compiler: i.Compiler, CompileMode: i.CompileMode, IdempotencyKey: i.IdempotencyKey, Priority: i.Priority,
 			MaxAttempts: i.MaxAttempts, Status: StatusQueued,
 		}
 		// Unique index handles concurrent repeat submissions; DO NOTHING avoids

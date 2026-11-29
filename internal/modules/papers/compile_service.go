@@ -57,6 +57,7 @@ type CompileRuntime struct {
 	Jobs              CompileJobs
 	Results           papersassets.PDFReader
 	EnvironmentDigest string // Operator pin; NEVER accepted from HTTP JSON.
+	EnableFastPreview bool   // opt-in only after schema, launcher and UI rollout
 	EnableXeLaTeX     bool
 	EnableLuaLaTeX    bool // Explicit reviewed runtime feature gate, never accepted from HTTP.
 }
@@ -81,6 +82,7 @@ type CompileJobView struct {
 	ProjectID       uuid.UUID                        `json:"project_id"`
 	SourceRevision  int64                            `json:"source_revision"`
 	Compiler        string                           `json:"compiler"`
+	CompileMode     string                           `json:"compile_mode"`
 	Status          string                           `json:"status"`
 	Attempts        int                              `json:"attempts"`
 	MaxAttempts     int                              `json:"max_attempts"`
@@ -95,8 +97,9 @@ type CompileJobView struct {
 
 func viewCompile(job model.PaperCompileJob) CompileJobView {
 	compiler, _ := papersassets.NormalizeCompiler(job.Compiler)
+	mode, _ := papersassets.NormalizeCompileMode(job.CompileMode)
 	return CompileJobView{
-		ID: job.ID, ProjectID: job.ProjectID, SourceRevision: job.SourceRevision, Compiler: compiler,
+		ID: job.ID, ProjectID: job.ProjectID, SourceRevision: job.SourceRevision, Compiler: compiler, CompileMode: mode,
 		Status: job.Status, Attempts: job.Attempts, MaxAttempts: job.MaxAttempts,
 		CancelRequested: job.CancelRequested, FailureCode: job.FailureCode,
 		Diagnostics:  papersassets.DecodeCompileDiagnostics(job.DiagnosticsJSON),
@@ -137,6 +140,9 @@ func (s *Service) CompileCapability(user authctx.CurrentUser, projectID uuid.UUI
 
 // Only advertise explicitly supported engines for the verified operator pin.
 // The academic Lua driver is separately gated until its live acceptance.
+func (s *Service) fastPreviewEnabled() bool {
+	return s.compile != nil && s.compile.valid() && s.compile.EnableFastPreview && (s.compile.EnvironmentDigest == papersassets.AcademicEnvironmentDigest() || s.compile.EnvironmentDigest == papersassets.AcademicCJKEnvironmentDigest())
+}
 func (s *Service) compileEngines() []string {
 	engines := []string{}
 	if s.compile == nil || !s.compile.valid() {
@@ -236,7 +242,7 @@ const automaticCompilePrefix = "auto-v1:"
 func automaticCompileKey(revision int64, compiler, environment string) string {
 	return fmt.Sprintf("%s%x", automaticCompilePrefix, sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%s", revision, compiler, environment))))
 }
-func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, projectID uuid.UUID, baseRevision int64, key, requestedCompiler string, automatic bool) (CompileJobView, error) {
+func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, projectID uuid.UUID, baseRevision int64, key, requestedCompiler string, automatic bool, requestedModes ...string) (CompileJobView, error) {
 	if err := s.RequireAccess(user); err != nil {
 		return CompileJobView{}, err
 	}
@@ -249,6 +255,20 @@ func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, p
 	}
 	if ctx == nil || baseRevision <= 0 || !compileKeyRE.MatchString(key) || (!automatic && strings.HasPrefix(key, automaticCompilePrefix)) {
 		return CompileJobView{}, apperr.BadRequest("papers.invalid_compile_request", "Positive base_revision and valid idempotency_key are required")
+	}
+	requestedMode := ""
+	if len(requestedModes) > 1 {
+		return CompileJobView{}, apperr.BadRequest("papers.invalid_compile_mode", "Unknown compile mode")
+	}
+	if len(requestedModes) == 1 {
+		requestedMode = requestedModes[0]
+	}
+	mode, validMode := papersassets.NormalizeCompileMode(requestedMode)
+	if !validMode {
+		return CompileJobView{}, apperr.BadRequest("papers.invalid_compile_mode", "Unknown compile mode")
+	}
+	if mode == papersassets.CompileModeFast && !s.fastPreviewEnabled() {
+		return CompileJobView{}, apperr.BadRequest("papers.fast_preview_unavailable", "Fast preview is not enabled")
 	}
 	compiler, ok := papersassets.NormalizeCompiler(requestedCompiler)
 	if !ok {
@@ -272,6 +292,9 @@ func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, p
 		}
 		priority = papersqueue.PriorityAuto
 		key = automaticCompileKey(baseRevision, compiler, s.compile.EnvironmentDigest)
+		if mode == papersassets.CompileModeFast {
+			key = automaticCompileKey(baseRevision, compiler+":fast", s.compile.EnvironmentDigest)
+		}
 	}
 	// Repeated accepted HTTP requests are safe even if the project changed
 	// after the initial submission. A key cannot be reused with a new revision.
@@ -281,7 +304,8 @@ func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, p
 	}
 	if exists {
 		previousCompiler, validCompiler := papersassets.NormalizeCompiler(previous.Compiler)
-		if !validCompiler || previousCompiler != compiler || previous.SourceRevision != baseRevision || previous.Priority != priority ||
+		previousMode, validMode := papersassets.NormalizeCompileMode(previous.CompileMode)
+		if !validMode || previousMode != mode || !validCompiler || previousCompiler != compiler || previous.SourceRevision != baseRevision || previous.Priority != priority ||
 			previous.EnvironmentDigest != s.compile.EnvironmentDigest {
 			return CompileJobView{}, apperr.Conflict("papers.idempotency_conflict", "Key was already accepted for a different compile")
 		}
@@ -294,9 +318,9 @@ func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, p
 	// Manual requests intentionally retain their force-recompile semantics.
 	if automatic {
 		if reuse, ok := s.compile.Jobs.(interface {
-			FindReusableCompile(context.Context, uuid.UUID, uuid.UUID, int64, string, string) (model.PaperCompileJob, bool, error)
+			FindReusableCompileMode(context.Context, uuid.UUID, uuid.UUID, int64, string, string, string) (model.PaperCompileJob, bool, error)
 		}); ok {
-			prior, found, e := reuse.FindReusableCompile(ctx, user.ID, projectID, baseRevision, compiler, s.compile.EnvironmentDigest)
+			prior, found, e := reuse.FindReusableCompileMode(ctx, user.ID, projectID, baseRevision, compiler, s.compile.EnvironmentDigest, mode)
 			if e != nil {
 				return CompileJobView{}, compileBackendError(e)
 			}
@@ -341,6 +365,10 @@ func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, p
 	if compiler != papersassets.CompilerPDFLaTeX {
 		snapshot.Compiler = compiler
 	}
+	if mode == papersassets.CompileModeFast {
+		snapshot.CompileMode = mode
+		snapshot.Version = 2
+	}
 	sort.Slice(snapshot.Files, func(i, j int) bool { return snapshot.Files[i].Path < snapshot.Files[j].Path })
 	canonicalJSON, err := json.Marshal(snapshot)
 	if err != nil {
@@ -358,7 +386,7 @@ func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, p
 		return CompileJobView{}, apperr.New(http.StatusServiceUnavailable,
 			"papers.trusted_environment_invalid", "Approved TeX environment failed verification", nil)
 	}
-	if !release.Claim.Environment.SupportsCompiler(compiler) {
+	if !release.Claim.Environment.SupportsCompiler(compiler) || (mode == papersassets.CompileModeFast && !release.Claim.Environment.SupportsFastPreview()) {
 		return CompileJobView{}, apperr.BadRequest("papers.compiler_unavailable", "Compiler is not available in the verified release")
 	}
 	pubCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -378,7 +406,7 @@ func (s *Service) submitCompile(ctx context.Context, user authctx.CurrentUser, p
 	job, err := s.compile.Jobs.Submit(ctx, papersqueue.SubmitInput{
 		OwnerID: user.ID, ProjectID: projectID, SourceRevision: snapshot.Revision,
 		SnapshotDigest: digest, EnvironmentDigest: s.compile.EnvironmentDigest,
-		MainFile: "main.tex", Compiler: compiler, IdempotencyKey: key, Priority: priority, MaxAttempts: 2,
+		MainFile: "main.tex", Compiler: compiler, CompileMode: mode, IdempotencyKey: key, Priority: priority, MaxAttempts: 2,
 	})
 	if err != nil {
 		return CompileJobView{}, compileBackendError(err)
@@ -404,13 +432,28 @@ func (s *Service) CompileStatus(ctx context.Context, user authctx.CurrentUser, p
 }
 
 func (s *Service) CompileHistory(ctx context.Context, user authctx.CurrentUser, projectID uuid.UUID) ([]CompileJobView, error) {
+	return s.compileHistory(ctx, user, projectID, false)
+}
+func (s *Service) compileHistory(ctx context.Context, user authctx.CurrentUser, projectID uuid.UUID, includePreview bool) ([]CompileJobView, error) {
 	if _, err := s.GetProject(user, projectID); err != nil {
 		return nil, err
 	}
 	if s.compile == nil || !s.compile.valid() {
 		return nil, compileUnavailable()
 	}
-	jobs, err := s.compile.Jobs.ListForProject(ctx, user.ID, projectID, 10)
+	var jobs []model.PaperCompileJob
+	var err error
+	if includePreview {
+		if q, ok := s.compile.Jobs.(interface {
+			ListForProjectWithPreview(context.Context, uuid.UUID, uuid.UUID, int, bool) ([]model.PaperCompileJob, error)
+		}); ok {
+			jobs, err = q.ListForProjectWithPreview(ctx, user.ID, projectID, 10, true)
+		} else {
+			jobs, err = s.compile.Jobs.ListForProject(ctx, user.ID, projectID, 10)
+		}
+	} else {
+		jobs, err = s.compile.Jobs.ListForProject(ctx, user.ID, projectID, 10)
+	}
 	if err != nil {
 		return nil, compileBackendError(err)
 	}
@@ -451,7 +494,7 @@ func (s *Service) latestSharedPDF(ctx context.Context, user authctx.CurrentUser,
 		if s.compile == nil || !s.compile.valid() || s.compile.Results == nil {
 			return nil
 		}
-		err = tx.Where("owner_id=? AND project_id=? AND status=? AND lease_epoch>0 AND pdf_size>=8 AND pdf_size<=? AND pdf_digest ~ ?", project.OwnerID, pid, papersqueue.StatusSucceeded, papersassets.MaxPDFBytes, "^sha256:[a-f0-9]{64}$").Order("created_at DESC,id DESC").Take(&job).Error
+		err = tx.Where("owner_id=? AND project_id=? AND compile_mode='full' AND status=? AND lease_epoch>0 AND pdf_size>=8 AND pdf_size<=? AND pdf_digest ~ ?", project.OwnerID, pid, papersqueue.StatusSucceeded, papersassets.MaxPDFBytes, "^sha256:[a-f0-9]{64}$").Order("created_at DESC,id DESC").Take(&job).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
@@ -478,58 +521,66 @@ func (s *Service) SharedPreview(ctx context.Context, user authctx.CurrentUser, p
 // their verified history; current project members can read only the latest
 // verified artifact. All reads recheck authorization after storage IO.
 func (s *Service) CompilePDF(ctx context.Context, user authctx.CurrentUser, projectID, jobID uuid.UUID) ([]byte, error) {
+	raw, _, err := s.compilePDFWithMode(ctx, user, projectID, jobID)
+	return raw, err
+}
+func (s *Service) compilePDFWithMode(ctx context.Context, user authctx.CurrentUser, projectID, jobID uuid.UUID) ([]byte, string, error) {
 	project, err := s.ReadProject(user, projectID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if s.compile == nil || !s.compile.valid() {
-		return nil, compileUnavailable()
+		return nil, "", compileUnavailable()
 	}
 	var job model.PaperCompileJob
 	if project.AccessRole == RoleProjectOwner {
 		job, err = s.compile.Jobs.Get(ctx, user.ID, jobID)
 		if err != nil {
-			return nil, compileBackendError(err)
+			return nil, "", compileBackendError(err)
 		}
 	} else {
 		job, err = s.latestSharedPDF(ctx, user, projectID)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if job.ID != jobID {
-			return nil, apperr.NotFound("papers.pdf_not_available", "No shared PDF exists for this compile job")
+			return nil, "", apperr.NotFound("papers.pdf_not_available", "No shared PDF exists for this compile job")
 		}
 	}
 	if job.ProjectID != projectID {
-		return nil, apperr.NotFound("papers.compile_not_found", "Compile job not found")
+		return nil, "", apperr.NotFound("papers.compile_not_found", "Compile job not found")
 	}
 	if s.compile.Results == nil {
-		return nil, apperr.New(http.StatusServiceUnavailable, "papers.pdf_persistence_pending", "Verified PDF persistence is not configured", nil)
+		return nil, "", apperr.New(http.StatusServiceUnavailable, "papers.pdf_persistence_pending", "Verified PDF persistence is not configured", nil)
 	}
 	ref := papersassets.PDFRef{JobID: job.ID, Epoch: job.LeaseEpoch, Digest: job.PDFDigest, Size: job.PDFSize}
 	if job.Status != papersqueue.StatusSucceeded || ref.Validate() != nil {
-		return nil, apperr.NotFound("papers.pdf_not_available", "No verified PDF exists for this compile job")
+		return nil, "", apperr.NotFound("papers.pdf_not_available", "No verified PDF exists for this compile job")
 	}
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	raw, err := s.compile.Results.LoadPDF(bounded, ref)
 	if err != nil || int64(len(raw)) != ref.Size || papersassets.HashBytes(raw) != ref.Digest || len(raw) < 8 || string(raw[:5]) != "%PDF-" {
-		return nil, apperr.New(http.StatusServiceUnavailable, "papers.pdf_integrity_failed", "Verified PDF could not be retrieved", nil)
+		return nil, "", apperr.New(http.StatusServiceUnavailable, "papers.pdf_integrity_failed", "Verified PDF could not be retrieved", nil)
 	}
 	current, err := s.ReadProject(user, projectID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if current.AccessRole != RoleProjectOwner {
 		latest, err := s.latestSharedPDF(ctx, user, projectID)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if latest.ID != job.ID || latest.LeaseEpoch != ref.Epoch || latest.PDFDigest != ref.Digest || latest.PDFSize != ref.Size {
-			return nil, apperr.NotFound("papers.pdf_not_available", "Shared preview has changed")
+			return nil, "", apperr.NotFound("papers.pdf_not_available", "Shared preview has changed")
 		}
 	}
-	return raw, nil
+	mode, valid := papersassets.NormalizeCompileMode(job.CompileMode)
+	if !valid {
+		return nil, "", apperr.NotFound("papers.pdf_not_available", "Unknown compile mode")
+	}
+	return raw, mode, nil
 }
 
 // CompileSourceMap returns only project-owned metadata bound to a successful

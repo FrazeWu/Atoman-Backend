@@ -18,6 +18,9 @@ import (
 const compileDriverGuestPath = "/atoman-papers-compile-v2"
 const luaCompileDriverGuestPath = "/atoman-papers-lualatex-v1"
 const xeCompileDriverGuestPath = "/atoman-papers-xelatex-v1"
+const fastPDFDriverGuestPath = "/atoman-papers-fast-pdf-v1"
+const fastLuaDriverGuestPath = "/atoman-papers-fast-lua-v1"
+const fastXeDriverGuestPath = "/atoman-papers-fast-xe-v1"
 const compileDriver = `#!/bin/sh
 set -eu
 umask 077
@@ -76,8 +79,21 @@ func luaCompileDriver() string {
 	driver := strings.ReplaceAll(compileDriver, "/usr/bin/pdflatex ", "/usr/bin/lualatex --nosocket ")
 	return strings.Replace(driver, "umask 077\n", "umask 077\nexport TEXMFOUTPUT=/output\nexport TEXMFCACHE=/output/texmf-cache\nexport TEXMFVAR=/output/texmf-var\nexport TEXMFCONFIG=/output/texmf-config\n/usr/bin/mkdir -p /output/texmf-cache /output/texmf-var /output/texmf-config\n", 1)
 }
+func fastCompileDriver(full string) string {
+	prefix, _, ok := strings.Cut(full, "\nlatex_pass 1\n")
+	if !ok {
+		return ""
+	}
+	return prefix + "\nlatex_pass 1\ntest -s /output/main.pdf\nprintf 'AT0MAN_LATEX_FAST_COMPLETE=1\\n'\n"
+}
 func compileDriverBody(path string) (string, bool) {
 	switch path {
+	case fastPDFDriverGuestPath:
+		return fastCompileDriver(compileDriver), true
+	case fastLuaDriverGuestPath:
+		return fastCompileDriver(luaCompileDriver()), true
+	case fastXeDriverGuestPath:
+		return fastCompileDriver(strings.ReplaceAll(compileDriver, "/usr/bin/pdflatex ", "/usr/bin/xelatex ")), true
 	case compileDriverGuestPath:
 		return compileDriver, true
 	case luaCompileDriverGuestPath:
