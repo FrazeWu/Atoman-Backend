@@ -32,10 +32,12 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/modules/books"
 	"atoman/internal/modules/lifecycle"
+	"atoman/internal/modules/papers"
 	"atoman/internal/modules/reputation"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/httpx"
 	"atoman/internal/platform/indexnow"
+	"atoman/internal/platform/papersruntime"
 	"atoman/internal/platform/redisx"
 	"atoman/internal/service"
 	"atoman/internal/storage"
@@ -392,6 +394,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	paperApprovalMailDone := papers.StartApprovalMailWorker(ctx, db, emailService)
 	rssCronDone := service.StartRSSCron(ctx, db)
 	fullTextWorkerDone := service.StartFullTextWorker(ctx, db)
 	indexNowWorkerDone := indexnow.StartWorker(ctx, db)
@@ -429,7 +432,12 @@ func main() {
 
 	userHub := collab.NewUserHub()
 	collabHub := collab.NewHub()
-	app.RegisterV1Routes(r, db, emailService, s3Client, userHub, collabHub)
+	paperService, paperQueueDone, paperErr := papersruntime.APIWithWorker(ctx, db)
+	if paperErr != nil {
+		// Never print credential/configuration values or provider responses.
+		log.Println("WARN: Papers compilation remains disabled: production startup verification failed")
+	}
+	app.RegisterV1Routes(r, db, emailService, s3Client, userHub, collabHub, paperService)
 
 	// 404 handler - must be last
 	r.NoRoute(func(c *gin.Context) {
@@ -441,7 +449,7 @@ func main() {
 	if err := serveUntilShutdown(ctx, server, shutdownTimeout); err != nil {
 		fatalLogger.Fatal("Failed to start server: ", err)
 	}
-	if err := waitForWorkers(shutdownTimeout, rssCronDone, fullTextWorkerDone, lifecycleWorkerDone, reputationWorkerDone, indexNowWorkerDone, bookProcessingWorkerDone, musicCleanupWorkerDone); err != nil {
+	if err := waitForWorkers(shutdownTimeout, paperQueueDone, paperApprovalMailDone, rssCronDone, fullTextWorkerDone, lifecycleWorkerDone, reputationWorkerDone, indexNowWorkerDone, bookProcessingWorkerDone, musicCleanupWorkerDone); err != nil {
 		log.Printf("WARN: timed out waiting for background workers to stop: %v", err)
 	}
 	log.Println("Server stopped")

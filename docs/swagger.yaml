@@ -11161,6 +11161,167 @@ definitions:
       data:
         $ref: '#/definitions/notification.UnreadCountsDTO'
     type: object
+  papers.FileChange:
+    properties:
+      action:
+        type: string
+      ai_event_id:
+        type: string
+      base_revision:
+        type: integer
+      file_id:
+        type: string
+      path:
+        type: string
+      replacements:
+        items:
+          $ref: '#/definitions/papers.TextReplacement'
+        type: array
+      uploads:
+        items:
+          $ref: '#/definitions/papers.FileUpload'
+        type: array
+    type: object
+  papers.FileUpload:
+    properties:
+      content:
+        type: string
+      kind:
+        type: string
+      path:
+        type: string
+    type: object
+  papers.TextReplacement:
+    properties:
+      base_revision:
+        type: integer
+      content:
+        type: string
+      file_id:
+        type: string
+    type: object
+  papers.applyInput:
+    properties:
+      reason:
+        type: string
+    type: object
+  papers.fileInput:
+    properties:
+      base_revision:
+        type: integer
+      content:
+        type: string
+      path:
+        type: string
+    type: object
+  papers.grantInput:
+    properties:
+      expires_at:
+        type: string
+      user_id:
+        type: string
+    type: object
+  papers.invitationAcceptInput:
+    properties:
+      token:
+        type: string
+    type: object
+  papers.memberInput:
+    properties:
+      role:
+        type: string
+    type: object
+  papers.paperAIContextRef:
+    properties:
+      file_id:
+        type: string
+      revision:
+        type: integer
+    type: object
+  papers.paperAIHistoryTurn:
+    properties:
+      instruction:
+        type: string
+      reply:
+        type: string
+      task:
+        type: string
+    type: object
+  papers.paperAIInput:
+    properties:
+      api_key:
+        type: string
+      base_revision:
+        type: integer
+      base_url:
+        type: string
+      consent:
+        type: boolean
+      context:
+        items:
+          $ref: '#/definitions/papers.paperAIContextRef'
+        type: array
+      file_id:
+        type: string
+      history:
+        items:
+          $ref: '#/definitions/papers.paperAIHistoryTurn'
+        type: array
+      instruction:
+        type: string
+      model:
+        type: string
+      project_revision:
+        type: integer
+      source:
+        type: string
+      task:
+        type: string
+    type: object
+  papers.paperAIModelsInput:
+    properties:
+      api_key:
+        type: string
+      base_url:
+        type: string
+      consent:
+        type: boolean
+    type: object
+  papers.projectInput:
+    properties:
+      base_revision:
+        type: integer
+      name:
+        type: string
+    type: object
+  papers.reviewInput:
+    properties:
+      decision:
+        type: string
+      note:
+        type: string
+    type: object
+  papers.snapshotCreateInput:
+    properties:
+      base_revision:
+        type: integer
+      name:
+        type: string
+    type: object
+  papers.snapshotRestoreInput:
+    properties:
+      base_revision:
+        type: integer
+    type: object
+  papers.submitCompileInput:
+    properties:
+      base_revision:
+        type: integer
+      compiler:
+        type: string
+      idempotency_key:
+        type: string
+    type: object
   portal.HotArtist:
     properties:
       id:
@@ -29994,6 +30155,1219 @@ paths:
       summary: 获取分类未读数
       tags:
       - notifications
+  /api/v1/papers/access:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 查询 Papers 访问资格
+      tags:
+      - papers
+  /api/v1/papers/admin/applications:
+    get:
+      parameters:
+      - description: Status
+        in: query
+        name: status
+        type: string
+      - description: Page
+        in: query
+        name: page
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 管理员查看 Papers 申请列表
+      tags:
+      - papers
+  /api/v1/papers/admin/applications/{id}/review:
+    post:
+      parameters:
+      - description: Application UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Review
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.reviewInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 管理员审核 Papers 使用申请
+      tags:
+      - papers
+  /api/v1/papers/admin/grants:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invite
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.grantInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 管理员授予 Papers 资格
+      tags:
+      - papers
+  /api/v1/papers/admin/grants/{userId}:
+    delete:
+      parameters:
+      - description: User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 管理员撤销 Papers 资格
+      tags:
+      - papers
+  /api/v1/papers/application:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 查看当前用户的 Papers 申请
+      tags:
+      - papers
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Application
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.applyInput'
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 提交 Papers 使用申请
+      tags:
+      - papers
+  /api/v1/papers/invitations/accept:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Opaque invitation token
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.invitationAcceptInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Accept a private project invitation (eligible authenticated account)
+      tags:
+      - papers
+  /api/v1/papers/projects:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 列出当前用户私有论文项目
+      tags:
+      - papers
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.projectInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 创建私有论文项目
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}:
+    delete:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 删除私有论文项目
+      tags:
+      - papers
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 读取私有论文项目
+      tags:
+      - papers
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Project and base revision
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.projectInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 更新论文项目名称
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/ai/activity:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List recent server-recorded AI activity (metadata only, owner private)
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/ai/activity/{eventId}/changes/{fileId}:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Applied or rolled-back AI event UUID
+        in: path
+        name: eventId
+        required: true
+        type: string
+      - description: File UUID
+        in: path
+        name: fileId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Read immutable versions bound to an approved AI change
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/ai/capability:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Check whether owner-initiated AI suggestions are available
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/ai/models:
+    post:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Explicit model discovery credentials; no source
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.paperAIModelsInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Discover models available for an explicitly supplied API endpoint and
+        key
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/ai/suggestions:
+    post:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Explicit user-supplied credentials and approved source
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.paperAIInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Request a read-only AI suggestion; no automatic manuscript mutation
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/compile-capability:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Check whether the isolated LaTeX compile service is available
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/compiles:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: List ten most recent compilation jobs owned by the project owner
+      tags:
+      - papers
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Compile a revision with an approved compiler
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.submitCompileInput'
+      produces:
+      - application/json
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Enqueue compilation of one consistent project revision
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/compiles/{jobId}:
+    delete:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Request cancellation; never directly kills a sandbox
+      tags:
+      - papers
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Read sanitized compilation status for a job owned by the caller
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/compiles/{jobId}/pdf:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Download a verified PDF (members may read only the latest shared result)
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/compiles/{jobId}/source-map:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Read private SyncTeX line positions for an owned verified PDF
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/export:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/zip
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - BearerAuth: []
+      summary: 下载当前论文项目的 ZIP 源码
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/files:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 列出私有项目文本文件
+      tags:
+      - papers
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Text file
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.fileInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 创建 LaTeX 文本文件
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/files/{fileId}:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: File UUID
+        in: path
+        name: fileId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 读取私有项目文本内容
+      tags:
+      - papers
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: File UUID
+        in: path
+        name: fileId
+        required: true
+        type: string
+      - description: Text and base revision
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.fileInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 乐观锁保存 LaTeX 文本内容
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/files/{fileId}/collaboration:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: File UUID
+        in: path
+        name: fileId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Inspect file collaboration availability (disabled by default)
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/files/{fileId}/collaboration/ws:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: File UUID
+        in: path
+        name: fileId
+        required: true
+        type: string
+      - description: Prior editing epoch; stale epochs are rejected
+        in: query
+        name: epoch
+        type: string
+      - description: Set to 1 to negotiate optional live presence frames
+        in: query
+        name: presence
+        type: string
+      responses:
+        "101":
+          description: Switching Protocols
+      security:
+      - BearerAuth: []
+      summary: Authenticated private collaboration WebSocket (disabled by default)
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/files/{fileId}/versions:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: File UUID
+        in: path
+        name: fileId
+        required: true
+        type: string
+      - description: Exclusive revision cursor, 50 entries per page
+        in: query
+        name: before
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 查询文本文件版本历史
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/files/{fileId}/versions/{revision}:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: File UUID
+        in: path
+        name: fileId
+        required: true
+        type: string
+      - description: File revision
+        in: path
+        name: revision
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 读取指定历史源码版本
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/files/manage:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Project revision and file operation
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.FileChange'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 原子上传或管理论文项目文件
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/invitations:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List active project invitation links (owner only, no tokens)
+      tags:
+      - papers
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: editor or viewer
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.memberInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create a seven-day single-redemption project invitation (owner only)
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/invitations/{invitationId}:
+    delete:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Invitation UUID
+        in: path
+        name: invitationId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Revoke an unused project invitation (owner only)
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/members:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List project members (owner only)
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/members/{userId}:
+    delete:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Account UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Revoke private project membership (owner only)
+      tags:
+      - papers
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Eligible account UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      - description: editor or viewer
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.memberInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Grant or change private project membership (owner only)
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/restore:
+    post:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 恢复已删除的私有论文
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/shared-preview:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Read only the latest verified shared project PDF metadata
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/snapshots:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List private project checkpoints
+      tags:
+      - papers
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Name and saved project revision
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.snapshotCreateInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create named project checkpoint
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/snapshots/{snapshotId}:
+    delete:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Checkpoint UUID
+        in: path
+        name: snapshotId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove checkpoint reference without deleting file history
+      tags:
+      - papers
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Checkpoint UUID
+        in: path
+        name: snapshotId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Read checkpoint file metadata
+      tags:
+      - papers
+  /api/v1/papers/projects/{id}/snapshots/{snapshotId}/restore:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Checkpoint UUID
+        in: path
+        name: snapshotId
+        required: true
+        type: string
+      - description: Saved project revision
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/papers.snapshotRestoreInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Atomically restore checkpoint and retain a safety checkpoint
+      tags:
+      - papers
+  /api/v1/papers/projects/import:
+    post:
+      consumes:
+      - application/zip
+      parameters:
+      - description: Project name
+        in: query
+        name: name
+        required: true
+        type: string
+      - description: Root main TeX filename
+        in: query
+        name: main_file
+        type: string
+      - description: Exact archive digest returned by exclusion confirmation response
+        in: query
+        name: exclude_confirmation
+        type: string
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 从 ZIP 导入论文项目
+      tags:
+      - papers
+  /api/v1/papers/projects/trash:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 查询我的论文回收站
+      tags:
+      - papers
   /api/v1/podcast/bookmarks:
     get:
       produces:
