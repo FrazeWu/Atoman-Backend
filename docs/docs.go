@@ -56484,6 +56484,9 @@ const docTemplate = `{
                 "file_id": {
                     "type": "string"
                 },
+                "folder": {
+                    "type": "string"
+                },
                 "path": {
                     "type": "string"
                 },
