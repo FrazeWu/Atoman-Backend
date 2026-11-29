@@ -200,7 +200,7 @@ func (s *Service) DeleteChannel(user authctx.CurrentUser, channelID uuid.UUID) e
 	if contentCount > 0 {
 		return apperr.Conflict("studio.channel_not_empty", "Channel must be empty before deletion")
 	}
-	if s.db.Migrator().HasTable(&model.VideoProcessingJob{}) {
+	if model.HasTableCached(s.db, &model.VideoProcessingJob{}) {
 		var activeJobCount int64
 		if err := s.db.Unscoped().Model(&model.VideoProcessingJob{}).
 			Joins("JOIN content_video_extensions ON content_video_extensions.video_id = video_processing_jobs.video_id").
@@ -393,7 +393,7 @@ func (s *Service) ResolveContentCollection(userID, channelID uuid.UUID, module M
 	if !publishing {
 		return nil, nil
 	}
-	if s.db.Migrator().HasTable(&model.StudioModuleSettings{}) {
+	if model.HasTableCached(s.db, &model.StudioModuleSettings{}) {
 		var settings model.StudioModuleSettings
 		if err := s.db.Where("channel_id = ? AND content_type = ?", channelID, module).First(&settings).Error; err == nil && settings.DefaultCollectionID != nil {
 			if resolved, resolveErr := s.ResolveContentCollection(userID, channelID, module, settings.DefaultCollectionID, nil, false); resolveErr == nil {
@@ -417,7 +417,7 @@ func (s *Service) resolveUnifiedCollectionID(channelID, collectionID uuid.UUID) 
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return uuid.Nil, err
 	}
-	if !s.db.Migrator().HasTable(&model.LegacyCollectionMapping{}) {
+	if !model.HasTableCached(s.db, &model.LegacyCollectionMapping{}) {
 		return uuid.Nil, apperr.BadRequest("studio.invalid_collection_scope", "Collection must belong to the selected channel")
 	}
 	var mapping model.LegacyCollectionMapping

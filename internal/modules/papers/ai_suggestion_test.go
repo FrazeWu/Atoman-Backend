@@ -51,7 +51,7 @@ func TestPaperAIProviderBoundedResponse(t *testing.T) {
 		{"unauthorized", `{"error":"synthetic-test-key"}`, 401, "papers.ai_provider_auth"},
 		{"echoed credential", `{"choices":[{"finish_reason":"stop","message":{"content":"synthetic-test-key"}}]}`, 200, "papers.ai_invalid_response"},
 		{"rate limited", "sensitive provider response", 429, "papers.ai_provider_rate"},
-		{"redirect", "sensitive provider response", 302, "papers.ai_provider_rejected"},
+		{"redirect", "sensitive provider response", 302, "papers.ai_provider_redirect"},
 		{"truncated", `{"choices":[{"finish_reason":"length","message":{"content":"Partial"}}]}`, 200, "papers.ai_incomplete_response"},
 		{"code fences", `{"choices":[{"finish_reason":"stop","message":{"content":"` + "\x60\x60\x60" + `latex\ntext\n` + "\x60\x60\x60" + `"}}]}`, 200, "papers.ai_invalid_response"},
 		{"oversize", strings.Repeat("x", 513<<10), 200, "papers.ai_invalid_response"},

@@ -181,13 +181,17 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 				return
 			}
 		}
-		if _, err := s3Client.PutObject(&s3.PutObjectInput{
+		putInput := &s3.PutObjectInput{
 			Bucket:      aws.String(bucket),
 			Key:         aws.String(key),
 			Body:        file,
 			ContentType: aws.String(contentType),
 			ACL:         aws.String("public-read"),
-		}); err != nil {
+		}
+		if purpose != "user.avatar" {
+			putInput.CacheControl = aws.String(storage.ImmutableCacheControl)
+		}
+		if _, err := s3Client.PutObject(putInput); err != nil {
 			httpx.Error(c, apperr.Internal(err))
 			return
 		}

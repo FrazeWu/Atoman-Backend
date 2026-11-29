@@ -4,12 +4,37 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"atoman/internal/model"
 
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 )
+
+type cachedSiteAccessMatrixEntry struct {
+	matrix    SiteAccessMatrix
+	expiresAt time.Time
+}
+
+var (
+	siteAccessMatrixCache sync.Map
+	siteAccessLoadGroup   singleflight.Group
+)
+
+const siteAccessMatrixCacheTTL = 15 * time.Second
+
+func init() {
+	model.RegisterSiteSettingChangeHook(InvalidateSiteAccessMatrixCache)
+}
+
+func InvalidateSiteAccessMatrixCache() {
+	siteAccessMatrixCache.Range(func(key, _ any) bool {
+		siteAccessMatrixCache.Delete(key)
+		return true
+	})
+}
 
 const SiteAccessSettingKey = "site.module_access"
 
@@ -185,6 +210,39 @@ func defaultAccessModule(features ...string) SiteAccessModule {
 }
 
 func (s *SiteAccessService) Load() (SiteAccessMatrix, error) {
+	var cacheKey any
+	if sqlDB, err := s.db.DB(); err == nil && sqlDB != nil {
+		cacheKey = sqlDB
+		if raw, ok := siteAccessMatrixCache.Load(cacheKey); ok {
+			entry := raw.(cachedSiteAccessMatrixEntry)
+			if time.Now().Before(entry.expiresAt) {
+				return entry.matrix, nil
+			}
+			siteAccessMatrixCache.Delete(cacheKey)
+		}
+	}
+
+	sfKey := fmt.Sprintf("%p", cacheKey)
+	val, err, _ := siteAccessLoadGroup.Do(sfKey, func() (any, error) {
+		matrix, err := s.loadUncached()
+		if err != nil {
+			return SiteAccessMatrix{}, err
+		}
+		if cacheKey != nil {
+			siteAccessMatrixCache.Store(cacheKey, cachedSiteAccessMatrixEntry{
+				matrix:    matrix,
+				expiresAt: time.Now().Add(siteAccessMatrixCacheTTL),
+			})
+		}
+		return matrix, nil
+	})
+	if err != nil {
+		return DefaultSiteAccessMatrix(), err
+	}
+	return val.(SiteAccessMatrix), nil
+}
+
+func (s *SiteAccessService) loadUncached() (SiteAccessMatrix, error) {
 	matrix := DefaultSiteAccessMatrix()
 
 	var setting model.SiteSetting

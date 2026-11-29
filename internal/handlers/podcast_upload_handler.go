@@ -114,7 +114,7 @@ func UploadPodcastAudio(s3Client *s3.S3) gin.HandlerFunc {
 		if !requireS3(c, s3Client) {
 			return
 		}
-		if err := storage.PutPublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
+		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "上传至存储失败"})
 			return
 		}
@@ -197,7 +197,7 @@ func UploadPodcastCover(s3Client *s3.S3) gin.HandlerFunc {
 		if !requireS3(c, s3Client) {
 			return
 		}
-		if err := storage.PutPublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
+		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "上传至存储失败"})
 			return
 		}

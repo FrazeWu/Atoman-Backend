@@ -1,6 +1,7 @@
 package music
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"time"
@@ -30,6 +31,24 @@ func musicRecommendationCandidateLimit(page, pageSize int) int {
 
 func (s *Service) RecommendAlbumsByMode(mode recommendation.Mode, page int, pageSize int) ([]feed.RecommendationItemDTO, int64, error) {
 	page, pageSize = normalizeMusicRecommendationPage(page, pageSize)
+	if s.recommendationPages != nil {
+		key := fmt.Sprintf("albums:%s:%d:%d", mode, page, pageSize)
+		cached, err := s.recommendationPages.Get(context.Background(), key, func(context.Context) (cachedMusicRecommendationPage, error) {
+			items, total, loadErr := s.loadRecommendedAlbumsByMode(mode, page, pageSize)
+			if loadErr != nil {
+				return cachedMusicRecommendationPage{}, loadErr
+			}
+			return cachedMusicRecommendationPage{Items: items, Total: total}, nil
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		return cached.Items, cached.Total, nil
+	}
+	return s.loadRecommendedAlbumsByMode(mode, page, pageSize)
+}
+
+func (s *Service) loadRecommendedAlbumsByMode(mode recommendation.Mode, page int, pageSize int) ([]feed.RecommendationItemDTO, int64, error) {
 	candidateLimit := musicRecommendationCandidateLimit(page, pageSize)
 
 	var albums []model.Album
@@ -139,6 +158,24 @@ type artistWithHotScore struct {
 
 func (s *Service) RecommendArtistsByMode(mode recommendation.Mode, page int, pageSize int) ([]feed.RecommendationItemDTO, int64, error) {
 	page, pageSize = normalizeMusicRecommendationPage(page, pageSize)
+	if s.recommendationPages != nil {
+		key := fmt.Sprintf("artists:%s:%d:%d", mode, page, pageSize)
+		cached, err := s.recommendationPages.Get(context.Background(), key, func(context.Context) (cachedMusicRecommendationPage, error) {
+			items, total, loadErr := s.loadRecommendedArtistsByMode(mode, page, pageSize)
+			if loadErr != nil {
+				return cachedMusicRecommendationPage{}, loadErr
+			}
+			return cachedMusicRecommendationPage{Items: items, Total: total}, nil
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		return cached.Items, cached.Total, nil
+	}
+	return s.loadRecommendedArtistsByMode(mode, page, pageSize)
+}
+
+func (s *Service) loadRecommendedArtistsByMode(mode recommendation.Mode, page int, pageSize int) ([]feed.RecommendationItemDTO, int64, error) {
 	candidateLimit := musicRecommendationCandidateLimit(page, pageSize)
 
 	var dbArtists []artistWithHotScore

@@ -52,21 +52,23 @@ type TrustConfig struct {
 	RetentionDays     int64  `json:"retention_days"`
 }
 type APIConfig struct {
-	EnableXeLaTeX  bool              `json:"enable_xelatex,omitempty"`
-	EnableLuaLaTeX bool              `json:"enable_lualatex,omitempty"`
-	Reader         StorageCredential `json:"reader"`
-	Trust          TrustConfig       `json:"trust"`
+	EnableFastPreview bool              `json:"enable_fast_preview,omitempty"`
+	EnableXeLaTeX     bool              `json:"enable_xelatex,omitempty"`
+	EnableLuaLaTeX    bool              `json:"enable_lualatex,omitempty"`
+	Reader            StorageCredential `json:"reader"`
+	Trust             TrustConfig       `json:"trust"`
 }
 type WorkerConfig struct {
 	DatabasePassword string `json:"database_password"`
 }
 type LauncherConfig struct {
-	EnableXeLaTeX  bool              `json:"enable_xelatex,omitempty"`
-	EnableLuaLaTeX bool              `json:"enable_lualatex,omitempty"`
-	Reader         StorageCredential `json:"reader"`
-	Trust          TrustConfig       `json:"trust"`
-	RunscDigest    string            `json:"runsc_digest"`
-	HelperDigest   string            `json:"helper_digest"`
+	EnableFastPreview bool              `json:"enable_fast_preview,omitempty"`
+	EnableXeLaTeX     bool              `json:"enable_xelatex,omitempty"`
+	EnableLuaLaTeX    bool              `json:"enable_lualatex,omitempty"`
+	Reader            StorageCredential `json:"reader"`
+	Trust             TrustConfig       `json:"trust"`
+	RunscDigest       string            `json:"runsc_digest"`
+	HelperDigest      string            `json:"helper_digest"`
 }
 type GatewayConfig struct {
 	Writer        StorageCredential `json:"writer"`

@@ -18,6 +18,8 @@ type turnstileVerifyResponse struct {
 	ErrorCodes []string `json:"error-codes"`
 }
 
+var turnstileHTTPClient = &http.Client{Timeout: 5 * time.Second}
+
 func isProductionEnv() bool {
 	return os.Getenv("ENV") == "production" || os.Getenv("GIN_MODE") == "release"
 }
@@ -42,8 +44,7 @@ func verifyTurnstileToken(token string, remoteIP string) error {
 		form.Set("remoteip", remoteIP)
 	}
 
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Post(turnstileSiteverifyURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	resp, err := turnstileHTTPClient.Post(turnstileSiteverifyURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
 	if err != nil {
 		return fmt.Errorf("failed to verify Turnstile token")
 	}

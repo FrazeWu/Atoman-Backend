@@ -20,11 +20,12 @@ import (
 // @Router /api/v1/site/access [get]
 func GetPublicSiteAccessHandler(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		matrix, err := service.NewSiteAccessService(db).PublicMatrix()
+		matrix, err := service.NewSiteAccessService(db.WithContext(c.Request.Context())).PublicMatrix()
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "settings_load_failed"})
 			return
 		}
+		c.Header("Cache-Control", "public, max-age=15, stale-while-revalidate=60")
 		c.JSON(http.StatusOK, matrix)
 	}
 }

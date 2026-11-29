@@ -34,6 +34,7 @@ type FileChange struct {
 	BaseRevision int64             `json:"base_revision"`
 	FileID       uuid.UUID         `json:"file_id"`
 	Path         string            `json:"path"`
+	Folder       string            `json:"folder,omitempty"`
 	Uploads      []FileUpload      `json:"uploads"`
 	Replacements []TextReplacement `json:"replacements"`
 	AIEventID    *uuid.UUID        `json:"ai_event_id,omitempty"`
@@ -153,7 +154,8 @@ func (s *Service) ManageFiles(user authctx.CurrentUser, id uuid.UUID, in FileCha
 		}
 		var changed []model.PaperFile
 		var created []model.PaperFile
-		var removed *model.PaperFile
+		var removed []model.PaperFile
+		var backupFiles []model.PaperFile
 		switch in.Action {
 		case "upload":
 			if len(in.Uploads) < 1 || len(in.Uploads) > 64 || len(files)+len(in.Uploads) > 64 {
@@ -170,6 +172,85 @@ func (s *Service) ManageFiles(user authctx.CurrentUser, id uuid.UUID, in FileCha
 				f := model.PaperFile{Base: model.Base{ID: fid}, ProjectID: id, Path: u.Path, Kind: u.Kind, Content: u.Content, SHA256: hashText(u.Content), Revision: 1}
 				files = append(files, f)
 				created = append(created, f)
+			}
+		case "copy":
+			if idx < 0 {
+				return apperr.NotFound("papers.file_not_found", "File not found")
+			}
+			f := files[idx]
+			if len(files) >= 64 {
+				return apperr.Conflict("papers.file_limit", "Too many files")
+			}
+			if err := validManagedSource(in.Path, f.Kind, f.Content); err != nil {
+				return err
+			}
+			fid, err := uuid.NewV7()
+			if err != nil {
+				return err
+			}
+			copyFile := model.PaperFile{Base: model.Base{ID: fid}, ProjectID: id, Path: in.Path, Kind: f.Kind, Content: f.Content, SHA256: hashText(f.Content), Revision: 1}
+			files = append(files, copyFile)
+			created = append(created, copyFile)
+		case "rename_folder", "delete_folder":
+			if !papersassets.ValidSourcePath(in.Folder) {
+				return apperr.BadRequest("papers.invalid_file_type", "Invalid folder path")
+			}
+			prefix := in.Folder + "/"
+			folded := strings.ToLower(prefix)
+			var moving []int
+			for i, f := range files {
+				if strings.HasPrefix(strings.ToLower(f.Path), folded) {
+					if !strings.HasPrefix(f.Path, prefix) {
+						return apperr.Conflict("papers.file_exists", "Ambiguous folder capitalization")
+					}
+					if f.ID == p.MainFileID {
+						return apperr.Conflict("papers.main_file_required", "Cannot manage a folder containing the main file")
+					}
+					moving = append(moving, i)
+				}
+			}
+			if len(moving) == 0 {
+				return apperr.NotFound("papers.file_not_found", "Folder not found")
+			}
+			if in.Action == "rename_folder" {
+				dst := strings.ToLower(in.Path)
+				if !papersassets.ValidSourcePath(in.Path) || in.Path == in.Folder || strings.HasPrefix(dst+"/", folded) && !strings.EqualFold(in.Path, in.Folder) {
+					return apperr.BadRequest("papers.invalid_file_type", "Invalid destination folder")
+				}
+				moved := make(map[int]bool, len(moving))
+				for _, i := range moving {
+					moved[i] = true
+				}
+				for i, f := range files {
+					if moved[i] {
+						continue
+					}
+					path := strings.ToLower(f.Path)
+					if path == dst || strings.HasPrefix(path, dst+"/") {
+						return apperr.Conflict("papers.file_exists", "Destination folder already exists")
+					}
+				}
+				for _, i := range moving {
+					f := files[i]
+					f.Path = in.Path + "/" + strings.TrimPrefix(f.Path, prefix)
+					if err := validManagedSource(f.Path, f.Kind, f.Content); err != nil {
+						return err
+					}
+					f.Revision++
+					files[i] = f
+					changed = append(changed, f)
+				}
+			} else {
+				backupFiles = append([]model.PaperFile(nil), files...)
+				kept := make([]model.PaperFile, 0, len(files)-len(moving))
+				for _, f := range files {
+					if strings.HasPrefix(f.Path, prefix) {
+						removed = append(removed, f)
+					} else {
+						kept = append(kept, f)
+					}
+				}
+				files = kept
 			}
 		case "replace_text", "ai_apply", "ai_rollback":
 			if len(in.Replacements) < 1 || len(in.Replacements) > 64 {
@@ -231,7 +312,8 @@ func (s *Service) ManageFiles(user authctx.CurrentUser, id uuid.UUID, in FileCha
 				if f.ID == p.MainFileID {
 					return apperr.Conflict("papers.main_file_required", "Choose another main TeX file before deleting this one")
 				}
-				removed = &f
+				backupFiles = append([]model.PaperFile(nil), files...)
+				removed = append(removed, f)
 				files = append(files[:idx], files[idx+1:]...)
 			case "set_main":
 				if f.Kind != "text" || !safeRootTex.MatchString(f.Path) {
@@ -241,6 +323,16 @@ func (s *Service) ManageFiles(user authctx.CurrentUser, id uuid.UUID, in FileCha
 			}
 		default:
 			return apperr.BadRequest("papers.invalid_action", "Unsupported file operation")
+		}
+		// A removal is recoverable as a single project checkpoint. Refuse
+		// it if the checkpoint cannot be created, rather than partially deleting.
+		if len(removed) > 0 {
+			if err := managedSnapshot(p, backupFiles); err != nil {
+				return err
+			}
+			if _, err := captureProjectSnapshot(tx, p, "删除文件前的恢复点", true, backupFiles); err != nil {
+				return err
+			}
 		}
 		p.HeadRevision++
 		if err := managedSnapshot(p, files); err != nil {
@@ -262,8 +354,8 @@ func (s *Service) ManageFiles(user authctx.CurrentUser, id uuid.UUID, in FileCha
 				return err
 			}
 		}
-		if removed != nil {
-			if err := tx.Delete(removed).Error; err != nil {
+		for _, f := range removed {
+			if err := tx.Delete(&f).Error; err != nil {
 				return err
 			}
 		}
@@ -288,6 +380,7 @@ func (s *Service) ManageFiles(user authctx.CurrentUser, id uuid.UUID, in FileCha
 			return err
 		}
 		sort.Slice(out.Files, func(i, j int) bool { return out.Files[i].Path < out.Files[j].Path })
+		p.FileManagementV2 = true
 		out.Project = p
 		return nil
 	})

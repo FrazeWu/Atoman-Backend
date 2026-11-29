@@ -122,11 +122,12 @@ func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			return
 		}
 		_, err = s3Client.PutObject(&s3.PutObjectInput{
-			Bucket:      aws.String(os.Getenv("S3_BUCKET")),
-			Key:         aws.String(s3Key),
-			Body:        file,
-			ContentType: aws.String(contentType),
-			ACL:         aws.String("public-read"),
+			Bucket:       aws.String(os.Getenv("S3_BUCKET")),
+			Key:          aws.String(s3Key),
+			Body:         file,
+			ContentType:  aws.String(contentType),
+			CacheControl: aws.String(storage.ImmutableCacheControl),
+			ACL:          aws.String("public-read"),
 		})
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload image to storage"})

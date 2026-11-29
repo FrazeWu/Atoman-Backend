@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"atoman/internal/middleware"
@@ -12,6 +13,7 @@ import (
 	"atoman/internal/testdb"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"gorm.io/gorm"
 )
@@ -161,4 +163,33 @@ func TestBrowserWebSocketHandshakeAuthentication(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestUserHubPushAndLeaveConcurrentNoRace(t *testing.T) {
+	hub := NewUserHub()
+	userID := uuid.New()
+
+	const workers = 16
+	const iterations = 100
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func(worker int) {
+			defer wg.Done()
+			for j := 0; j < iterations; j++ {
+				client := &userClient{
+					send:   make(chan []byte, 8),
+					userID: userID,
+					hub:    hub,
+				}
+				hub.join <- client
+				hub.Push(userID, "dm.message.created", map[string]int{"worker": worker, "iter": j})
+				client.leaveOnce.Do(func() {
+					hub.leave <- client
+				})
+			}
+		}(i)
+	}
+	wg.Wait()
 }

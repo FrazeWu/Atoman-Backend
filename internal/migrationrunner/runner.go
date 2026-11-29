@@ -575,6 +575,7 @@ func MigrateSchema(db *gorm.DB) error {
 		{"feed subscription management migration", migrations.RunFeedSubscriptionManagementMigration},
 		{"reputation indexes migration", migrations.RunReputationIndexes},
 		{"debate structured migration", migrations.RunDebateStructuredMigration},
+		{"perf wave2 indexes migration", migrations.RunPerfWave2Indexes},
 		{"timeline wiki migration", migrations.RunTimelineWikiMigration},
 	}
 	for _, step := range steps {

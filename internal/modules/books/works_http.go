@@ -74,7 +74,7 @@ func (h *Handler) searchBookWorks(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, gin.H{"items": items, "total": total, "limit": limit, "offset": offset})
+	httpx.CachedOK(c, gin.H{"items": items, "total": total, "limit": limit, "offset": offset}, 60, 300, 600)
 }
 
 // createBookWork godoc
@@ -133,7 +133,7 @@ func (h *Handler) getBookWork(c *gin.Context) {
 		c.Redirect(http.StatusPermanentRedirect, "/api/v1/books/works/"+work.ID)
 		return
 	}
-	httpx.OK(c, http.StatusOK, work)
+	httpx.CachedOK(c, work, 60, 300, 600)
 }
 
 // createBookPerson godoc

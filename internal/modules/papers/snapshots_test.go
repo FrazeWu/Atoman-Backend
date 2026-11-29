@@ -80,6 +80,9 @@ func TestProjectSnapshotLifecycleAndAtomicRestore(t *testing.T) {
 	// main.tex is reserved when switching to a different main file.
 	change(FileChange{Action: "rename", FileID: original.ID, Path: "old-main.tex"})
 	change(FileChange{Action: "set_main", FileID: b})
+	deletedAsset, err := f.svc.GetFile(owner, pid, img)
+	require.NoError(t, err)
+	deleteRevision := rev
 	change(FileChange{Action: "delete", FileID: img})
 	change(FileChange{Action: "upload", Uploads: []FileUpload{{Path: "figures/a.png", Kind: "binary", Content: "AQ=="}, {Path: "new.tex", Kind: "text", Content: "new file"}}})
 	require.Equal(t, 409, f.request("POST", detailURL+"/restore", `{"base_revision":2}`, f.ownerToken).Code)
@@ -112,7 +115,19 @@ func TestProjectSnapshotLifecycleAndAtomicRestore(t *testing.T) {
 	require.Equal(t, 409, apperr.FromError(err).HTTPStatus)
 	rows, err := f.svc.ListProjectSnapshots(owner, pid)
 	require.NoError(t, err)
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
+	var deletionCheckpoint uuid.UUID
+	for _, row := range rows {
+		if row.Automatic && row.SourceRevision == deleteRevision {
+			deletionCheckpoint = row.ID
+		}
+	}
+	require.NotEqual(t, uuid.Nil, deletionCheckpoint)
+	require.NotEqual(t, snap.ID, deletionCheckpoint)
+	require.NotEqual(t, restored.Data.Backup.ID, deletionCheckpoint)
+	beforeDelete, err := f.svc.GetProjectSnapshot(owner, pid, deletionCheckpoint)
+	require.NoError(t, err)
+	require.Contains(t, beforeDelete.Files, SnapshotEntry{FileID: img, Path: deletedAsset.Path, Kind: deletedAsset.Kind, Revision: deletedAsset.Revision, SHA256: deletedAsset.SHA256})
 	// Restore the automatic checkpoint and get the pre-restore manuscript back.
 	undo, err := f.svc.RestoreProjectSnapshot(owner, pid, restored.Data.Backup.ID, rev+1)
 	require.NoError(t, err)

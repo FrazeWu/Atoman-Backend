@@ -17,6 +17,7 @@ type Handler struct{ service *Service }
 func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	h := &Handler{service: service}
 	group.POST("/events", h.recordEvent)
+	group.POST("/events/batch", h.recordEventsBatch)
 	group.PUT("/progress", h.saveProgress)
 	group.GET("/progress/:module/:id", h.getProgress)
 	group.GET("/continue", h.listContinue)
@@ -51,6 +52,37 @@ func (h *Handler) recordEvent(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, http.StatusCreated, gin.H{"recorded": true})
+}
+
+type eventBatchRequest struct {
+	Events []EventInput `json:"events" binding:"required"`
+}
+
+// recordEventsBatch godoc
+// @Summary 批量记录内容生命周期事件
+// @Tags content
+// @Accept json
+// @Produce json
+// @Param input body eventBatchRequest true "批量生命周期事件（最多 50 条）"
+// @Success 201 {object} map[string]interface{}
+// @Failure 400 {object} handlers.ErrorResponse
+// @Router /api/v1/content/events/batch [post]
+func (h *Handler) recordEventsBatch(c *gin.Context) {
+	var input eventBatchRequest
+	if !httpx.BindRequiredJSON(c, &input) {
+		return
+	}
+	user, _ := authctx.Current(c)
+	recorded, err := h.service.RecordEventsBatch(user, input.Events)
+	if err != nil {
+		if err.Error() == "validation.invalid_request" {
+			httpx.Error(c, apperr.BadRequest("validation.invalid_request", "Invalid lifecycle event"))
+			return
+		}
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusCreated, gin.H{"recorded": recorded})
 }
 
 // saveProgress godoc

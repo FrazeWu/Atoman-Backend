@@ -98,6 +98,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	group.POST("/albums/:albumId/convert-to-song", h.convertAlbumToSong)
 	group.POST("/albums/:albumId/merge", h.submitAlbumMerge)
 	group.POST("/albums/:albumId/merge/preview", h.previewAlbumMerge)
+	group.GET("/bookmarks/ids", h.listBookmarkIDs)
 	group.GET("/bookmarks/artists", h.listArtistBookmarks)
 	group.POST("/bookmarks/artists", h.createArtistBookmark)
 	group.DELETE("/bookmarks/artists/:artistId", h.deleteArtistBookmark)

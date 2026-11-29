@@ -21,21 +21,26 @@ func (s *Service) MarkRead(user authctx.CurrentUser, ids []uuid.UUID) error {
 }
 
 func (s *Service) MarkShortNotesRead(user authctx.CurrentUser, ids []uuid.UUID) error {
-	if user.ID == uuid.Nil || len(ids) == 0 || !s.db.Migrator().HasTable(&model.ShortNoteRead{}) {
+	if user.ID == uuid.Nil || len(ids) == 0 || !model.HasTableCached(s.db, &model.ShortNoteRead{}) {
 		return nil
 	}
 	now := time.Now().UTC()
-	for _, id := range dedupeUUIDs(ids) {
-		row := model.ShortNoteRead{UserID: user.ID, ShortNoteID: id, ReadAt: now}
-		if err := s.db.Where("user_id = ? AND short_note_id = ?", user.ID, id).Assign(map[string]any{"read_at": now}).FirstOrCreate(&row).Error; err != nil {
-			return err
-		}
+	uniqueIDs := dedupeUUIDs(ids)
+	rows := make([]model.ShortNoteRead, 0, len(uniqueIDs))
+	for _, id := range uniqueIDs {
+		rows = append(rows, model.ShortNoteRead{UserID: user.ID, ShortNoteID: id, ReadAt: now})
 	}
-	return nil
+	if len(rows) == 0 {
+		return nil
+	}
+	return s.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "short_note_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"read_at"}),
+	}).CreateInBatches(&rows, 200).Error
 }
 
 func (s *Service) MarkShortNotesUnread(user authctx.CurrentUser, ids []uuid.UUID) error {
-	if user.ID == uuid.Nil || len(ids) == 0 || !s.db.Migrator().HasTable(&model.ShortNoteRead{}) {
+	if user.ID == uuid.Nil || len(ids) == 0 || !model.HasTableCached(s.db, &model.ShortNoteRead{}) {
 		return nil
 	}
 	return s.db.Where("user_id = ? AND short_note_id IN ?", user.ID, dedupeUUIDs(ids)).Delete(&model.ShortNoteRead{}).Error
@@ -110,18 +115,14 @@ func (s *Service) MarkAllRead(user authctx.CurrentUser) error {
 	if user.ID == uuid.Nil {
 		return apperr.Unauthorized("Login required")
 	}
-	items, err := s.repo.ListSubscribedExternalFeedItems(user.ID)
+	ids, err := s.repo.ListSubscribedExternalFeedItemIDs(user.ID)
 	if err != nil {
 		return err
-	}
-	ids := make([]uuid.UUID, 0, len(items))
-	for _, item := range items {
-		ids = append(ids, item.ID)
 	}
 	if err := s.repo.MarkRead(user.ID, ids); err != nil {
 		return err
 	}
-	if !s.db.Migrator().HasTable(&model.ShortNoteRead{}) {
+	if !model.HasTableCached(s.db, &model.ShortNoteRead{}) {
 		return s.markSubscribedInternalContentRead(user, nil)
 	}
 	authorIDs, err := s.subscribedShortNoteAuthorIDs(user.ID)
@@ -143,7 +144,7 @@ func (s *Service) MarkAllRead(user authctx.CurrentUser) error {
 }
 
 func (s *Service) markSubscribedInternalContentRead(user authctx.CurrentUser, subscriptionID *uuid.UUID) error {
-	if user.ID == uuid.Nil || !s.db.Migrator().HasTable(&model.ContentLifecycleEvent{}) {
+	if user.ID == uuid.Nil || !model.HasTableCached(s.db, &model.ContentLifecycleEvent{}) {
 		return nil
 	}
 
@@ -270,7 +271,7 @@ func (s *Service) MarkAllUnread(user authctx.CurrentUser) error {
 	if err := s.repo.DeleteReads(user.ID, ids); err != nil {
 		return err
 	}
-	if !s.db.Migrator().HasTable(&model.ShortNoteRead{}) {
+	if !model.HasTableCached(s.db, &model.ShortNoteRead{}) {
 		return nil
 	}
 	authorIDs, err := s.subscribedShortNoteAuthorIDs(user.ID)

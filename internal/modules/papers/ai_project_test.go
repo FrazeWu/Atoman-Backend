@@ -162,7 +162,7 @@ func TestPaperAIProjectProposalAndAtomicApply(t *testing.T) {
 	request(in, f.otherToken, 404)
 	require.Zero(t, calls)
 	invalidPath = true
-	request(in, f.ownerToken, 502)
+	request(in, f.ownerToken, 424)
 	invalidPath = false
 	changeDuringCall = true
 	request(in, f.ownerToken, 409)

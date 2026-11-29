@@ -30,8 +30,9 @@ const (
 const initialTex = "\\documentclass{article}\n\\begin{document}\nHello, Atoman Papers!\n\\end{document}\n"
 
 type Service struct {
-	aiModels      paperAIModelCaller // injectable only in package tests.
-	aiCall        paperAICaller      // injectable only in package tests; defaults to bounded HTTPS transport.
+	aiTest        paperAIConnectionCaller // injectable only in package tests.
+	aiModels      paperAIModelCaller      // injectable only in package tests.
+	aiCall        paperAICaller           // injectable only in package tests; defaults to bounded HTTPS transport.
 	db            *gorm.DB
 	compile       *CompileRuntime       // nil by default: production stays fail-closed.
 	collaboration *collaborationGateway // explicitly injected; normal service remains disabled.
@@ -310,26 +311,52 @@ func (s *Service) DeleteProject(user authctx.CurrentUser, id uuid.UUID) error {
 }
 
 func (s *Service) ListFiles(user authctx.CurrentUser, projectID uuid.UUID) ([]model.PaperFile, error) {
+	return s.listFiles(user, projectID, false)
+}
+
+// ListFilesWithContent returns project files including inline text contents for
+// source files so workspaces can hydrate in a single round trip.
+func (s *Service) ListFilesWithContent(user authctx.CurrentUser, projectID uuid.UUID) ([]model.PaperFile, error) {
+	return s.listFiles(user, projectID, true)
+}
+
+func (s *Service) listFiles(user authctx.CurrentUser, projectID uuid.UUID, includeContent bool) ([]model.PaperFile, error) {
 	if err := s.RequireAccess(user); err != nil {
 		return nil, err
 	}
 	files := make([]model.PaperFile, 0)
+	columns := []string{"id", "project_id", "path", "kind", "sha256", "revision", "created_at", "updated_at"}
+	if includeContent {
+		columns = append(columns, "content")
+	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		p, err := s.lockAccessible(tx, user, projectID, false)
 		if err != nil {
 			return err
 		}
-		if err := tx.Select("id", "project_id", "path", "kind", "sha256", "revision", "created_at", "updated_at").Where("project_id=?", projectID).Order("path ASC").Find(&files).Error; err != nil {
+		if err := tx.Select(columns).Where("project_id=?", projectID).Order("path ASC").Find(&files).Error; err != nil {
 			return err
 		}
 		for i := range files {
 			files[i].ProjectHeadRevision = p.HeadRevision
+			if includeContent && files[i].Kind != "text" {
+				files[i].Content = ""
+			}
 		}
 		return nil
 	})
 	return files, err
 }
+
+func (s *Service) GetFileMetadata(user authctx.CurrentUser, projectID, fileID uuid.UUID) (model.PaperFile, error) {
+	return s.getFile(user, projectID, fileID, false)
+}
+
 func (s *Service) GetFile(user authctx.CurrentUser, projectID, fileID uuid.UUID) (model.PaperFile, error) {
+	return s.getFile(user, projectID, fileID, true)
+}
+
+func (s *Service) getFile(user authctx.CurrentUser, projectID, fileID uuid.UUID, includeContent bool) (model.PaperFile, error) {
 	var file model.PaperFile
 	if err := s.RequireAccess(user); err != nil {
 		return file, err
@@ -339,7 +366,11 @@ func (s *Service) GetFile(user authctx.CurrentUser, projectID, fileID uuid.UUID)
 		if err != nil {
 			return err
 		}
-		err = tx.Where("id=? AND project_id=?", fileID, projectID).First(&file).Error
+		query := tx.Where("id=? AND project_id=?", fileID, projectID)
+		if !includeContent {
+			query = query.Select("id", "project_id", "path", "kind", "sha256", "revision", "created_at", "updated_at")
+		}
+		err = query.First(&file).Error
 		if err == nil {
 			file.ProjectHeadRevision = p.HeadRevision
 		}

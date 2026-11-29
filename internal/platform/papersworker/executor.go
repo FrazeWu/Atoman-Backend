@@ -5,6 +5,7 @@ package papersworker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"golang.org/x/sys/unix"
@@ -31,29 +32,37 @@ type ArchiveFetcher interface {
 	FetchArchive(context.Context, string) (string, error)
 }
 
+// VerifiedArchiveOpener is the privileged signed-cache boundary. It must
+// return a fully verified, rewound read-only descriptor; a returned error
+// never permits a fallback to a less restrictive local archive.
+type VerifiedArchiveOpener interface {
+	OpenVerifiedArchive(context.Context, string) (*os.File, papersassets.Environment, error)
+}
 type Config struct {
-	WorkRoot         string // private persistent P0 workspace, not HTTP-supplied
-	Store            papersassets.CompileAssetReader
-	ArchivePath      string                    // trusted operator-pinned Docker export .tar
-	ArchiveFetcher   ArchiveFetcher            // optional P0 signed-release cache
-	PDFPublisher     papersassets.PDFPublisher // separately scoped private result gateway
-	EnableXeLaTeX    bool
-	EnableLuaLaTeX   bool // Operator-reviewed opt-in for the exact pinned archive.
-	BoundedWorkspace bool // mandatory when publishing persistent PDF results
-	RunscBinary      string
-	ScopeHelper      string
-	SystemdRunBinary string
-	SystemctlBinary  string
-	MountpointBinary string
-	FindmntBinary    string
-	UmountBinary     string
-	TarBinary        string
-	Limits           paperssandbox.Limits
-	Timeout          time.Duration
-	WrapperMemory    string
-	WrapperCPUQuota  string
-	WrapperTasksMax  int
-	Command          paperssandbox.CommandExecutor
+	WorkRoot          string // private persistent P0 workspace, not HTTP-supplied
+	Store             papersassets.CompileAssetReader
+	ArchivePath       string                    // trusted operator-pinned Docker export .tar
+	VerifiedArchive   VerifiedArchiveOpener     // production signed cache; mutually exclusive with legacy fetcher
+	ArchiveFetcher    ArchiveFetcher            // optional P0 signed-release cache
+	PDFPublisher      papersassets.PDFPublisher // separately scoped private result gateway
+	EnableFastPreview bool
+	EnableXeLaTeX     bool
+	EnableLuaLaTeX    bool // Operator-reviewed opt-in for the exact pinned archive.
+	BoundedWorkspace  bool // mandatory when publishing persistent PDF results
+	RunscBinary       string
+	ScopeHelper       string
+	SystemdRunBinary  string
+	SystemctlBinary   string
+	MountpointBinary  string
+	FindmntBinary     string
+	UmountBinary      string
+	TarBinary         string
+	Limits            paperssandbox.Limits
+	Timeout           time.Duration
+	WrapperMemory     string
+	WrapperCPUQuota   string
+	WrapperTasksMax   int
+	Command           paperssandbox.CommandExecutor
 }
 
 // Executor may run only where the global PostgreSQL compile slot has been
@@ -61,7 +70,7 @@ type Config struct {
 type Executor struct{ cfg Config }
 
 func New(cfg Config) (*Executor, error) {
-	if cfg.Store == nil || cfg.Timeout < time.Second || cfg.Timeout > 4*time.Minute ||
+	if cfg.Store == nil || (cfg.VerifiedArchive != nil && cfg.ArchiveFetcher != nil) || cfg.Timeout < time.Second || cfg.Timeout > 4*time.Minute ||
 		cfg.Limits.Validate() != nil || cfg.WrapperMemory == "" ||
 		cfg.WrapperCPUQuota == "" || cfg.WrapperTasksMax < 32 || cfg.WrapperTasksMax > 512 {
 		return nil, ErrInvalid
@@ -164,9 +173,17 @@ func mkdirGuestPath(path string) error {
 	return os.Chmod(path, 0710)
 }
 
-func (e *Executor) stage(ctx context.Context, c papersqueue.Claim) (stageErr error) {
+func (e *Executor) stage(ctx context.Context, c papersqueue.Claim, verified *papersassets.Snapshot) (stageErr error) {
 	phase := "validate_claim"
 	began := time.Now()
+	phaseStarted := began
+	phaseMS := make(map[string]int64, 9)
+	nextPhase := func(next string) {
+		now := time.Now()
+		phaseMS[phase] = now.Sub(phaseStarted).Milliseconds()
+		phase = next
+		phaseStarted = now
+	}
 	defer func() {
 		if stageErr != nil {
 			// Only allowlisted phase and category are logged. No user source,
@@ -187,19 +204,29 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim) (stageErr err
 				category = "already_exists"
 			}
 			log.Printf("papers staging failed job=%s phase=%s category=%s duration_ms=%d", c.Job.ID, phase, category, time.Since(began).Milliseconds())
+		} else {
+			// Fixed phase names and numeric durations only; never log inputs,
+			// user paths, archive contents or raw compiler output.
+			phaseMS[phase] = time.Since(phaseStarted).Milliseconds()
+			log.Printf("papers staging complete job=%s duration_ms=%d snapshot_ms=%d archive_fetch_ms=%d archive_verify_ms=%d workspace_ms=%d archive_extract_ms=%d source_stage_ms=%d output_quota_ms=%d oci_config_ms=%d", c.Job.ID, time.Since(began).Milliseconds(), phaseMS["snapshot"], phaseMS["archive_fetch"], phaseMS["archive_verify"], phaseMS["workspace"], phaseMS["archive_extract"], phaseMS["source_stage"], phaseMS["output_quota"], phaseMS["oci_config"])
 		}
 	}()
 
 	if c.Kind != papersqueue.ClaimRun || !c.Valid() || !validSandboxID(c.SandboxID) {
 		return ErrInvalid
 	}
-	phase = "snapshot"
+	nextPhase("snapshot")
 	snapshot, err := e.cfg.Store.LoadCompileSnapshot(ctx, c.Job.SnapshotDigest)
 	if err != nil {
 		return fmt.Errorf("snapshot rejected: %w", err)
 	}
 	compiler, validCompiler := papersassets.NormalizeCompiler(snapshot.Compiler)
 	jobCompiler, validJobCompiler := papersassets.NormalizeCompiler(c.Job.Compiler)
+	snapshotMode, validMode := papersassets.NormalizeCompileMode(snapshot.CompileMode)
+	jobMode, validJobMode := papersassets.NormalizeCompileMode(c.Job.CompileMode)
+	if snapshot.Validate() != nil || !validMode || !validJobMode || snapshotMode != jobMode {
+		return fmt.Errorf("%w: compile mode differs from immutable job", ErrInvalid)
+	}
 	if !validCompiler || !validJobCompiler || compiler != jobCompiler {
 		return fmt.Errorf("%w: compiler differs from immutable job", ErrInvalid)
 	}
@@ -211,22 +238,53 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim) (stageErr err
 	// through privileged Launcher configuration. Never fall back to the
 	// operator-pinned local archive if download or signature verification
 	// failed, or the job's environment identity could silently change.
-	phase = "archive_fetch"
+	nextPhase("archive_fetch")
 	archivePath := e.cfg.ArchivePath
-	if e.cfg.ArchiveFetcher != nil {
-		archivePath, err = e.cfg.ArchiveFetcher.FetchArchive(ctx, c.Job.EnvironmentDigest)
+	var archive *os.File
+	var environment papersassets.Environment
+	if e.cfg.VerifiedArchive != nil {
+		// One signed release read and full archive hash per warm compile.
+		// Keep the verified descriptor until extraction completes, rather
+		// than re-opening a potentially changed pathname.
+		nextPhase("archive_verify")
+		archive, environment, err = e.cfg.VerifiedArchive.OpenVerifiedArchive(ctx, c.Job.EnvironmentDigest)
+		defer func() {
+			if archive != nil {
+				_ = archive.Close()
+			}
+		}()
 		if err != nil {
-			return fmt.Errorf("trusted archive fetch rejected: %w", err)
+			return fmt.Errorf("trusted archive open rejected: %w", err)
 		}
-		if !filepath.IsAbs(archivePath) {
+		if archive == nil {
 			return ErrInvalid
 		}
+		info, statErr := archive.Stat()
+		raw, encodeErr := json.Marshal(environment)
+		flags, flagErr := unix.FcntlInt(archive.Fd(), unix.F_GETFL, 0)
+		if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 != 0 || info.Size() < 1 || info.Size() > papersassets.MaxTrustedArchiveBytes || flagErr != nil || flags&unix.O_ACCMODE != unix.O_RDONLY || encodeErr != nil || environment.Validate() != nil || papersassets.HashBytes(raw) != c.Job.EnvironmentDigest {
+			return ErrInvalid
+		}
+		if offset, seekErr := archive.Seek(0, io.SeekCurrent); seekErr != nil || offset != 0 {
+			return ErrInvalid
+		}
+	} else {
+		if e.cfg.ArchiveFetcher != nil {
+			archivePath, err = e.cfg.ArchiveFetcher.FetchArchive(ctx, c.Job.EnvironmentDigest)
+			if err != nil {
+				return fmt.Errorf("trusted archive fetch rejected: %w", err)
+			}
+			if !filepath.IsAbs(archivePath) {
+				return ErrInvalid
+			}
+		}
+		nextPhase("archive_verify")
+		environment, err = e.cfg.Store.VerifyCompileArchive(ctx, c.Job.EnvironmentDigest, archivePath)
+		if err != nil {
+			return fmt.Errorf("environment rejected: %w", err)
+		}
 	}
-	phase = "archive_verify"
-	environment, err := e.cfg.Store.VerifyCompileArchive(ctx, c.Job.EnvironmentDigest, archivePath)
-	if err != nil {
-		return fmt.Errorf("environment rejected: %w", err)
-	}
+
 	if (compiler == papersassets.CompilerLuaLaTeX && !e.cfg.EnableLuaLaTeX) || (compiler == papersassets.CompilerXeLaTeX && !e.cfg.EnableXeLaTeX) || !environment.SupportsCompiler(compiler) {
 		return fmt.Errorf("%w: compiler not supported by verified environment", ErrInvalid)
 	}
@@ -240,7 +298,22 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim) (stageErr err
 		}
 	}
 
-	phase = "workspace"
+	if jobMode == papersassets.CompileModeFast {
+		if !e.cfg.EnableFastPreview || !environment.SupportsFastPreview() {
+			return fmt.Errorf("%w: fast preview not approved", ErrInvalid)
+		}
+		switch compiler {
+		case papersassets.CompilerPDFLaTeX:
+			mode = paperssandbox.P0FastPDF
+		case papersassets.CompilerLuaLaTeX:
+			mode = paperssandbox.P0FastLua
+		case papersassets.CompilerXeLaTeX:
+			mode = paperssandbox.P0FastXe
+		default:
+			return ErrInvalid
+		}
+	}
+	nextPhase("workspace")
 	root := filepath.Join(e.cfg.WorkRoot, c.SandboxID)
 	if err := mkdirGuestPath(root); err != nil {
 		return err
@@ -269,16 +342,26 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim) (stageErr err
 	// The tar is sourced ONLY from a pre-approved pinned image; the archive was
 	// verified byte-for-byte immediately above. Do not generalize this P0
 	// extraction path to uploads or arbitrary project ZIP files.
-	phase = "archive_extract"
-	cmd := exec.CommandContext(ctx, e.cfg.TarBinary, "--no-same-owner", "-xf", archivePath, "-C", rootfs)
+	nextPhase("archive_extract")
+	var cmd *exec.Cmd
+	if archive != nil {
+		cmd = exec.CommandContext(ctx, e.cfg.TarBinary, "--no-same-owner", "-xf", "-", "-C", rootfs)
+		cmd.Stdin = archive
+	} else {
+		cmd = exec.CommandContext(ctx, e.cfg.TarBinary, "--no-same-owner", "-xf", archivePath, "-C", rootfs)
+	}
 	output, err := cmd.CombinedOutput()
+	if archive != nil {
+		err = errors.Join(err, archive.Close())
+		archive = nil
+	}
 	if err != nil {
 		if len(output) > 1024 {
 			output = output[:1024]
 		}
 		return fmt.Errorf("trusted offline rootfs extraction failed: %w: %s", err, string(output))
 	}
-	phase = "source_stage"
+	nextPhase("source_stage")
 	inputDir := filepath.Join(rootfs, "inputs")
 	if err := mkdirReal(inputDir, 0755); err != nil {
 		return err
@@ -322,7 +405,7 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim) (stageErr err
 			return err
 		}
 	}
-	phase = "output_quota"
+	nextPhase("output_quota")
 	if err := os.Chown(filepath.Join(root, "output"), 65534, 65534); err != nil {
 		return err
 	}
@@ -331,8 +414,15 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim) (stageErr err
 			return err
 		}
 	}
-	phase = "oci_config"
-	return paperssandbox.WriteP0BundleConfig(bundle, filepath.Join(root, "output"), c.SandboxID, e.cfg.Limits, mode)
+	nextPhase("oci_config")
+	if err := paperssandbox.WriteP0BundleConfig(bundle, filepath.Join(root, "output"), c.SandboxID, e.cfg.Limits, mode); err != nil {
+		return err
+	}
+	// Keep the exact verified, host-side snapshot for this invocation only.
+	// Optional diagnostics and SyncTeX must refer to the same immutable
+	// sources that were staged, without another remote object read.
+	*verified = snapshot
+	return nil
 }
 
 func (e *Executor) Run(ctx context.Context, c papersqueue.Claim) (paperssandbox.Result, error) {
@@ -340,7 +430,8 @@ func (e *Executor) Run(ctx context.Context, c papersqueue.Claim) (paperssandbox.
 		return paperssandbox.Result{}, ErrInvalid
 	}
 	root := filepath.Join(e.cfg.WorkRoot, c.SandboxID)
-	if err := e.stage(ctx, c); err != nil {
+	var snapshot papersassets.Snapshot
+	if err := e.stage(ctx, c, &snapshot); err != nil {
 		result := paperssandbox.Result{JobID: c.SandboxID, Status: paperssandbox.IsolationFailed, UnderlyingStatus: paperssandbox.IsolationFailed}
 		if e.cfg.BoundedWorkspace {
 			if _, statErr := os.Lstat(root); os.IsNotExist(statErr) {
@@ -361,7 +452,13 @@ func (e *Executor) Run(ctx context.Context, c papersqueue.Claim) (paperssandbox.
 		}
 	}
 	supervisor := paperssandbox.NewSupervisor(backend)
+	sandboxStart := time.Now()
 	result, runErr := supervisor.Run(ctx, paperssandbox.Job{ID: c.SandboxID, Timeout: e.cfg.Timeout})
+	sandboxMS := time.Since(sandboxStart).Milliseconds()
+	resultStart := time.Now()
+	defer func() {
+		log.Printf("papers execution timing job=%s sandbox_ms=%d result_processing_ms=%d", c.Job.ID, sandboxMS, time.Since(resultStart).Milliseconds())
+	}()
 	if runErr == nil && result.Status == paperssandbox.Completed && result.CleanupVerified && e.cfg.PDFPublisher != nil {
 		// Cleanup of live processes precedes any reads of guest-owned output.
 		f, err := openResultPDF(filepath.Join(root, "output"))
@@ -377,7 +474,7 @@ func (e *Executor) Run(ctx context.Context, c papersqueue.Claim) (paperssandbox.
 					result.PDFDigest, result.PDFSize = ref.Digest, ref.Size
 					// SyncTeX is optional metadata. Read only the exact output file after
 					// verified teardown, without following links or exposing guest paths.
-					if snapshot, loadErr := e.cfg.Store.LoadCompileSnapshot(ctx, c.Job.SnapshotDigest); loadErr == nil {
+					if ctx.Err() == nil {
 						result.SourceMap = readSourceMap(filepath.Join(root, "output"), snapshot)
 					}
 
@@ -396,7 +493,7 @@ func (e *Executor) Run(ctx context.Context, c papersqueue.Claim) (paperssandbox.
 	if result.CleanupVerified && result.LimitsVerified && result.SentryObserved &&
 		result.ExitKnown && result.ExitCode == 1 &&
 		(result.Status == paperssandbox.RuntimeFailed || result.Status == paperssandbox.CompileFailed) {
-		if snapshot, err := e.cfg.Store.LoadCompileSnapshot(ctx, c.Job.SnapshotDigest); err == nil {
+		if ctx.Err() == nil {
 			result.Diagnostics = readCompileDiagnostics(filepath.Join(root, "output"), snapshot)
 			if len(result.Diagnostics) > 0 {
 				result.Status = paperssandbox.CompileFailed

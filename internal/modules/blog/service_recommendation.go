@@ -1,6 +1,7 @@
 package blog
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -72,8 +73,26 @@ func (s *Service) RecommendPostsByMode(mode recommendation.Mode, viewerID *uuid.
 	if pageSize > 100 {
 		pageSize = 100
 	}
+	if viewerID == nil && strings.TrimSpace(queryText) == "" && s.publicRecommendations != nil {
+		key := fmt.Sprintf("%s:%d:%d", mode, page, pageSize)
+		cached, err := s.publicRecommendations.Get(context.Background(), key, func(context.Context) (cachedBlogRecommendationPage, error) {
+			items, total, loadErr := s.loadRecommendedPostsByMode(mode, nil, page, pageSize, "")
+			if loadErr != nil {
+				return cachedBlogRecommendationPage{}, loadErr
+			}
+			return cachedBlogRecommendationPage{Items: items, Total: total}, nil
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		return cached.Items, cached.Total, nil
+	}
+	return s.loadRecommendedPostsByMode(mode, viewerID, page, pageSize, queryText)
+}
+
+func (s *Service) loadRecommendedPostsByMode(mode recommendation.Mode, viewerID *uuid.UUID, page int, pageSize int, queryText string) ([]RecommendationItemDTO, int64, error) {
 	personalized := viewerID != nil
-	if viewerID != nil && s.db.Migrator().HasTable(&model.BlogRecommendationPreference{}) {
+	if viewerID != nil && model.HasTableCached(s.db, &model.BlogRecommendationPreference{}) {
 		var preference model.BlogRecommendationPreference
 		if err := s.db.Where("user_id = ?", *viewerID).First(&preference).Error; err == nil {
 			personalized = preference.Enabled
@@ -83,7 +102,7 @@ func (s *Service) RecommendPostsByMode(mode recommendation.Mode, viewerID *uuid.
 	}
 
 	var hiddenContentIDs []uuid.UUID
-	if viewerID != nil && s.db.Migrator().HasTable(&model.BlogRecommendationFeedback{}) {
+	if viewerID != nil && model.HasTableCached(s.db, &model.BlogRecommendationFeedback{}) {
 		if err := s.db.Model(&model.BlogRecommendationFeedback{}).
 			Where("user_id = ? AND action = ?", *viewerID, "hide").
 			Pluck("content_id", &hiddenContentIDs).Error; err != nil {
@@ -117,9 +136,14 @@ func (s *Service) RecommendPostsByMode(mode recommendation.Mode, viewerID *uuid.
 		ChannelFollowersCount int64      `gorm:"column:channel_followers_count"`
 	}
 	var candidates []candidateRow
+	searchQuery := strings.TrimSpace(queryText)
+	contentColumn := "SUBSTR(blog_extensions.content, 1, 2000) AS content"
+	if searchQuery != "" {
+		contentColumn = "blog_extensions.content"
+	}
 	query := canonicalBlogPostsQuery(s.db).Select(`posts.id, posts.created_at, posts.updated_at, posts.author_id, posts.channel_id,
 		posts.title, posts.summary, posts.cover_url, posts.status, posts.visibility, posts.published_at, posts.scheduled_at,
-		blog_extensions.content, blog_extensions.language_code, blog_extensions.pinned, blog_extensions.view_count,
+		` + contentColumn + `, blog_extensions.language_code, blog_extensions.pinned, blog_extensions.view_count,
 		blog_extensions.collection_conflict, memberships.collection_id, memberships.position AS collection_position,
 		(SELECT COUNT(*) FROM likes WHERE likes.target_type = 'post' AND likes.target_id = posts.id AND likes.deleted_at IS NULL) AS likes_count,
 		COALESCE((SELECT targets.comment_count FROM discussion_targets AS targets WHERE targets.kind = 'blog_post' AND targets.resource_id = posts.id AND targets.deleted_at IS NULL LIMIT 1), 0) AS comments_count,
@@ -130,7 +154,7 @@ func (s *Service) RecommendPostsByMode(mode recommendation.Mode, viewerID *uuid.
 	if personalized && len(hiddenContentIDs) > 0 {
 		query = query.Where("posts.id NOT IN ?", hiddenContentIDs)
 	}
-	if searchQuery := strings.TrimSpace(queryText); searchQuery != "" {
+	if searchQuery != "" {
 		searchLike := "%" + searchQuery + "%"
 		query = query.Where("(LOWER(posts.title) LIKE LOWER(?) OR LOWER(posts.summary) LIKE LOWER(?) OR LOWER(blog_extensions.content) LIKE LOWER(?))", searchLike, searchLike, searchLike)
 	}
@@ -381,7 +405,7 @@ type recommendationRating struct {
 
 func (s *Service) recommendationRatings(rows []blogRecommendationRow) (map[uuid.UUID]recommendationRating, error) {
 	result := make(map[uuid.UUID]recommendationRating)
-	if len(rows) == 0 || !s.db.Migrator().HasTable(&model.PostRating{}) {
+	if len(rows) == 0 || !model.HasTableCached(s.db, &model.PostRating{}) {
 		return result, nil
 	}
 	ids := make([]uuid.UUID, 0, len(rows))

@@ -82,3 +82,38 @@ func TestLifecycleHTTPRetriesFailedBlogSchedule(t *testing.T) {
 		t.Fatalf("retry schedule: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestLifecycleHTTPRecordsEventsBatchAndRejectsOversized(t *testing.T) {
+	fixture := newLifecycleFixture(t)
+	r := lifecycleRouter(fixture.service, fixture.viewer)
+
+	body := `{"events":[` +
+		`{"module":"blog","content_id":"` + fixture.post.ID.String() + `","event":"impression","client_event_id":"imp-1","source":"home"},` +
+		`{"module":"blog","content_id":"` + fixture.post.ID.String() + `","event":"open","client_event_id":"open-1","source":"home"},` +
+		`{"module":"blog","content_id":"` + fixture.post.ID.String() + `","event":"open","client_event_id":"open-1","source":"home"}` +
+		`]}`
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/content/events/batch", bytes.NewBufferString(body)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("batch events: %d %s", w.Code, w.Body.String())
+	}
+
+	var ext model.ContentBlogExtension
+	if err := fixture.db.Where("content_id = ?", fixture.post.ID).First(&ext).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ext.ViewCount != 1 {
+		t.Fatalf("expected deduplicated blog view_count=1, got %d", ext.ViewCount)
+	}
+
+	tooMany := make([]EventInput, maxLifecycleBatchSize+1)
+	for i := range tooMany {
+		tooMany[i] = EventInput{Module: "blog", ContentID: fixture.post.ID, Event: "impression"}
+	}
+	raw, _ := json.Marshal(map[string]any{"events": tooMany})
+	wOver := httptest.NewRecorder()
+	r.ServeHTTP(wOver, httptest.NewRequest(http.MethodPost, "/api/v1/content/events/batch", bytes.NewReader(raw)))
+	if wOver.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for >50 events, got %d %s", wOver.Code, wOver.Body.String())
+	}
+}

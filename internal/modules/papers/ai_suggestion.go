@@ -75,6 +75,7 @@ type paperAICaller func(context.Context, string, string, string, paperAIPrompt) 
 func paperAIEnabled() bool { return os.Getenv("PAPERS_AI_ENABLE") == "true" }
 
 var aiHostPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$`)
+var aiVersionSegment = regexp.MustCompile(`^v[0-9]+(?:beta[0-9]*|alpha[0-9]*)?$`)
 var aiPathPattern = regexp.MustCompile(`^(?:/[A-Za-z0-9_-]+)+$`)
 var aiModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
 
@@ -82,7 +83,16 @@ var aiModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
 // path. The transport independently resolves, validates and pins every IP.
 // Credentials, explicit ports, query strings and fragments are forbidden.
 func paperAIBase(raw string) (string, bool) {
-	raw = strings.TrimSuffix(strings.TrimSpace(raw), "/")
+	raw = strings.TrimSpace(raw)
+	if len(raw) > 512 || raw == "" {
+		return "", false
+	}
+	// A bare, explicitly supplied public hostname may imply HTTPS. Never
+	// downgrade a supplied scheme or interpret a key as a provider address.
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	raw = strings.TrimRight(raw, "/")
 	if len(raw) > 512 {
 		return "", false
 	}
@@ -100,7 +110,29 @@ func paperAIBase(raw string) (string, bool) {
 	if _, err := netip.ParseAddr(host); err == nil {
 		return "", false
 	}
-	return "https://" + host + u.Path, true
+	// Normalize only after the original URL passes origin and path validation.
+	path := u.Path
+	for {
+		previous := path
+		for _, suffix := range []string{"/chat/completions", "/models", "/responses"} {
+			if strings.HasSuffix(path, suffix) {
+				path = strings.TrimSuffix(path, suffix)
+				break
+			}
+		}
+		if path == previous {
+			break
+		}
+	}
+	parts := strings.Split(path, "/")
+	normalized := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if len(normalized) > 0 && normalized[len(normalized)-1] == part && aiVersionSegment.MatchString(part) {
+			continue
+		}
+		normalized = append(normalized, part)
+	}
+	return "https://" + host + strings.Join(normalized, "/"), true
 }
 func paperAIHostnameAllowed(host string) bool {
 	if len(host) > 253 {
@@ -179,29 +211,37 @@ func paperAIPublicIP(ip netip.Addr) bool {
 	}
 	return true
 }
+
+var errPaperAIEndpointDenied = errors.New("AI endpoint denied")
+var errPaperAIEndpointDNS = errors.New("AI endpoint DNS unavailable")
+var errPaperAIEndpointConnect = errors.New("AI endpoint unavailable")
+
 func paperAIDial(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || port != "443" || !aiHostPattern.MatchString(host) || !paperAIHostnameAllowed(host) {
-		return nil, errors.New("AI endpoint denied")
+		return nil, errPaperAIEndpointDenied
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil || len(ips) == 0 || len(ips) > 32 {
-		return nil, errors.New("AI endpoint unavailable")
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errPaperAIEndpointDNS
 	}
 	// Reject the entire answer if it contains a non-public address. Connect
 	// to the checked address directly, retaining the URL host for TLS.
 	local, err := net.InterfaceAddrs()
 	if err != nil {
-		return nil, errors.New("AI endpoint denied")
+		return nil, errPaperAIEndpointDenied
 	}
 	for _, ip := range ips {
 		for _, address := range local {
 			if prefix, err := netip.ParsePrefix(address.String()); err == nil && prefix.Addr().Unmap() == ip.Unmap() {
-				return nil, errors.New("AI endpoint denied")
+				return nil, errPaperAIEndpointDenied
 			}
 		}
 		if !paperAIPublicIP(ip) {
-			return nil, errors.New("AI endpoint denied")
+			return nil, errPaperAIEndpointDenied
 		}
 	}
 	d := net.Dialer{Timeout: 6 * time.Second}
@@ -211,11 +251,14 @@ func paperAIDial(ctx context.Context, network, address string) (net.Conn, error)
 			return c, nil
 		}
 	}
-	return nil, errors.New("AI endpoint unavailable")
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, errPaperAIEndpointConnect
 }
 func paperAIHTTPClient() *http.Client {
 	return &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{
-		DialContext: paperAIDial, DisableKeepAlives: true, TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 40 * time.Second, MaxResponseHeaderBytes: 64 << 10,
+		DialContext: paperAIDial, TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 40 * time.Second, MaxResponseHeaderBytes: 64 << 10,
 	}}
 }
 
@@ -286,7 +329,7 @@ func (s *Service) suggestAI(ctx context.Context, user authctx.CurrentUser, pid u
 	if !in.Consent {
 		return empty, apperr.BadRequest("papers.ai_consent_required", "Explicit consent to transmit source to the chosen provider is required")
 	}
-	base, ok := paperAIAllowedBase(in.BaseURL)
+	base, ok := paperAIRequestBase(in.BaseURL)
 	if !ok {
 		return empty, apperr.BadRequest("papers.ai_endpoint_denied", "AI provider endpoint must be an allowed public HTTPS base URL")
 	}
@@ -493,12 +536,15 @@ func callPaperAIWithClient(ctx context.Context, client *http.Client, base, model
 	if err != nil {
 		return result, paperAIProviderError("papers.ai_invalid_request")
 	}
-	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(data)}}}
-	if base == paperAIDefaultBase {
-		payload["max_completion_tokens"] = 4096
-	} else {
-		payload["max_tokens"] = 4096
+	if strings.HasSuffix(base, "/responses") {
+		response, err := callPaperAIResponses(ctx, client, base, model, key, system, string(data), 4096)
+		if err == nil && prompt.Task == "revise" && strings.HasPrefix(strings.TrimSpace(response.Text), "```") {
+			return result, paperAIProviderError("papers.ai_invalid_response")
+		}
+		return response, err
 	}
+	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(data)}}}
+	payload[paperAIChatTokenField(base, model)] = 4096
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return result, paperAIProviderError("papers.ai_invalid_request")
@@ -513,20 +559,20 @@ func callPaperAIWithClient(ctx context.Context, client *http.Client, base, model
 	res, err := client.Do(req)
 	// Never return upstream response bodies, URL errors, or credentials.
 	if err != nil {
-		return result, paperAIProviderError("papers.ai_unavailable")
+		return result, paperAITransportError(err)
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case 200:
-	case 401, 403:
-		return result, paperAIProviderError("papers.ai_provider_auth")
-	case 429:
-		return result, paperAIProviderError("papers.ai_provider_rate")
-	default:
-		return result, paperAIProviderError("papers.ai_provider_rejected")
+	if res.StatusCode != http.StatusOK {
+		return result, paperAIChatStatusError(res.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, (512<<10)+1))
-	if err != nil || len(body) > 512<<10 {
+	if err != nil {
+		if ctx.Err() != nil {
+			return result, paperAITransportError(ctx.Err())
+		}
+		return result, paperAIProviderError("papers.ai_invalid_response")
+	}
+	if len(body) > 512<<10 {
 		return result, paperAIProviderError("papers.ai_invalid_response")
 	}
 	var decoded struct {

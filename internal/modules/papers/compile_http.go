@@ -12,6 +12,8 @@ type submitCompileInput struct {
 	BaseRevision   int64  `json:"base_revision"`
 	IdempotencyKey string `json:"idempotency_key"`
 	Compiler       string `json:"compiler,omitempty"`
+	Automatic      bool   `json:"automatic,omitempty"`
+	CompileMode    string `json:"compile_mode,omitempty"`
 }
 
 // @Summary Check whether the isolated LaTeX compile service is available
@@ -32,7 +34,7 @@ func (h *handler) compileCapability(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, gin.H{"enabled": enabled, "pdf_available": enabled && h.service.compile.Results != nil, "compilers": h.service.compileEngines()})
+	httpx.OK(c, http.StatusOK, gin.H{"enabled": enabled, "pdf_available": enabled && h.service.compile.Results != nil, "compilers": h.service.compileEngines(), "automatic_compile": enabled, "fast_preview": enabled && h.service.fastPreviewEnabled()})
 }
 
 // @Summary Enqueue compilation of one consistent project revision
@@ -55,7 +57,7 @@ func (h *handler) submitCompile(c *gin.Context) {
 	if !httpx.BindRequiredJSON(c, &input) {
 		return
 	}
-	job, err := h.service.SubmitCompile(c.Request.Context(), user, projectID, input.BaseRevision, input.IdempotencyKey, input.Compiler)
+	job, err := h.service.submitCompile(c.Request.Context(), user, projectID, input.BaseRevision, input.IdempotencyKey, input.Compiler, input.Automatic, input.CompileMode)
 	if err != nil {
 		httpx.Error(c, err)
 		return
@@ -76,7 +78,7 @@ func (h *handler) compileHistory(c *gin.Context) {
 	if !ok {
 		return
 	}
-	jobs, err := h.service.CompileHistory(c.Request.Context(), user, projectID)
+	jobs, err := h.service.compileHistory(c.Request.Context(), user, projectID, c.Query("include_preview") == "true")
 	if err != nil {
 		httpx.Error(c, err)
 		return
@@ -173,12 +175,16 @@ func (h *handler) compilePDF(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "private, no-store")
-	raw, err := h.service.CompilePDF(c.Request.Context(), user, projectID, jobID)
+	raw, mode, err := h.service.compilePDFWithMode(c.Request.Context(), user, projectID, jobID)
 	if err != nil {
 		httpx.Error(c, err)
 		return
 	}
-	c.Header("Content-Disposition", `attachment; filename="paper.pdf"`)
+	if mode == "fast" {
+		c.Header("Content-Disposition", `inline; filename="paper-preview.pdf"`)
+	} else {
+		c.Header("Content-Disposition", `attachment; filename="paper.pdf"`)
+	}
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 	c.Data(http.StatusOK, "application/pdf", raw)

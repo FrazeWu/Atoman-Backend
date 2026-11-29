@@ -73,7 +73,7 @@ func (s *Service) PostRatingSummary(postID uuid.UUID, viewerID *uuid.UUID) (Post
 	if postID == uuid.Nil {
 		return PostRatingSummary{}, apperr.BadRequest("validation.invalid_request", "post_id is required")
 	}
-	if !s.db.Migrator().HasTable(&model.PostRating{}) {
+	if !model.HasTableCached(s.db, &model.PostRating{}) {
 		return PostRatingSummary{}, nil
 	}
 	var aggregate struct {

@@ -18,6 +18,7 @@ type PaperCompileJob struct {
 	EnvironmentDigest string     `gorm:"type:varchar(71);not null"`
 	MainFile          string     `gorm:"type:varchar(512);not null"`
 	Compiler          string     `gorm:"type:varchar(16);not null;default:pdflatex"`
+	CompileMode       string     `gorm:"type:varchar(16);not null;default:full;check:chk_paper_compile_mode,compile_mode IN ('full','fast')"`
 	IdempotencyKey    string     `gorm:"type:varchar(96);not null;uniqueIndex:idx_paper_compile_idempotency,priority:2"`
 	Priority          int        `gorm:"not null;default:0"`
 	Status            string     `gorm:"type:varchar(24);not null;index:idx_paper_compile_dispatch,priority:2"`

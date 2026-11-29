@@ -75,6 +75,9 @@ func (s *Service) ReadProject(user authctx.CurrentUser, pid uuid.UUID) (model.Pa
 		return p, err
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error { var err error; p, err = s.lockAccessible(tx, user, pid, false); return err })
+	if err == nil && p.OwnerID == user.ID {
+		p.FileManagementV2 = true
+	}
 	return p, err
 }
 

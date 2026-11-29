@@ -390,45 +390,70 @@ func loadPublicRelationUsers(db *gorm.DB, ids []uuid.UUID) []publicRelationUser 
 }
 
 func countUniqueRelationUsers(db *gorm.DB, userID uuid.UUID, followers bool) int64 {
-	ids := make(map[uuid.UUID]struct{})
-	var followIDs []uuid.UUID
-	followQuery := db.Model(&model.Follow{})
-	if followers {
-		followQuery = followQuery.Where("following_id = ?", userID)
-		if err := followQuery.Pluck("follower_id", &followIDs).Error; err != nil {
-			return 0
-		}
-	} else {
-		followQuery = followQuery.Where("follower_id = ?", userID)
-		if err := followQuery.Pluck("following_id", &followIDs).Error; err != nil {
-			return 0
-		}
-	}
-	for _, id := range followIDs {
-		ids[id] = struct{}{}
-	}
 	if !model.HasTableCached(db, &model.Subscription{}) || !model.HasTableCached(db, &model.FeedSource{}) || !model.HasTableCached(db, &model.Channel{}) {
-		return int64(len(ids))
+		var count int64
+		followQuery := db.Model(&model.Follow{})
+		if followers {
+			if err := followQuery.Where("following_id = ?", userID).Distinct("follower_id").Count(&count).Error; err != nil {
+				return 0
+			}
+			return count
+		}
+		if err := followQuery.Where("follower_id = ?", userID).Distinct("following_id").Count(&count).Error; err != nil {
+			return 0
+		}
+		return count
 	}
-	var subscriptionIDs []uuid.UUID
-	query := db.Table("subscriptions").Joins("JOIN feed_sources ON feed_sources.id = subscriptions.feed_source_id").Joins("JOIN channels ON channels.id = feed_sources.source_id").Where("subscriptions.deleted_at IS NULL AND feed_sources.deleted_at IS NULL AND channels.deleted_at IS NULL AND feed_sources.source_type = ?", "internal_channel")
+
+	var count int64
 	if followers {
-		query = query.Where("channels.user_id = ? AND subscriptions.user_id <> ?", userID, userID)
-		if err := query.Pluck("subscriptions.user_id", &subscriptionIDs).Error; err != nil {
-			return int64(len(ids))
+		err := db.Raw(`
+			SELECT COUNT(DISTINCT uid) FROM (
+				SELECT follower_id AS uid
+				FROM follows
+				WHERE deleted_at IS NULL AND following_id = ?
+				UNION
+				SELECT subscriptions.user_id AS uid
+				FROM subscriptions
+				JOIN feed_sources ON feed_sources.id = subscriptions.feed_source_id
+				JOIN channels ON channels.id = feed_sources.source_id
+				WHERE subscriptions.deleted_at IS NULL
+					AND feed_sources.deleted_at IS NULL
+					AND channels.deleted_at IS NULL
+					AND feed_sources.source_type = 'internal_channel'
+					AND channels.user_id = ?
+					AND subscriptions.user_id <> ?
+			) AS rel
+			WHERE uid IS NOT NULL
+		`, userID, userID, userID).Scan(&count).Error
+		if err != nil {
+			return 0
 		}
-	} else {
-		query = query.Where("subscriptions.user_id = ?", userID)
-		if err := query.Pluck("channels.user_id", &subscriptionIDs).Error; err != nil {
-			return int64(len(ids))
-		}
+		return count
 	}
-	for _, id := range subscriptionIDs {
-		if id != uuid.Nil {
-			ids[id] = struct{}{}
-		}
+
+	err := db.Raw(`
+		SELECT COUNT(DISTINCT uid) FROM (
+			SELECT following_id AS uid
+			FROM follows
+			WHERE deleted_at IS NULL AND follower_id = ?
+			UNION
+			SELECT channels.user_id AS uid
+			FROM subscriptions
+			JOIN feed_sources ON feed_sources.id = subscriptions.feed_source_id
+			JOIN channels ON channels.id = feed_sources.source_id
+			WHERE subscriptions.deleted_at IS NULL
+				AND feed_sources.deleted_at IS NULL
+				AND channels.deleted_at IS NULL
+				AND feed_sources.source_type = 'internal_channel'
+				AND subscriptions.user_id = ?
+		) AS rel
+		WHERE uid IS NOT NULL
+	`, userID, userID).Scan(&count).Error
+	if err != nil {
+		return 0
 	}
-	return int64(len(ids))
+	return count
 }
 
 // SearchUsers returns users matching the query string.

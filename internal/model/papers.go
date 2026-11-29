@@ -20,11 +20,12 @@ func (PaperAccessGrant) TableName() string { return "paper_access_grants" }
 
 type PaperProject struct {
 	Base
-	OwnerID      uuid.UUID `json:"-" gorm:"type:uuid;not null;index"`
-	Name         string    `json:"name" gorm:"type:varchar(160);not null"`
-	MainFileID   uuid.UUID `json:"main_file_id" gorm:"type:uuid"`
-	HeadRevision int64     `json:"head_revision" gorm:"not null;default:1"`
-	AccessRole   string    `json:"access_role,omitempty" gorm:"-"`
+	OwnerID          uuid.UUID `json:"-" gorm:"type:uuid;not null;index"`
+	Name             string    `json:"name" gorm:"type:varchar(160);not null"`
+	MainFileID       uuid.UUID `json:"main_file_id" gorm:"type:uuid"`
+	HeadRevision     int64     `json:"head_revision" gorm:"not null;default:1"`
+	FileManagementV2 bool      `json:"file_management_v2,omitempty" gorm:"-"`
+	AccessRole       string    `json:"access_role,omitempty" gorm:"-"`
 }
 
 func (PaperProject) TableName() string { return "paper_projects" }

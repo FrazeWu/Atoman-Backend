@@ -274,7 +274,8 @@ func ImportOPML(db *gorm.DB) gin.HandlerFunc {
 			"failed":         failed,
 			"failed_sources": failedSources,
 		})
-		go syncImportedFeedSources(db, sourcesToSync)
+		syncFn := syncFeedSource
+		go syncImportedFeedSourcesWith(db, sourcesToSync, syncFn)
 	}
 }
 
@@ -354,7 +355,8 @@ func ImportGlobalOPML(db *gorm.DB) gin.HandlerFunc {
 			"failed":         failed,
 			"failed_sources": failedSources,
 		})
-		go syncImportedFeedSources(db, sourcesToSync)
+		syncFn := syncFeedSource
+		go syncImportedFeedSourcesWith(db, sourcesToSync, syncFn)
 	}
 }
 

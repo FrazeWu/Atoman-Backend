@@ -96,3 +96,69 @@ func TestManagedProjectTrashRestore(t *testing.T) {
 	require.Empty(t, rows)
 	require.Equal(t, 404, f.request("POST", f.base()+"/restore", "", f.ownerToken).Code)
 }
+
+func TestManagedFolderAtomicLifecycle(t *testing.T) {
+	f := newCompileHTTPFixture(t, true)
+	base := f.base() + "/files/manage"
+	owner := authctx.CurrentUser{ID: f.owner.UUID, Role: authctx.RoleUser}
+	send := func(change FileChange, token string, status int) ManagedProject {
+		raw, err := json.Marshal(change)
+		require.NoError(t, err)
+		res := f.request("POST", base, string(raw), token)
+		require.Equal(t, status, res.Code, res.Body.String())
+		var result struct {
+			Data ManagedProject `json:"data"`
+		}
+		if status == 200 {
+			require.NoError(t, json.Unmarshal(res.Body.Bytes(), &result))
+		}
+		return result.Data
+	}
+	r := send(FileChange{Action: "upload", BaseRevision: 1, Uploads: []FileUpload{
+		{Path: "chapters/a.tex", Kind: "text", Content: "A"},
+		{Path: "chapters/nested/b.tex", Kind: "text", Content: "B"},
+		{Path: "other/keep.tex", Kind: "text", Content: "Keep"},
+	}}, f.ownerToken, 200)
+	require.True(t, r.Project.FileManagementV2)
+	byPath := func(rows []model.PaperFile, path string) model.PaperFile {
+		for _, file := range rows {
+			if file.Path == path {
+				return file
+			}
+		}
+		t.Fatalf("missing %s", path)
+		return model.PaperFile{}
+	}
+	a := byPath(r.Files, "chapters/a.tex")
+	b := byPath(r.Files, "chapters/nested/b.tex")
+	send(FileChange{Action: "rename_folder", BaseRevision: 2, Folder: "chapters", Path: "moved"}, f.otherToken, 404)
+	send(FileChange{Action: "rename_folder", BaseRevision: 1, Folder: "chapters", Path: "moved"}, f.ownerToken, 409)
+	send(FileChange{Action: "rename_folder", BaseRevision: 2, Folder: "chapters", Path: "chapters/self"}, f.ownerToken, 400)
+	send(FileChange{Action: "rename_folder", BaseRevision: 2, Folder: "chapters", Path: "other"}, f.ownerToken, 409)
+	send(FileChange{Action: "rename_folder", BaseRevision: 2, Folder: "chapters", Path: "../escape"}, f.ownerToken, 400)
+	r = send(FileChange{Action: "rename_folder", BaseRevision: 2, Folder: "chapters", Path: "moved"}, f.ownerToken, 200)
+	require.Equal(t, int64(3), r.Project.HeadRevision)
+	require.Equal(t, a.ID, byPath(r.Files, "moved/a.tex").ID)
+	require.Equal(t, b.ID, byPath(r.Files, "moved/nested/b.tex").ID)
+	require.Equal(t, int64(2), byPath(r.Files, "moved/a.tex").Revision)
+	r = send(FileChange{Action: "copy", BaseRevision: 3, FileID: a.ID, Path: "moved/copy.tex"}, f.ownerToken, 200)
+	c := byPath(r.Files, "moved/copy.tex")
+	require.NotEqual(t, a.ID, c.ID)
+	copyText, err := f.svc.GetFile(owner, f.project.ID, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, "A", copyText.Content)
+	send(FileChange{Action: "delete_folder", BaseRevision: 3, Folder: "moved"}, f.ownerToken, 409)
+	r = send(FileChange{Action: "delete_folder", BaseRevision: 4, Folder: "moved"}, f.ownerToken, 200)
+	require.Equal(t, int64(5), r.Project.HeadRevision)
+	require.Len(t, r.Files, 2)
+	require.Equal(t, 404, f.request("GET", f.base()+"/files/"+a.ID.String(), "", f.ownerToken).Code)
+	snapshots, err := f.svc.ListProjectSnapshots(owner, f.project.ID)
+	require.NoError(t, err)
+	require.Len(t, snapshots, 1)
+	require.True(t, snapshots[0].Automatic)
+	restored, err := f.svc.RestoreProjectSnapshot(owner, f.project.ID, snapshots[0].ID, 5)
+	require.NoError(t, err)
+	require.Equal(t, int64(6), restored.Project.HeadRevision)
+	require.Equal(t, b.ID, byPath(restored.Files, "moved/nested/b.tex").ID)
+	require.Equal(t, c.ID, byPath(restored.Files, "moved/copy.tex").ID)
+}

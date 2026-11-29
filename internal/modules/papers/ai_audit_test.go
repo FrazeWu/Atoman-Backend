@@ -53,7 +53,7 @@ func TestPaperAIAuditAndRollback(t *testing.T) {
 		return env.Data
 	}
 	fail = true
-	call("POST", "/ai/suggestions", req, f.ownerToken, 502)
+	call("POST", "/ai/suggestions", req, f.ownerToken, 424)
 	events := activity()
 	require.Len(t, events, 2)
 	require.Equal(t, aiFailed, events[0].Action)

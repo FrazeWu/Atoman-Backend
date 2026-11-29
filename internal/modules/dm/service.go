@@ -165,8 +165,12 @@ func (s *Service) ListMessages(ctx context.Context, actor authctx.CurrentUser, c
 		last := messages[len(messages)-1]
 		page.NextCursor = encodeCursor(Cursor{At: last.CreatedAt, ID: last.ID})
 	}
+	imagesByID, err := s.loadMessageImages(ctx, messages)
+	if err != nil {
+		return PageDTO[MessageDTO]{}, err
+	}
 	for index := len(messages) - 1; index >= 0; index-- {
-		dto, err := s.messageDTO(ctx, messages[index])
+		dto, err := s.messageDTOWithImages(ctx, messages[index], imagesByID)
 		if err != nil {
 			return PageDTO[MessageDTO]{}, err
 		}
@@ -753,14 +757,41 @@ func messageDTO(message model.DMMessage) MessageDTO {
 	return MessageDTO{ID: message.ID, ConversationID: message.ConversationID, SenderType: message.SenderType, SenderID: message.SenderID, ClientMessageID: message.ClientMessageID, Content: message.Content, ImageID: message.ImageID, ReadAt: message.ReadAt, CreatedAt: message.CreatedAt}
 }
 
-func (s *Service) messageDTO(ctx context.Context, message model.DMMessage) (MessageDTO, error) {
+func (s *Service) loadMessageImages(ctx context.Context, messages []model.DMMessage) (map[uuid.UUID]model.DMImage, error) {
+	imageIDs := make([]uuid.UUID, 0)
+	seen := make(map[uuid.UUID]struct{})
+	for _, msg := range messages {
+		if msg.ImageID == nil || *msg.ImageID == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[*msg.ImageID]; ok {
+			continue
+		}
+		seen[*msg.ImageID] = struct{}{}
+		imageIDs = append(imageIDs, *msg.ImageID)
+	}
+	imagesByID := make(map[uuid.UUID]model.DMImage, len(imageIDs))
+	if len(imageIDs) == 0 {
+		return imagesByID, nil
+	}
+	var images []model.DMImage
+	if err := s.repo.db.WithContext(ctx).Where("id IN ?", imageIDs).Find(&images).Error; err != nil {
+		return nil, err
+	}
+	for _, image := range images {
+		imagesByID[image.ID] = image
+	}
+	return imagesByID, nil
+}
+
+func (s *Service) messageDTOWithImages(ctx context.Context, message model.DMMessage, imagesByID map[uuid.UUID]model.DMImage) (MessageDTO, error) {
 	dto := messageDTO(message)
 	if message.ImageID == nil {
 		return dto, nil
 	}
-	var image model.DMImage
-	if err := s.repo.db.WithContext(ctx).First(&image, "id = ?", *message.ImageID).Error; err != nil {
-		return MessageDTO{}, err
+	image, ok := imagesByID[*message.ImageID]
+	if !ok {
+		return MessageDTO{}, gorm.ErrRecordNotFound
 	}
 	imageDTO, err := s.imageDTO(ctx, image)
 	if err != nil {
@@ -768,6 +799,18 @@ func (s *Service) messageDTO(ctx context.Context, message model.DMMessage) (Mess
 	}
 	dto.ImageURL = imageDTO.URL
 	return dto, nil
+}
+
+func (s *Service) messageDTO(ctx context.Context, message model.DMMessage) (MessageDTO, error) {
+	dto := messageDTO(message)
+	if message.ImageID == nil {
+		return dto, nil
+	}
+	imagesByID, err := s.loadMessageImages(ctx, []model.DMMessage{message})
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	return s.messageDTOWithImages(ctx, message, imagesByID)
 }
 
 func (s *Service) publishMessageCreated(ctx context.Context, message MessageDTO) {
@@ -876,7 +919,7 @@ func reportDTO(repo *Repo, report model.DMMessageReport) (ReportDTO, error) {
 	if err != nil {
 		return ReportDTO{}, err
 	}
-	access, err := repo.GetConversationForActor(message.ConversationID, report.ReporterUserID)
+	access, err := repo.GetConversationForActorReadOnly(message.ConversationID, report.ReporterUserID)
 	if err != nil {
 		return ReportDTO{}, err
 	}
