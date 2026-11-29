@@ -1,11 +1,14 @@
 package papers
 
 import (
+	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/httpx"
 	"encoding/json"
 	"github.com/gin-gonic/gin"
 	"io"
+	"log"
 	"net/http"
+	"strings"
 )
 
 // @Summary Check whether owner-initiated AI suggestions are available
@@ -27,7 +30,7 @@ func (h *handler) aiCapability(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true})
+	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true})
 }
 
 // @Summary Request a read-only AI suggestion; no automatic manuscript mutation
@@ -61,7 +64,7 @@ func (h *handler) aiSuggestion(c *gin.Context) {
 	}
 	out, err := h.service.suggestAI(c.Request.Context(), user, pid, in)
 	if err != nil {
-		httpx.Error(c, err)
+		paperAIHTTPError(c, err)
 		return
 	}
 	httpx.OK(c, http.StatusOK, out)
@@ -154,7 +157,7 @@ func (h *handler) aiModels(c *gin.Context) {
 	}
 	out, err := h.service.discoverAIModels(c.Request.Context(), user, pid, in)
 	if err != nil {
-		httpx.Error(c, err)
+		paperAIHTTPError(c, err)
 		return
 	}
 	httpx.OK(c, http.StatusOK, out)
@@ -191,8 +194,26 @@ func (h *handler) aiConnectionTest(c *gin.Context) {
 	}
 	out, err := h.service.testAIConnection(c.Request.Context(), user, pid, in)
 	if err != nil {
-		httpx.Error(c, err)
+		paperAIHTTPError(c, err)
 		return
 	}
 	httpx.OK(c, http.StatusOK, out)
+}
+
+// Provider errors are application dependency failures, not reverse-proxy
+// failures. Use a structured 424 so edge gateways do not replace our JSON
+// with a generic Bad Gateway page. Log only fixed categories and status.
+func paperAIHTTPError(c *gin.Context, err error) {
+	app := apperr.FromError(err)
+	if app != nil && app.HTTPStatus == http.StatusBadGateway && strings.HasPrefix(app.Code, "papers.ai_") {
+		details := map[string]any{}
+		status, _ := app.Details["upstream_status"].(int)
+		if status >= 100 && status <= 599 {
+			details["upstream_status"] = status
+		}
+		log.Printf("papers.ai failure code=%s upstream_status=%d", app.Code, status)
+		httpx.Error(c, apperr.New(http.StatusFailedDependency, app.Code, "AI provider request failed", details))
+		return
+	}
+	httpx.Error(c, err)
 }

@@ -329,7 +329,7 @@ func (s *Service) suggestAI(ctx context.Context, user authctx.CurrentUser, pid u
 	if !in.Consent {
 		return empty, apperr.BadRequest("papers.ai_consent_required", "Explicit consent to transmit source to the chosen provider is required")
 	}
-	base, ok := paperAIAllowedBase(in.BaseURL)
+	base, ok := paperAIRequestBase(in.BaseURL)
 	if !ok {
 		return empty, apperr.BadRequest("papers.ai_endpoint_denied", "AI provider endpoint must be an allowed public HTTPS base URL")
 	}
@@ -536,12 +536,15 @@ func callPaperAIWithClient(ctx context.Context, client *http.Client, base, model
 	if err != nil {
 		return result, paperAIProviderError("papers.ai_invalid_request")
 	}
-	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(data)}}}
-	if base == paperAIDefaultBase {
-		payload["max_completion_tokens"] = 4096
-	} else {
-		payload["max_tokens"] = 4096
+	if strings.HasSuffix(base, "/responses") {
+		response, err := callPaperAIResponses(ctx, client, base, model, key, system, string(data), 4096)
+		if err == nil && prompt.Task == "revise" && strings.HasPrefix(strings.TrimSpace(response.Text), "```") {
+			return result, paperAIProviderError("papers.ai_invalid_response")
+		}
+		return response, err
 	}
+	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(data)}}}
+	payload[paperAIChatTokenField(base, model)] = 4096
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return result, paperAIProviderError("papers.ai_invalid_request")
@@ -559,17 +562,17 @@ func callPaperAIWithClient(ctx context.Context, client *http.Client, base, model
 		return result, paperAITransportError(err)
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case 200:
-	case 401, 403:
-		return result, paperAIProviderError("papers.ai_provider_auth")
-	case 429:
-		return result, paperAIProviderError("papers.ai_provider_rate")
-	default:
-		return result, paperAIProviderError("papers.ai_provider_rejected")
+	if res.StatusCode != http.StatusOK {
+		return result, paperAIChatStatusError(res.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, (512<<10)+1))
-	if err != nil || len(body) > 512<<10 {
+	if err != nil {
+		if ctx.Err() != nil {
+			return result, paperAITransportError(ctx.Err())
+		}
+		return result, paperAIProviderError("papers.ai_invalid_response")
+	}
+	if len(body) > 512<<10 {
 		return result, paperAIProviderError("papers.ai_invalid_response")
 	}
 	var decoded struct {

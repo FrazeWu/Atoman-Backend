@@ -36,7 +36,7 @@ func (s *Service) testAIConnection(ctx context.Context, user authctx.CurrentUser
 	if !in.Consent {
 		return empty, apperr.BadRequest("papers.ai_consent_required", "Explicit consent to a potentially billable connection test is required")
 	}
-	base, ok := paperAIAllowedBase(in.BaseURL)
+	base, ok := paperAIRequestBase(in.BaseURL)
 	if !ok {
 		return empty, apperr.BadRequest("papers.ai_endpoint_denied", "AI provider endpoint must be an allowed public HTTPS base URL")
 	}
@@ -72,12 +72,12 @@ func (s *Service) testAIConnection(ctx context.Context, user authctx.CurrentUser
 func callPaperAIConnection(ctx context.Context, client *http.Client, base, model, key string) error {
 	// The probe is independent of the project, user instruction, history, and
 	// manuscript. Return only a boolean, never upstream text or credentials.
-	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "user", "content": "Reply with OK."}}}
-	if base == paperAIDefaultBase {
-		payload["max_completion_tokens"] = 128
-	} else {
-		payload["max_tokens"] = 128
+	if strings.HasSuffix(base, "/responses") {
+		_, err := callPaperAIResponses(ctx, client, base, model, key, "", "Reply with OK.", 512)
+		return err
 	}
+	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "user", "content": "Reply with OK."}}}
+	payload[paperAIChatTokenField(base, model)] = 128
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return paperAIProviderError("papers.ai_invalid_request")
@@ -94,22 +94,8 @@ func callPaperAIConnection(ctx context.Context, client *http.Client, base, model
 		return paperAITransportError(err)
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case 200:
-	case 401, 403:
-		return paperAIProviderError("papers.ai_provider_auth")
-	case 429:
-		return paperAIProviderError("papers.ai_provider_rate")
-	case 400, 404, 405, 422:
-		return paperAIProviderError("papers.ai_chat_unsupported")
-	default:
-		if res.StatusCode >= 500 {
-			return paperAIProviderError("papers.ai_provider_server")
-		}
-		if res.StatusCode >= 300 && res.StatusCode < 400 {
-			return paperAIProviderError("papers.ai_provider_redirect")
-		}
-		return paperAIProviderError("papers.ai_provider_rejected")
+	if res.StatusCode != http.StatusOK {
+		return paperAIChatStatusError(res.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, (128<<10)+1))
 	if err != nil {
