@@ -6,16 +6,20 @@ import (
 	"log"
 	"os"
 
+	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"gorm.io/gorm"
 
 	"atoman/internal/app"
 	"atoman/internal/config"
 	"atoman/internal/migrationrunner"
+	"atoman/internal/model"
+	timelinecore "atoman/internal/timeline"
 )
 
 func main() {
 	envFile := flag.String("env", ".env.dev", "env file to load before migrating")
+	seedTimeline := flag.Bool("seed-timeline", true, "idempotently seed Spring & Autumn timeline baseline")
 	flag.Parse()
 
 	if err := godotenv.Load(*envFile); err != nil {
@@ -40,12 +44,32 @@ func main() {
 		log.Fatalf("run migrations: %v", err)
 	}
 
+	if *seedTimeline {
+		if err := seedTimelineBaseline(db); err != nil {
+			log.Fatalf("seed timeline baseline: %v", err)
+		}
+	}
+
 	log.Println("migrations completed")
 }
 
 func runMigrations(db *gorm.DB) error {
 	if err := migrationrunner.Run(db); err != nil {
 		return fmt.Errorf("run migration runner: %w", err)
+	}
+	return nil
+}
+
+func seedTimelineBaseline(db *gorm.DB) error {
+	var firstUser model.User
+	curatorID := uuid.Nil
+	if err := db.Where("role = ?", "admin").Order("created_at ASC").First(&firstUser).Error; err == nil {
+		curatorID = firstUser.UUID
+	} else if err := db.Order("created_at ASC").First(&firstUser).Error; err == nil {
+		curatorID = firstUser.UUID
+	}
+	if err := timelinecore.EnsureSpringAutumnBaseline(db, curatorID); err != nil {
+		return fmt.Errorf("ensure Spring & Autumn baseline: %w", err)
 	}
 	return nil
 }

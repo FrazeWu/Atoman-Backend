@@ -364,3 +364,30 @@ func assertIndexExists(t *testing.T, db *gorm.DB, table, name string) {
 		t.Fatalf("expected index %s on %s to exist", name, table)
 	}
 }
+
+func TestSeedTimelineBaselineIdempotent(t *testing.T) {
+	db := testdb.Open(t)
+	if err := runMigrations(db); err != nil {
+		t.Fatalf("run migrations: %v", err)
+	}
+	if err := seedTimelineBaseline(db); err != nil {
+		t.Fatalf("first seed timeline baseline: %v", err)
+	}
+	var layersAfterFirst int64
+	if err := db.Model(&model.TimelineGeoLayer{}).Count(&layersAfterFirst).Error; err != nil {
+		t.Fatalf("count geo layers: %v", err)
+	}
+	if layersAfterFirst < 2 {
+		t.Fatalf("expected >= 2 geo layers, got %d", layersAfterFirst)
+	}
+	if err := seedTimelineBaseline(db); err != nil {
+		t.Fatalf("second seed timeline baseline: %v", err)
+	}
+	var layersAfterSecond int64
+	if err := db.Model(&model.TimelineGeoLayer{}).Count(&layersAfterSecond).Error; err != nil {
+		t.Fatalf("count geo layers second time: %v", err)
+	}
+	if layersAfterSecond != layersAfterFirst {
+		t.Fatalf("expected idempotent layer count %d, got %d", layersAfterFirst, layersAfterSecond)
+	}
+}
