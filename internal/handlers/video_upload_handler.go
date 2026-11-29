@@ -88,7 +88,7 @@ func UploadVideoFile(s3Client *s3.S3) gin.HandlerFunc {
 		if !requireS3(c, s3Client) {
 			return
 		}
-		if err := storage.PutPublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
+		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "上传至存储失败"})
 			return
 		}
@@ -151,7 +151,7 @@ func UploadVideoCover(s3Client *s3.S3) gin.HandlerFunc {
 		if !requireS3(c, s3Client) {
 			return
 		}
-		if err := storage.PutPublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
+		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "上传至存储失败"})
 			return
 		}
@@ -184,7 +184,7 @@ func UploadVideoSubtitle(s3Client *s3.S3) gin.HandlerFunc {
 		}
 		userID := fmt.Sprintf("%v", c.MustGet("userID"))
 		key := "video/subtitles/" + userID + "/" + uuid.New().String() + ".vtt"
-		if err := storage.PutPublicObject(s3Client, os.Getenv("S3_BUCKET"), key, "text/vtt", file); err != nil {
+		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), key, "text/vtt", file); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "上传字幕失败"})
 			return
 		}

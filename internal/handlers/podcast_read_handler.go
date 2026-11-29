@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ import (
 	studioapi "atoman/internal/modules/studio"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/cachex"
 	"atoman/internal/platform/httpx"
 )
 
@@ -65,6 +68,11 @@ func RecordPodcastPlayback(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+type cachedPodcastRecommendationPage struct {
+	Items []recommendationItemDTO `json:"items"`
+	Total int64                   `json:"total"`
+}
+
 // GetRecommendedPodcastEpisodes godoc
 // @Summary 获取推荐播客单集
 // @Tags podcast
@@ -75,6 +83,7 @@ func RecordPodcastPlayback(db *gorm.DB) gin.HandlerFunc {
 // @Success 200 {object} map[string]interface{}
 // @Router /api/v1/podcast/recommend/episodes [get]
 func GetRecommendedPodcastEpisodes(db *gorm.DB) gin.HandlerFunc {
+	cache := cachex.New[cachedPodcastRecommendationPage](nil, "atoman:podcast:recommend:v1", 45*time.Second, 3*time.Minute)
 	return func(c *gin.Context) {
 		mode, err := parseRecommendationMode(c.DefaultQuery("mode", "hot"))
 		if err != nil {
@@ -82,71 +91,77 @@ func GetRecommendedPodcastEpisodes(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		page, pageSize := httpx.PageParams(c)
+		cacheKey := fmt.Sprintf("%s:%d:%d", mode, page, pageSize)
+		res, err := cache.Get(c.Request.Context(), cacheKey, func(context.Context) (cachedPodcastRecommendationPage, error) {
+			episodes, loadErr := contentmodule.LoadPodcastEpisodes(db, contentmodule.PodcastQuery(db).
+				Where("posts.status = ? AND posts.visibility = ?", "published", "public").
+				Order("posts.created_at DESC").
+				Limit(500))
+			if loadErr != nil {
+				return cachedPodcastRecommendationPage{}, loadErr
+			}
 
-		episodes, err := contentmodule.LoadPodcastEpisodes(db, contentmodule.PodcastQuery(db).
-			Where("posts.status = ? AND posts.visibility = ?", "published", "public").
-			Order("posts.created_at DESC").
-			Limit(500))
+			candidates := make([]recommendation.Candidate, 0, len(episodes))
+			episodeByID := make(map[string]model.PodcastEpisode, len(episodes))
+			for _, episode := range episodes {
+				candidates = append(candidates, recommendation.Candidate{
+					Module:          "podcast",
+					EntityType:      recommendation.EntityPodcast,
+					EntityID:        episode.ID.String(),
+					SourceKey:       episode.ChannelID.String(),
+					QualityScore:    normalizePodcastRecommendationQuality(episode),
+					TrendScore:      normalizePodcastRecommendationTrend(episode),
+					FreshnessScore:  normalizePodcastRecommendationFreshness(episode.CreatedAt, 14*24*time.Hour),
+					AuthorityScore:  0.6,
+					ExposureScore:   0,
+					EditorialScore:  0,
+					PublishedAtUnix: episode.CreatedAt.Unix(),
+				})
+				episodeByID[episode.ID.String()] = episode
+			}
+
+			ranked := recommendation.RankCandidates(mode, candidates, 0)
+			items := make([]recommendationItemDTO, 0, len(ranked))
+			for _, rankedItem := range ranked {
+				episode, ok := episodeByID[rankedItem.EntityID]
+				if !ok {
+					continue
+				}
+				title := "未命名单集"
+				summary := ""
+				if episode.Post != nil {
+					if strings.TrimSpace(episode.Post.Title) != "" {
+						title = episode.Post.Title
+					}
+					summary = episode.Post.Summary
+				}
+				items = append(items, recommendationItemDTO{
+					ID:          episode.ID.String(),
+					Title:       title,
+					Summary:     summary,
+					ContentType: "podcast",
+					ImageURL:    firstNonEmpty(episode.EpisodeCoverURL, channelCoverURL(episode.Channel)),
+					TargetPath:  "/podcasts/episode/" + episode.ID.String(),
+					ScoreLabel:  recommendationScoreLabel(mode, rankedItem.FinalScore),
+				})
+			}
+
+			total := int64(len(items))
+			start := (page - 1) * pageSize
+			if start > len(items) {
+				start = len(items)
+			}
+			end := start + pageSize
+			if end > len(items) {
+				end = len(items)
+			}
+			return cachedPodcastRecommendationPage{Items: items[start:end], Total: total}, nil
+		})
 		if err != nil {
 			httpx.Error(c, err)
 			return
 		}
-
-		candidates := make([]recommendation.Candidate, 0, len(episodes))
-		episodeByID := make(map[string]model.PodcastEpisode, len(episodes))
-		for _, episode := range episodes {
-			candidates = append(candidates, recommendation.Candidate{
-				Module:          "podcast",
-				EntityType:      recommendation.EntityPodcast,
-				EntityID:        episode.ID.String(),
-				SourceKey:       episode.ChannelID.String(),
-				QualityScore:    normalizePodcastRecommendationQuality(episode),
-				TrendScore:      normalizePodcastRecommendationTrend(episode),
-				FreshnessScore:  normalizePodcastRecommendationFreshness(episode.CreatedAt, 14*24*time.Hour),
-				AuthorityScore:  0.6,
-				ExposureScore:   0,
-				EditorialScore:  0,
-				PublishedAtUnix: episode.CreatedAt.Unix(),
-			})
-			episodeByID[episode.ID.String()] = episode
-		}
-
-		ranked := recommendation.RankCandidates(mode, candidates, 0)
-		items := make([]recommendationItemDTO, 0, len(ranked))
-		for _, rankedItem := range ranked {
-			episode, ok := episodeByID[rankedItem.EntityID]
-			if !ok {
-				continue
-			}
-			title := "未命名单集"
-			summary := ""
-			if episode.Post != nil {
-				if strings.TrimSpace(episode.Post.Title) != "" {
-					title = episode.Post.Title
-				}
-				summary = episode.Post.Summary
-			}
-			items = append(items, recommendationItemDTO{
-				ID:          episode.ID.String(),
-				Title:       title,
-				Summary:     summary,
-				ContentType: "podcast",
-				ImageURL:    firstNonEmpty(episode.EpisodeCoverURL, channelCoverURL(episode.Channel)),
-				TargetPath:  "/podcasts/episode/" + episode.ID.String(),
-				ScoreLabel:  recommendationScoreLabel(mode, rankedItem.FinalScore),
-			})
-		}
-
-		total := int64(len(items))
-		start := (page - 1) * pageSize
-		if start > len(items) {
-			start = len(items)
-		}
-		end := start + pageSize
-		if end > len(items) {
-			end = len(items)
-		}
-		httpx.List(c, items[start:end], page, pageSize, total)
+		httpx.CachedList(c, res.Items, page, pageSize, res.Total, 30, 120, 300)
 	}
 }
 
@@ -239,7 +254,11 @@ func GetPodcastEpisodes(db *gorm.DB) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load podcast episodes"})
 			return
 		}
-		c.JSON(http.StatusOK, episodes)
+		if sort == "random" {
+			c.JSON(http.StatusOK, episodes)
+			return
+		}
+		httpx.WriteRawPublicCachedJSON(c, http.StatusOK, episodes, 30, 120, 300)
 	}
 }
 
@@ -269,7 +288,7 @@ func GetShowEpisodes(db *gorm.DB) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load show episodes"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"channel": channel, "episodes": episodes})
+		httpx.WriteRawPublicCachedJSON(c, http.StatusOK, gin.H{"channel": channel, "episodes": episodes}, 30, 120, 300)
 	}
 }
 
@@ -317,7 +336,7 @@ func GetPodcastEpisode(db *gorm.DB) gin.HandlerFunc {
 			}
 			ep.RatingScore, ep.RatingCount, ep.ViewerRating = summary.RatingScore, summary.RatingCount, summary.ViewerRating
 		}
-		c.JSON(http.StatusOK, ep)
+		httpx.WriteRawPublicCachedJSON(c, http.StatusOK, ep, 30, 120, 300)
 	}
 }
 

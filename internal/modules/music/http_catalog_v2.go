@@ -193,10 +193,10 @@ func (h *Handler) listSongs(c *gin.Context) {
 		}
 	}
 	if c.Query("view") == "summary" {
-		httpx.List(c, summarizeSongs(songs), page, pageSize, total)
+		httpx.CachedList(c, summarizeSongs(songs), page, pageSize, total, 30, 120, 300)
 		return
 	}
-	httpx.List(c, songs, page, pageSize, total)
+	httpx.CachedList(c, songs, page, pageSize, total, 30, 120, 300)
 }
 
 // recordSearchInteractionRequest stores a completed music search selection.
@@ -468,7 +468,7 @@ func (h *Handler) getSongDetail(c *gin.Context) {
 	if result.Song.Album != nil {
 		resolveAlbumMediaURLs(result.Song.Album)
 	}
-	httpx.OK(c, http.StatusOK, result)
+	httpx.CachedOK(c, result, 30, 120, 300)
 }
 
 // Active songs (the common detail request) can be fetched with the ordinary

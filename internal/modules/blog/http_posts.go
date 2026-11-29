@@ -186,7 +186,7 @@ func (h *Handler) listPosts(c *gin.Context) {
 		})
 	}
 
-	httpx.List(c, items, page, pageSize, total)
+	httpx.CachedList(c, items, page, pageSize, total, 30, 120, 300)
 }
 
 func ApplyPublishedPostListVisibility(query *gorm.DB, viewerID *uuid.UUID) *gorm.DB {
@@ -230,7 +230,7 @@ func (h *Handler) listRecommendedPosts(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.List(c, items, page, pageSize, total)
+	httpx.CachedList(c, items, page, pageSize, total, 30, 120, 300)
 }
 
 // listRelatedPosts godoc
@@ -263,7 +263,7 @@ func (h *Handler) listRelatedPosts(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, items)
+	httpx.CachedOK(c, items, 30, 120, 300)
 }
 
 // getPost godoc
@@ -368,7 +368,7 @@ func (h *Handler) getPost(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, struct {
+	httpx.CachedOK(c, struct {
 		BlogContentDTO
 		Liked                 bool  `json:"liked"`
 		LikesCount            int64 `json:"likes_count"`
@@ -382,7 +382,7 @@ func (h *Handler) getPost(c *gin.Context) {
 		CommentsCount:         commentsCount,
 		BookmarksCount:        bookmarksCount,
 		ChannelFollowersCount: channelFollowersCount,
-	})
+	}, 30, 120, 300)
 }
 
 func currentViewerID(c *gin.Context) *uuid.UUID {

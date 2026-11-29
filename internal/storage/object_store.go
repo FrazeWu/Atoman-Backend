@@ -17,14 +17,30 @@ type ObjectDeleter interface {
 	DeleteObject(*s3.DeleteObjectInput) (*s3.DeleteObjectOutput, error)
 }
 
+// ImmutableCacheControl is applied to content-addressed or UUID-keyed public assets.
+const ImmutableCacheControl = "public, max-age=31536000, immutable"
+
 func PutPublicObject(store ObjectWriter, bucket, key, contentType string, body io.ReadSeeker) error {
-	_, err := store.PutObject(&s3.PutObjectInput{
+	return putPublicObject(store, bucket, key, contentType, "", body)
+}
+
+// PutImmutablePublicObject uploads a public object with long-lived immutable HTTP caching.
+func PutImmutablePublicObject(store ObjectWriter, bucket, key, contentType string, body io.ReadSeeker) error {
+	return putPublicObject(store, bucket, key, contentType, ImmutableCacheControl, body)
+}
+
+func putPublicObject(store ObjectWriter, bucket, key, contentType, cacheControl string, body io.ReadSeeker) error {
+	input := &s3.PutObjectInput{
 		Bucket:      aws.String(bucket),
 		Key:         aws.String(key),
 		Body:        body,
 		ContentType: aws.String(contentType),
 		ACL:         aws.String("public-read"),
-	})
+	}
+	if cacheControl != "" {
+		input.CacheControl = aws.String(cacheControl)
+	}
+	_, err := store.PutObject(input)
 	return err
 }
 

@@ -69,7 +69,29 @@ func TestPapersHTTPRequiresInviteAndOwnership(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, request("GET", path, "", otherToken).Code)
 	require.Equal(t, http.StatusNotFound, request("GET", path+"/files/"+envelope.Data.MainFileID.String(), "", otherToken).Code)
 	require.Equal(t, http.StatusOK, request("GET", path, "", ownerToken).Code)
-	require.Equal(t, http.StatusOK, request("GET", path+"/files/"+envelope.Data.MainFileID.String(), "", ownerToken).Code)
+	filePath := path + "/files/" + envelope.Data.MainFileID.String()
+	firstFile := request("GET", filePath, "", ownerToken)
+	require.Equal(t, http.StatusOK, firstFile.Code)
+	etag := firstFile.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+
+	conditionalReq := httptest.NewRequest(http.MethodGet, filePath, nil)
+	conditionalReq.Header.Set("Authorization", "Bearer "+ownerToken)
+	conditionalReq.Header.Set("If-None-Match", etag)
+	conditionalResp := httptest.NewRecorder()
+	router.ServeHTTP(conditionalResp, conditionalReq)
+	require.Equal(t, http.StatusNotModified, conditionalResp.Code)
+	require.Empty(t, conditionalResp.Body.Len())
+
+	batchFiles := request("GET", path+"/files?include=content", "", ownerToken)
+	require.Equal(t, http.StatusOK, batchFiles.Code)
+	var batchEnvelope struct {
+		Data []model.PaperFile `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(batchFiles.Body.Bytes(), &batchEnvelope))
+	require.NotEmpty(t, batchEnvelope.Data)
+	require.Contains(t, batchEnvelope.Data[0].Content, "\\documentclass")
+
 	require.Equal(t, http.StatusNotFound, request("PUT", path+"/files/"+envelope.Data.MainFileID.String(), `{"content":"bad","base_revision":1}`, otherToken).Code)
 	require.Equal(t, http.StatusOK, request("PUT", path+"/files/"+envelope.Data.MainFileID.String(), `{"content":"new","base_revision":1}`, ownerToken).Code)
 	require.Equal(t, http.StatusConflict, request("PUT", path+"/files/"+envelope.Data.MainFileID.String(), `{"content":"stale","base_revision":1}`, ownerToken).Code)

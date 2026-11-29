@@ -3707,6 +3707,25 @@ definitions:
         description: 'Visibility: public | followers | private'
         type: string
     type: object
+  feed.feedMembershipIDsDTO:
+    properties:
+      bookmarked_post_ids:
+        items:
+          type: string
+        type: array
+      reading_list_item_ids:
+        items:
+          type: string
+        type: array
+      reading_list_post_ids:
+        items:
+          type: string
+        type: array
+      starred_item_ids:
+        items:
+          type: string
+        type: array
+    type: object
   feed.subscriptionRuleInput:
     type: object
   forum_moderation.ModeratorAssignmentInput:
@@ -5953,6 +5972,36 @@ definitions:
         type: string
       timezone:
         type: string
+    type: object
+  lifecycle.EventInput:
+    properties:
+      client_event_id:
+        type: string
+      content_id:
+        type: string
+      duration_sec:
+        type: integer
+      event:
+        type: string
+      module:
+        type: string
+      position_sec:
+        type: integer
+      progress:
+        type: number
+      session_id:
+        type: string
+      source:
+        type: string
+    type: object
+  lifecycle.eventBatchRequest:
+    properties:
+      events:
+        items:
+          $ref: '#/definitions/lifecycle.EventInput'
+        type: array
+    required:
+    - events
     type: object
   mail.AccountInfo:
     properties:
@@ -19850,6 +19899,32 @@ paths:
       summary: POST /content/events
       tags:
       - content
+  /api/v1/content/events/batch:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 批量生命周期事件（最多 50 条）
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/lifecycle.eventBatchRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: 批量记录内容生命周期事件
+      tags:
+      - content
   /api/v1/content/notification-preferences:
     get:
       responses:
@@ -22044,6 +22119,25 @@ paths:
           schema:
             $ref: '#/definitions/feed.ErrorResponse'
       summary: 加载订阅正文图片
+      tags:
+      - feed
+  /api/v1/feed/membership-ids:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/feed.feedMembershipIDsDTO'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/feed.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取当前用户的订阅星标、稍后读与文章收藏 ID 列表
       tags:
       - feed
   /api/v1/feed/onboarding/recommendations:
@@ -26354,6 +26448,26 @@ paths:
       summary: 获取当前用户收藏的专辑
       tags:
       - music-bookmarks
+  /api/v1/music/bookmarks/ids:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取当前用户收藏的艺术家、专辑和歌单 ID 列表
+      tags:
+      - music-bookmarks
   /api/v1/music/bookmarks/playlists:
     get:
       produces:
@@ -29907,6 +30021,10 @@ paths:
         in: path
         name: id
         required: true
+        type: string
+      - description: 传 content 时连同文本内容一起返回
+        in: query
+        name: include
         type: string
       produces:
       - application/json

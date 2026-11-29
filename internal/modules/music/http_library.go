@@ -31,6 +31,58 @@ func (h *Handler) enrichPlaylistCovers(playlists ...*model.Playlist) error {
 	return nil
 }
 
+// listBookmarkIDs godoc
+// @Summary 获取当前用户收藏的艺术家、专辑和歌单 ID 列表
+// @Tags music-bookmarks
+// @Produce json
+// @Security BearerAuth
+// @Security CookieAuth
+// @Success 200 {object} map[string]interface{}
+// @Failure 401 {object} handlers.ErrorResponse
+// @Router /api/v1/music/bookmarks/ids [get]
+func (h *Handler) listBookmarkIDs(c *gin.Context) {
+	user, ok := currentMusicUser(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	albumIDs := []uuid.UUID{}
+	if err := h.service.db.Model(&model.AlbumBookmark{}).
+		Where("user_id = ?", user.ID).
+		Pluck("album_id", &albumIDs).Error; err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	artistIDs := []uuid.UUID{}
+	if err := h.service.db.Model(&model.ArtistBookmark{}).
+		Where("user_id = ?", user.ID).
+		Pluck("artist_id", &artistIDs).Error; err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	playlistIDs := []uuid.UUID{}
+	if err := h.service.db.Model(&model.PlaylistBookmark{}).
+		Where("user_id = ?", user.ID).
+		Pluck("playlist_id", &playlistIDs).Error; err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	if albumIDs == nil {
+		albumIDs = []uuid.UUID{}
+	}
+	if artistIDs == nil {
+		artistIDs = []uuid.UUID{}
+	}
+	if playlistIDs == nil {
+		playlistIDs = []uuid.UUID{}
+	}
+	httpx.OK(c, http.StatusOK, gin.H{
+		"album_ids":    albumIDs,
+		"artist_ids":   artistIDs,
+		"playlist_ids": playlistIDs,
+	})
+}
+
 func (h *Handler) listArtistBookmarks(c *gin.Context) {
 	user, ok := currentMusicUser(c)
 	if !ok {

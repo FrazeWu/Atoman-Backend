@@ -58,27 +58,7 @@ func RegisterV1Routes(
 		if (method != http.MethodPost && method != http.MethodPut && method != http.MethodPatch && method != http.MethodDelete) || c.Writer.Status() >= 400 {
 			return
 		}
-		path := c.Request.URL.Path
-		// Papers edits are private and must never churn public portal/feed caches.
-		if strings.HasPrefix(path, "/api/v1/papers/") {
-			return
-		}
-		// 书目总数在书目修改服务中失效，收藏、评分、阅读状态不会改变总数。
-		// 统计、阅读进度和播放上报不改变公共列表，避免每次曝光都清空缓存。
-		if c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch || c.Request.Method == http.MethodDelete {
-			if !strings.Contains(path, "/progress") &&
-				!strings.Contains(path, "/read") &&
-				!strings.HasPrefix(path, "/api/v1/dm/") &&
-				!strings.HasPrefix(path, "/api/v1/notifications") &&
-				!strings.HasPrefix(path, "/api/v1/mail/") &&
-				!strings.HasPrefix(path, "/api/v1/auth/") &&
-				!strings.Contains(path, "/reading-state") &&
-				!strings.Contains(path, "/annotations") &&
-				!strings.Contains(path, "/private") {
-				portalService.InvalidateHotContent()
-				feedService.InvalidateRecommendations()
-			}
-		} else if strings.Contains(path, "/posts") || strings.Contains(path, "/revisions") || strings.Contains(path, "/topics") || strings.Contains(path, "/entries") || strings.HasPrefix(path, "/api/v1/protection") {
+		if shouldInvalidatePublicDiscoveryCache(method, c.Request.URL.Path) {
 			portalService.InvalidateHotContent()
 			feedService.InvalidateRecommendations()
 		}
@@ -184,4 +164,46 @@ func RegisterV1Routes(
 	collabGroup := r.Group("/api/v1/collab")
 	collabGroup.Use(middleware.AuthMiddleware())
 	collabGroup.GET("/ws/:roomID", handlers.RequireBlogPostEditAccess(db, collabHub.ServeWS))
+}
+
+func shouldInvalidatePublicDiscoveryCache(method, path string) bool {
+	privatePrefixes := []string{
+		"/api/v1/papers/",
+		"/api/v1/dm/",
+		"/api/v1/notifications",
+		"/api/v1/mail/",
+		"/api/v1/auth/",
+		"/api/v1/content/events",
+		"/api/v1/content/progress",
+		"/api/v1/content/reading-state",
+		"/api/v1/books/me/",
+		"/api/v1/music/playback-",
+		"/api/v1/music/bookmarks",
+		"/api/v1/music/plays",
+		"/api/v1/music/recommendation-events",
+		"/api/v1/music/playlists",
+		"/api/v1/feed/reading-list",
+		"/api/v1/feed/star",
+		"/api/v1/feed/subscriptions",
+		"/api/v1/user",
+		"/api/v1/client-errors",
+		"/api/v1/short-notes",
+	}
+	for _, prefix := range privatePrefixes {
+		if strings.HasPrefix(path, prefix) {
+			return false
+		}
+	}
+	if method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete {
+		return !strings.Contains(path, "/progress") &&
+			!strings.Contains(path, "/read") &&
+			!strings.Contains(path, "/reading-state") &&
+			!strings.Contains(path, "/annotations") &&
+			!strings.Contains(path, "/private")
+	}
+	return strings.Contains(path, "/posts") ||
+		strings.Contains(path, "/revisions") ||
+		strings.Contains(path, "/topics") ||
+		strings.Contains(path, "/entries") ||
+		strings.HasPrefix(path, "/api/v1/protection")
 }

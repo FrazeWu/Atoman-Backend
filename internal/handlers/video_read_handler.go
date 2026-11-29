@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -16,8 +17,14 @@ import (
 	contentmodule "atoman/internal/modules/content"
 	"atoman/internal/modules/recommendation"
 	studioapi "atoman/internal/modules/studio"
+	"atoman/internal/platform/cachex"
 	"atoman/internal/platform/httpx"
 )
+
+type cachedVideoRecommendationPage struct {
+	Items []recommendationItemDTO `json:"items"`
+	Total int64                   `json:"total"`
+}
 
 // GetRecommendedVideoItems godoc
 // @Summary 获取推荐视频条目
@@ -29,6 +36,7 @@ import (
 // @Success 200 {object} map[string]interface{}
 // @Router /api/v1/videos/recommend/items [get]
 func GetRecommendedVideoItems(db *gorm.DB) gin.HandlerFunc {
+	cache := cachex.New[cachedVideoRecommendationPage](nil, "atoman:video:recommend:v1", 45*time.Second, 3*time.Minute)
 	return func(c *gin.Context) {
 		mode, err := parseRecommendationMode(c.DefaultQuery("mode", "hot"))
 		if err != nil {
@@ -36,73 +44,88 @@ func GetRecommendedVideoItems(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		page, pageSize := httpx.PageParams(c)
+		viewerID := currentBlogViewerID(c)
+		load := func() (cachedVideoRecommendationPage, error) {
+			videos, loadErr := contentmodule.LoadVideos(db, contentmodule.VideoQuery(db).
+				Where("posts.status = ? AND posts.visibility = ?", "published", "public").
+				Order("videos.created_at DESC").
+				Limit(500))
+			if loadErr != nil {
+				return cachedVideoRecommendationPage{}, loadErr
+			}
+			feedback := videoRecommendationFeedbackFor(db, viewerID)
 
-		videos, err := contentmodule.LoadVideos(db, contentmodule.VideoQuery(db).
-			Where("posts.status = ? AND posts.visibility = ?", "published", "public").
-			Order("videos.created_at DESC").
-			Limit(500))
+			candidates := make([]recommendation.Candidate, 0, len(videos))
+			videoByID := make(map[string]model.Video, len(videos))
+			for _, video := range videos {
+				if feedback.excludes(video) {
+					continue
+				}
+				authority := normalizeVideoRecommendationAuthority(video)
+				if video.ChannelID != nil && feedback.reducedChannels[*video.ChannelID] {
+					authority *= 0.2
+				}
+				candidates = append(candidates, recommendation.Candidate{
+					Module:          "video",
+					EntityType:      recommendation.EntityVideo,
+					EntityID:        video.ID.String(),
+					SourceKey:       videoRecommendationSourceKey(video),
+					QualityScore:    normalizeVideoRecommendationQuality(video),
+					TrendScore:      normalizeVideoRecommendationTrend(video),
+					FreshnessScore:  normalizeVideoRecommendationFreshness(video.CreatedAt, 14*24*time.Hour),
+					AuthorityScore:  authority,
+					ExposureScore:   0,
+					EditorialScore:  0,
+					PublishedAtUnix: video.CreatedAt.Unix(),
+				})
+				videoByID[video.ID.String()] = video
+			}
+
+			ranked := recommendation.RankCandidates(mode, candidates, 0)
+			items := make([]recommendationItemDTO, 0, len(ranked))
+			for _, rankedItem := range ranked {
+				video, ok := videoByID[rankedItem.EntityID]
+				if !ok {
+					continue
+				}
+				videoCopy := video
+				items = append(items, recommendationItemDTO{
+					ID:          video.ID.String(),
+					Title:       video.Title,
+					Summary:     video.Description,
+					ContentType: "video",
+					ImageURL:    video.ThumbnailURL,
+					TargetPath:  "/videos/watch/" + video.ID.String(),
+					ScoreLabel:  recommendationScoreLabel(mode, rankedItem.FinalScore),
+					Video:       &videoCopy,
+				})
+			}
+
+			total := int64(len(items))
+			start := (page - 1) * pageSize
+			if start > len(items) {
+				start = len(items)
+			}
+			end := start + pageSize
+			if end > len(items) {
+				end = len(items)
+			}
+			return cachedVideoRecommendationPage{Items: items[start:end], Total: total}, nil
+		}
+
+		var res cachedVideoRecommendationPage
+		if viewerID == nil {
+			res, err = cache.Get(c.Request.Context(), fmt.Sprintf("%s:%d:%d", mode, page, pageSize), func(context.Context) (cachedVideoRecommendationPage, error) {
+				return load()
+			})
+		} else {
+			res, err = load()
+		}
 		if err != nil {
 			httpx.Error(c, err)
 			return
 		}
-		feedback := videoRecommendationFeedbackFor(db, currentBlogViewerID(c))
-
-		candidates := make([]recommendation.Candidate, 0, len(videos))
-		videoByID := make(map[string]model.Video, len(videos))
-		for _, video := range videos {
-			if feedback.excludes(video) {
-				continue
-			}
-			authority := normalizeVideoRecommendationAuthority(video)
-			if video.ChannelID != nil && feedback.reducedChannels[*video.ChannelID] {
-				authority *= 0.2
-			}
-			candidates = append(candidates, recommendation.Candidate{
-				Module:          "video",
-				EntityType:      recommendation.EntityVideo,
-				EntityID:        video.ID.String(),
-				SourceKey:       videoRecommendationSourceKey(video),
-				QualityScore:    normalizeVideoRecommendationQuality(video),
-				TrendScore:      normalizeVideoRecommendationTrend(video),
-				FreshnessScore:  normalizeVideoRecommendationFreshness(video.CreatedAt, 14*24*time.Hour),
-				AuthorityScore:  authority,
-				ExposureScore:   0,
-				EditorialScore:  0,
-				PublishedAtUnix: video.CreatedAt.Unix(),
-			})
-			videoByID[video.ID.String()] = video
-		}
-
-		ranked := recommendation.RankCandidates(mode, candidates, 0)
-		items := make([]recommendationItemDTO, 0, len(ranked))
-		for _, rankedItem := range ranked {
-			video, ok := videoByID[rankedItem.EntityID]
-			if !ok {
-				continue
-			}
-			videoCopy := video
-			items = append(items, recommendationItemDTO{
-				ID:          video.ID.String(),
-				Title:       video.Title,
-				Summary:     video.Description,
-				ContentType: "video",
-				ImageURL:    video.ThumbnailURL,
-				TargetPath:  "/videos/watch/" + video.ID.String(),
-				ScoreLabel:  recommendationScoreLabel(mode, rankedItem.FinalScore),
-				Video:       &videoCopy,
-			})
-		}
-
-		total := int64(len(items))
-		start := (page - 1) * pageSize
-		if start > len(items) {
-			start = len(items)
-		}
-		end := start + pageSize
-		if end > len(items) {
-			end = len(items)
-		}
-		httpx.List(c, items[start:end], page, pageSize, total)
+		httpx.CachedList(c, res.Items, page, pageSize, res.Total, 30, 120, 300)
 	}
 }
 
@@ -253,10 +276,10 @@ func GetVideos(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		if pageResponse {
-			httpx.List(c, videos, page, limit, total)
+			httpx.CachedList(c, videos, page, limit, total, 30, 120, 300)
 			return
 		}
-		c.JSON(http.StatusOK, videos)
+		httpx.WriteRawPublicCachedJSON(c, http.StatusOK, videos, 30, 120, 300)
 	}
 }
 
@@ -309,7 +332,7 @@ func GetVideo(db *gorm.DB) gin.HandlerFunc {
 		video.RatingScore = rating.RatingScore
 		video.RatingCount = rating.RatingCount
 		video.ViewerRating = rating.ViewerRating
-		c.JSON(http.StatusOK, video)
+		httpx.WriteRawPublicCachedJSON(c, http.StatusOK, video, 30, 120, 300)
 	}
 }
 

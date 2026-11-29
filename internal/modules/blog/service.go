@@ -3,8 +3,10 @@ package blog
 import (
 	"context"
 	"io"
+	"time"
 
 	"atoman/internal/modules/reference"
+	"atoman/internal/platform/cachex"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -14,11 +16,17 @@ type ExportAssetReader interface {
 	ReadExportAsset(context.Context, string, int64) (io.ReadCloser, error)
 }
 
+type cachedBlogRecommendationPage struct {
+	Items []RecommendationItemDTO `json:"items"`
+	Total int64                   `json:"total"`
+}
+
 type Service struct {
-	db           *gorm.DB
-	repo         *Repo
-	references   *reference.Service
-	exportAssets ExportAssetReader
+	db                   *gorm.DB
+	repo                 *Repo
+	references           *reference.Service
+	exportAssets         ExportAssetReader
+	publicRecommendations *cachex.Cache[cachedBlogRecommendationPage]
 }
 
 func (s *Service) WithExportAssetReader(reader ExportAssetReader) *Service {
@@ -27,7 +35,12 @@ func (s *Service) WithExportAssetReader(reader ExportAssetReader) *Service {
 }
 
 func NewService(db *gorm.DB) *Service {
-	return &Service{db: db, repo: NewRepo(db), references: reference.NewService(db)}
+	return &Service{
+		db:                    db,
+		repo:                  NewRepo(db),
+		references:            reference.NewService(db),
+		publicRecommendations: cachex.New[cachedBlogRecommendationPage](cachex.FromEnv(), "atoman:blog:recommend:v1", 45*time.Second, 3*time.Minute),
+	}
 }
 
 func dedupeUUIDs(values []uuid.UUID) []uuid.UUID {

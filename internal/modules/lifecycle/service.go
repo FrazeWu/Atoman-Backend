@@ -151,6 +151,109 @@ func (s *Service) RecordEvent(user authctx.CurrentUser, input EventInput) error 
 	})
 }
 
+const maxLifecycleBatchSize = 50
+
+// RecordEventsBatch persists up to maxLifecycleBatchSize lifecycle events in a
+// single transaction while reusing visibility and deduplication rules.
+func (s *Service) RecordEventsBatch(user authctx.CurrentUser, inputs []EventInput) (int, error) {
+	if len(inputs) == 0 || len(inputs) > maxLifecycleBatchSize {
+		return 0, apperr.BadRequest("lifecycle.invalid_batch", fmt.Sprintf("events must contain between 1 and %d items", maxLifecycleBatchSize))
+	}
+	type contentCacheKey struct {
+		module    string
+		contentID uuid.UUID
+	}
+	type cachedContent struct {
+		summary contentSummary
+		allowed bool
+	}
+	resolved := make(map[contentCacheKey]cachedContent, len(inputs))
+	events := make([]model.ContentLifecycleEvent, 0, len(inputs))
+	openCountsByBlogID := make(map[uuid.UUID]int)
+
+	var userID *uuid.UUID
+	if user.ID != uuid.Nil {
+		id := user.ID
+		userID = &id
+	}
+
+	for _, raw := range inputs {
+		module := normalizeModule(raw.Module)
+		eventName := strings.TrimSpace(strings.ToLower(raw.Event))
+		if !allowedEvents[eventName] {
+			return 0, apperr.BadRequest("lifecycle.invalid_event", "event is not supported")
+		}
+		key := contentCacheKey{module: module, contentID: raw.ContentID}
+		cached, ok := resolved[key]
+		if !ok {
+			summary, err := s.resolveContent(module, raw.ContentID)
+			if err != nil {
+				var appErr *apperr.AppError
+				if errors.As(err, &appErr) && appErr.HTTPStatus == 404 {
+					resolved[key] = cachedContent{allowed: false}
+					continue
+				}
+				return 0, err
+			}
+			allowed := summary.Status == "published"
+			if allowed {
+				allowed, err = s.canRecordContentEvent(user, summary)
+				if err != nil {
+					return 0, err
+				}
+			}
+			cached = cachedContent{summary: summary, allowed: allowed}
+			resolved[key] = cached
+		}
+		if !cached.allowed {
+			continue
+		}
+		clientEventID := strings.TrimSpace(raw.ClientEventID)
+		if clientEventID == "" {
+			clientEventID = uuid.NewString()
+		}
+		events = append(events, model.ContentLifecycleEvent{
+			UserID: userID, ChannelID: cached.summary.ChannelID, ContentType: module, ContentID: raw.ContentID,
+			Event: eventName, Source: normalizeSource(raw.Source), SessionID: strings.TrimSpace(raw.SessionID),
+			ClientEventID: clientEventID, PositionSec: max(0, raw.PositionSec), DurationSec: max(0, raw.DurationSec),
+			Progress: clampProgress(raw.Progress),
+		})
+	}
+	if len(events) == 0 {
+		return 0, nil
+	}
+
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		for index := range events {
+			event := events[index]
+			result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "client_event_id"}}, DoNothing: true}).Create(&event)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				continue
+			}
+			if event.Event == "open" && event.ContentType == "blog" {
+				summary := resolved[contentCacheKey{module: "blog", contentID: event.ContentID}].summary
+				if user.ID != summary.OwnerID {
+					openCountsByBlogID[event.ContentID]++
+				}
+			}
+		}
+		for contentID, delta := range openCountsByBlogID {
+			if err := tx.Model(&model.ContentBlogExtension{}).Where("content_id = ?", contentID).
+				UpdateColumn("view_count", gorm.Expr("view_count + ?", delta)).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return len(events), nil
+}
+
 func (s *Service) canRecordContentEvent(user authctx.CurrentUser, content contentSummary) (bool, error) {
 	if user.ID == content.OwnerID {
 		return true, nil

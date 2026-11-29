@@ -1,6 +1,7 @@
 package blog
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -72,6 +73,24 @@ func (s *Service) RecommendPostsByMode(mode recommendation.Mode, viewerID *uuid.
 	if pageSize > 100 {
 		pageSize = 100
 	}
+	if viewerID == nil && strings.TrimSpace(queryText) == "" && s.publicRecommendations != nil {
+		key := fmt.Sprintf("%s:%d:%d", mode, page, pageSize)
+		cached, err := s.publicRecommendations.Get(context.Background(), key, func(context.Context) (cachedBlogRecommendationPage, error) {
+			items, total, loadErr := s.loadRecommendedPostsByMode(mode, nil, page, pageSize, "")
+			if loadErr != nil {
+				return cachedBlogRecommendationPage{}, loadErr
+			}
+			return cachedBlogRecommendationPage{Items: items, Total: total}, nil
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		return cached.Items, cached.Total, nil
+	}
+	return s.loadRecommendedPostsByMode(mode, viewerID, page, pageSize, queryText)
+}
+
+func (s *Service) loadRecommendedPostsByMode(mode recommendation.Mode, viewerID *uuid.UUID, page int, pageSize int, queryText string) ([]RecommendationItemDTO, int64, error) {
 	personalized := viewerID != nil
 	if viewerID != nil && model.HasTableCached(s.db, &model.BlogRecommendationPreference{}) {
 		var preference model.BlogRecommendationPreference

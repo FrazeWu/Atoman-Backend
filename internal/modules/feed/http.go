@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"atoman/internal/middleware"
+	"atoman/internal/model"
 	studioapi "atoman/internal/modules/studio"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
@@ -52,6 +53,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	protected.Use(middleware.AuthMiddleware())
 	{
 		protected.GET("/bookmarks", h.getBookmarkedFeed)
+		protected.GET("/membership-ids", h.getMembershipIDs)
 		protected.GET("/subscription-hub/tree", h.getSubscriptionHubTree)
 		protected.GET("/subscription-hub/updates", h.getSubscriptionHubUpdates)
 		protected.DELETE("/subscription-hub/sources/:feed_source_id", h.deleteSubscriptionHubSource)
@@ -586,6 +588,74 @@ func (h *Handler) recordReadEvent(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, http.StatusOK, gin.H{"ok": true})
+}
+
+type feedMembershipIDsDTO struct {
+	StarredItemIDs     []uuid.UUID `json:"starred_item_ids"`
+	ReadingListPostIDs []uuid.UUID `json:"reading_list_post_ids"`
+	ReadingListItemIDs []uuid.UUID `json:"reading_list_item_ids"`
+	BookmarkedPostIDs  []uuid.UUID `json:"bookmarked_post_ids"`
+}
+
+// getMembershipIDs godoc
+// @Summary 获取当前用户的订阅星标、稍后读与文章收藏 ID 列表
+// @Tags feed
+// @Produce json
+// @Success 200 {object} feedMembershipIDsDTO
+// @Failure 401 {object} ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/feed/membership-ids [get]
+func (h *Handler) getMembershipIDs(c *gin.Context) {
+	user, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+
+	starredIDs := []uuid.UUID{}
+	if err := h.service.db.Model(&model.FeedItemStar{}).
+		Where("user_id = ?", user.ID).
+		Pluck("feed_item_id", &starredIDs).Error; err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	var readingRows []struct {
+		TargetType string    `gorm:"column:target_type"`
+		TargetID   uuid.UUID `gorm:"column:target_id"`
+	}
+	if err := h.service.db.Model(&model.ReadingListItem{}).
+		Select("target_type, target_id").
+		Where("user_id = ?", user.ID).
+		Scan(&readingRows).Error; err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	readingPostIDs := []uuid.UUID{}
+	readingItemIDs := []uuid.UUID{}
+	for _, row := range readingRows {
+		if row.TargetType == "post" {
+			readingPostIDs = append(readingPostIDs, row.TargetID)
+		} else if row.TargetType == "feed_item" {
+			readingItemIDs = append(readingItemIDs, row.TargetID)
+		}
+	}
+
+	bookmarkedPostIDs := []uuid.UUID{}
+	if err := h.service.db.Model(&model.Bookmark{}).
+		Where("user_id = ?", user.ID).
+		Pluck("content_id", &bookmarkedPostIDs).Error; err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, http.StatusOK, feedMembershipIDsDTO{
+		StarredItemIDs:     starredIDs,
+		ReadingListPostIDs: readingPostIDs,
+		ReadingListItemIDs: readingItemIDs,
+		BookmarkedPostIDs:  bookmarkedPostIDs,
+	})
 }
 
 // recordContentFeedback godoc

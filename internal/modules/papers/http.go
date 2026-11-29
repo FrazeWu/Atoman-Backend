@@ -2,9 +2,11 @@ package papers
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"atoman/internal/middleware"
+	"atoman/internal/model"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
 	"atoman/internal/platform/httpx"
@@ -332,6 +334,7 @@ func (h *handler) deleteProject(c *gin.Context) {
 // @Security BearerAuth
 // @Produce json
 // @Param id path string true "Project UUID"
+// @Param include query string false "传 content 时连同文本内容一起返回"
 // @Success 200 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
 // @Failure 403 {object} map[string]interface{}
@@ -345,7 +348,15 @@ func (h *handler) files(c *gin.Context) {
 	if !ok {
 		return
 	}
-	files, err := h.service.ListFiles(user, id)
+	var (
+		files []model.PaperFile
+		err   error
+	)
+	if strings.EqualFold(strings.TrimSpace(c.Query("include")), "content") {
+		files, err = h.service.ListFilesWithContent(user, id)
+	} else {
+		files, err = h.service.ListFiles(user, id)
+	}
 	if err != nil {
 		httpx.Error(c, err)
 		return
@@ -409,10 +420,28 @@ func (h *handler) file(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if ifNoneMatch := strings.TrimSpace(c.GetHeader("If-None-Match")); ifNoneMatch != "" {
+		meta, err := h.service.GetFileMetadata(user, id, fileID)
+		if err != nil {
+			httpx.Error(c, err)
+			return
+		}
+		if meta.SHA256 != "" {
+			etag := `"` + meta.SHA256 + `"`
+			c.Header("ETag", etag)
+			if httpx.MatchesIfNoneMatch(ifNoneMatch, etag) {
+				c.Status(http.StatusNotModified)
+				return
+			}
+		}
+	}
 	file, err := h.service.GetFile(user, id, fileID)
 	if err != nil {
 		httpx.Error(c, err)
 		return
+	}
+	if file.SHA256 != "" {
+		c.Header("ETag", `"`+file.SHA256+`"`)
 	}
 	httpx.OK(c, http.StatusOK, file)
 }

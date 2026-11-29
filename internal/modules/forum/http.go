@@ -213,7 +213,7 @@ func (h *Handler) listTopics(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.List(c, items, query.Page, query.PageSize, total)
+	httpx.CachedList(c, items, query.Page, query.PageSize, total, 30, 120, 300)
 }
 
 // searchTopics godoc
@@ -243,7 +243,7 @@ func (h *Handler) searchTopics(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.List(c, items, query.Page, query.PageSize, total)
+	httpx.CachedList(c, items, query.Page, query.PageSize, total, 30, 120, 300)
 }
 
 func (h *Handler) getTopic(c *gin.Context) {
@@ -261,7 +261,7 @@ func (h *Handler) getTopic(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, item)
+	httpx.CachedOK(c, item, 30, 120, 300)
 }
 
 func (h *Handler) createTopic(c *gin.Context) {

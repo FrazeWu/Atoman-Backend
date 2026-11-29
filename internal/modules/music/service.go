@@ -1,6 +1,7 @@
 package music
 
 import (
+	"atoman/internal/modules/feed"
 	"atoman/internal/platform/cachex"
 	"net/http"
 	"sync"
@@ -9,6 +10,11 @@ import (
 	"github.com/aws/aws-sdk-go/service/s3"
 	"gorm.io/gorm"
 )
+
+type cachedMusicRecommendationPage struct {
+	Items []feed.RecommendationItemDTO `json:"items"`
+	Total int64                        `json:"total"`
+}
 
 type Service struct {
 	db                          *gorm.DB
@@ -24,6 +30,7 @@ type Service struct {
 	lyricsSaveMu                sync.Mutex
 	lyricsVoteMu                sync.Mutex
 	metadataResults             *cachex.Cache[AlbumImportMetadataResult]
+	recommendationPages         *cachex.Cache[cachedMusicRecommendationPage]
 }
 
 func NewService(db *gorm.DB) *Service {
@@ -34,6 +41,7 @@ func NewService(db *gorm.DB) *Service {
 		remoteMediaHTTPClient:  &http.Client{Timeout: 15 * time.Second},
 		applePreviewBaseURL:    "https://itunes.apple.com/lookup",
 		metadataResults:        cachex.New[AlbumImportMetadataResult](cachex.FromEnv(), "atoman:music:metadata:v1", 30*time.Minute, 30*time.Minute),
+		recommendationPages:    cachex.New[cachedMusicRecommendationPage](nil, "atoman:music:recommend:v1", 60*time.Second, 3*time.Minute),
 	}
 }
 

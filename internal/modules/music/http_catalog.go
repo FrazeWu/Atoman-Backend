@@ -254,7 +254,7 @@ func (h *Handler) listArtists(c *gin.Context) {
 		artists[i].ImageURL = resolveMusicMediaURL(artists[i].ImageURL)
 	}
 
-	httpx.List(c, artists, page, pageSize, total)
+	httpx.CachedList(c, artists, page, pageSize, total, 60, 180, 300)
 }
 
 // createArtist godoc
@@ -370,7 +370,7 @@ func (h *Handler) getArtist(c *gin.Context) {
 		}
 	}
 
-	httpx.OK(c, http.StatusOK, buildArtistDetailResponse(artist))
+	httpx.CachedOK(c, buildArtistDetailResponse(artist), 60, 180, 300)
 }
 
 func buildArtistDetailResponse(artist model.Artist) ArtistDetailResponse {
@@ -598,7 +598,7 @@ func (h *Handler) listAlbums(c *gin.Context) {
 		writeMusicCursorList(c, albums, pageSize, hasMore, nextCursor)
 		return
 	}
-	httpx.List(c, albums, page, pageSize, total)
+	httpx.CachedList(c, albums, page, pageSize, total, 60, 180, 300)
 }
 
 // getAlbum godoc
@@ -661,7 +661,7 @@ func (h *Handler) getAlbum(c *gin.Context) {
 		return
 	}
 	resolveAlbumMediaURLs(&album)
-	httpx.OK(c, http.StatusOK, album)
+	httpx.CachedOK(c, album, 60, 180, 300)
 }
 
 func uniqueAlbums(albums []model.Album) []model.Album {
@@ -942,7 +942,7 @@ func (h *Handler) home(c *gin.Context) {
 			response.ContinueListening.Song.Album.CoverURL = resolveMusicMediaURL(response.ContinueListening.Song.Album.CoverURL)
 		}
 	}
-	httpx.OK(c, http.StatusOK, response)
+	httpx.CachedOK(c, response, 30, 120, 300)
 }
 
 func (h *Handler) getRecommendedAlbums(c *gin.Context) {
@@ -960,7 +960,7 @@ func (h *Handler) getRecommendedAlbums(c *gin.Context) {
 	for i := range items {
 		items[i].ImageURL = resolveMusicMediaURL(items[i].ImageURL)
 	}
-	httpx.List(c, items, page, pageSize, total)
+	httpx.CachedList(c, items, page, pageSize, total, 60, 180, 300)
 }
 
 func (h *Handler) getRecommendedArtists(c *gin.Context) {
@@ -978,7 +978,7 @@ func (h *Handler) getRecommendedArtists(c *gin.Context) {
 	for i := range items {
 		items[i].ImageURL = resolveMusicMediaURL(items[i].ImageURL)
 	}
-	httpx.List(c, items, page, pageSize, total)
+	httpx.CachedList(c, items, page, pageSize, total, 60, 180, 300)
 }
 
 func albumSortOrders(sort string) []string {

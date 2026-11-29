@@ -98,7 +98,13 @@ func (s *s3ImageStore) Put(_ context.Context, key, contentType string, body io.R
 	if err != nil {
 		return err
 	}
-	_, err = s.client.PutObject(&s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), Body: bytes.NewReader(data), ContentType: aws.String(contentType)})
+	_, err = s.client.PutObject(&s3.PutObjectInput{
+		Bucket:       aws.String(s.bucket),
+		Key:          aws.String(key),
+		Body:         bytes.NewReader(data),
+		ContentType:  aws.String(contentType),
+		CacheControl: aws.String("public, max-age=31536000, immutable"),
+	})
 	return err
 }
 func (s *s3ImageStore) Open(_ context.Context, key string) (io.ReadCloser, error) {

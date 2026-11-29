@@ -69,7 +69,7 @@ func (h *Handler) list(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.List(c, publicItems, page, pageSize, total)
+	httpx.CachedList(c, publicItems, page, pageSize, total, 30, 120, 300)
 }
 
 // create godoc
@@ -115,7 +115,7 @@ func (h *Handler) get(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, item)
+	httpx.CachedOK(c, item, 30, 120, 300)
 }
 
 // save godoc
