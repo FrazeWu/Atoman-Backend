@@ -1,6 +1,7 @@
 package papers
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -397,6 +398,15 @@ func (h *handler) createFile(c *gin.Context) {
 	httpx.OK(c, http.StatusCreated, file)
 }
 
+// A content-only digest cannot validate an envelope containing path,
+// file revision and the current project revision.
+func paperFileETag(file model.PaperFile) string {
+	if file.SHA256 == "" || file.Revision < 1 || file.ProjectHeadRevision < 1 {
+		return ""
+	}
+	return fmt.Sprintf("\"papers-v2-%s-%d-%d\"", file.SHA256, file.Revision, file.ProjectHeadRevision)
+}
+
 // @Summary 读取私有项目文本内容
 // @Tags papers
 // @Security BearerAuth
@@ -426,8 +436,7 @@ func (h *handler) file(c *gin.Context) {
 			httpx.Error(c, err)
 			return
 		}
-		if meta.SHA256 != "" {
-			etag := `"` + meta.SHA256 + `"`
+		if etag := paperFileETag(meta); etag != "" {
 			c.Header("ETag", etag)
 			if httpx.MatchesIfNoneMatch(ifNoneMatch, etag) {
 				c.Status(http.StatusNotModified)
@@ -440,8 +449,8 @@ func (h *handler) file(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	if file.SHA256 != "" {
-		c.Header("ETag", `"`+file.SHA256+`"`)
+	if etag := paperFileETag(file); etag != "" {
+		c.Header("ETag", etag)
 	}
 	httpx.OK(c, http.StatusOK, file)
 }

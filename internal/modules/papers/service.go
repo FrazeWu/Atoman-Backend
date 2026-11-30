@@ -327,7 +327,7 @@ func (s *Service) listFiles(user authctx.CurrentUser, projectID uuid.UUID, inclu
 	files := make([]model.PaperFile, 0)
 	columns := []string{"id", "project_id", "path", "kind", "sha256", "revision", "created_at", "updated_at"}
 	if includeContent {
-		columns = append(columns, "content")
+		columns = append(columns, "CASE WHEN kind = 'text' THEN content ELSE '' END AS content")
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		p, err := s.lockAccessible(tx, user, projectID, false)
