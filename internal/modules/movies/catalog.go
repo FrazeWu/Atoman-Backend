@@ -109,7 +109,12 @@ func (s *Service) List(ctx context.Context, f CatalogFilter) (CatalogPage, error
 		return page, err
 	}
 	if f.Order == "featured" && f.Query == "" {
-		base = base.Order("CASE WHEN movie_works.id IN (SELECT work_id FROM movie_zhwiki_titles UNION SELECT work_id FROM movie_bangumi_matches WHERE match_status='work_match' AND chinese_title<>'') THEN 0 ELSE 1 END").Order("CASE WHEN movie_works.release_year<=EXTRACT(YEAR FROM CURRENT_DATE) THEN 0 ELSE 1 END")
+		// Put actually released, well documented works first. This is a
+		// catalog-quality order, not an imported rating or popularity score.
+		base = base.Order("CASE WHEN movie_works.release_year<=EXTRACT(YEAR FROM CURRENT_DATE) THEN 0 ELSE 1 END")
+		base = base.Order("CASE WHEN COALESCE(movie_works.poster_url, '') <> '' THEN 0 ELSE 1 END").
+			Order("CASE WHEN COALESCE(movie_works.description, '') <> '' THEN 0 ELSE 1 END")
+		base = base.Order("CASE WHEN movie_works.id IN (SELECT work_id FROM movie_zhwiki_titles UNION SELECT work_id FROM movie_bangumi_matches WHERE match_status='work_match' AND chinese_title<>'') THEN 0 ELSE 1 END")
 	}
 	err = base.Order("movie_works.release_year DESC NULLS LAST, movie_works.id ASC").Limit(f.Limit).Offset(f.Offset).Find(&page.Items).Error
 	if err == nil {

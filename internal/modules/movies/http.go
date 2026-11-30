@@ -13,7 +13,7 @@ import (
 // RegisterRoutes exposes only public catalog reads; callers control rollout.
 func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	registerEngagement(group, service)
-	registerTMDB(group, service)
+	// Catalog imports are offline-only; no third-party metadata routes.
 	group.GET("/seo/sitemap", func(c *gin.Context) { v, e := service.Sitemap(c.Request.Context()); movieResult(c, v, e) })
 	group.GET("/works", func(c *gin.Context) {
 		f := CatalogFilter{Query: c.Query("q"), Order: c.Query("order"), Kind: c.Query("kind"), Category: c.Query("category"), Genre: c.Query("genre"), Country: c.Query("country")}

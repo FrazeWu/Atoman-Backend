@@ -236,7 +236,7 @@ func registerEngagement(g *gin.RouterGroup, s *Service) {
 		v, e := s.History(c.Request.Context(), id, "work")
 		movieResult(c, v, e)
 	})
-	private.POST("/works/:id/proposals", func(c *gin.Context) {
+	private.PUT("/works/:id/metadata", middleware.AdminMiddleware(s.db), func(c *gin.Context) {
 		id, ok := movieID(c, "id")
 		if !ok {
 			return
@@ -245,10 +245,10 @@ func registerEngagement(g *gin.RouterGroup, s *Service) {
 		if !movieBody(c, &in) {
 			return
 		}
-		v, e := s.Propose(c.Request.Context(), id, movieUser(c).ID, in)
+		v, e := s.EditWork(c.Request.Context(), id, movieUser(c), in)
 		movieResult(c, v, e)
 	})
-	private.POST("/works", func(c *gin.Context) {
+	private.POST("/works", middleware.AdminMiddleware(s.db), func(c *gin.Context) {
 		var in struct {
 			MetadataInput
 			Kind string `json:"kind"`
@@ -256,7 +256,7 @@ func registerEngagement(g *gin.RouterGroup, s *Service) {
 		if !movieBody(c, &in) {
 			return
 		}
-		v, e := s.SubmitWork(c.Request.Context(), movieUser(c).ID, in.Kind, in.MetadataInput)
+		v, e := s.CreateWork(c.Request.Context(), movieUser(c), in.Kind, in.MetadataInput)
 		movieResult(c, gin.H{"id": v}, e)
 	})
 	private.POST("/reviews/:id/report", func(c *gin.Context) {
@@ -273,20 +273,7 @@ func registerEngagement(g *gin.RouterGroup, s *Service) {
 		movieResult(c, nil, s.ReportReview(c.Request.Context(), id, movieUser(c).ID, in.Reason))
 	})
 	admin := private.Group("/admin", middleware.AdminMiddleware(s.db))
-	admin.GET("/proposals", func(c *gin.Context) { v, e := s.Pending(c.Request.Context(), movieUser(c)); movieResult(c, v, e) })
-	admin.PUT("/proposals/:id", func(c *gin.Context) {
-		id, ok := movieID(c, "id")
-		if !ok {
-			return
-		}
-		var in struct {
-			Approve *bool `json:"approve" binding:"required"`
-		}
-		if !movieBody(c, &in) {
-			return
-		}
-		movieResult(c, nil, s.ReviewProposal(c.Request.Context(), id, movieUser(c), *in.Approve))
-	})
+	// Metadata is saved directly; retain comment-report moderation only.
 	admin.GET("/reports", func(c *gin.Context) { v, e := s.Reports(c.Request.Context(), movieUser(c)); movieResult(c, v, e) })
 	admin.PUT("/reports/:id", func(c *gin.Context) {
 		id, ok := movieID(c, "id")

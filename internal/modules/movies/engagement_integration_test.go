@@ -167,3 +167,40 @@ func TestMovieCommunityPostgres(t *testing.T) {
 	require.Equal(t, "Edited", detail.Title)
 	_ = fmt.Sprint(detail.ID)
 }
+
+func TestMovieDirectCatalogEdit(t *testing.T) {
+	s, admin, user := newMovieTestService(t)
+	ctx := context.Background()
+	_, err := s.CreateWork(ctx, user, "movie", MetadataInput{Title: "Rejected"})
+	require.Error(t, err)
+	fake := user
+	fake.Role = authctx.RoleOwner
+	_, err = s.CreateWork(ctx, fake, "movie", MetadataInput{Title: "Rejected fake role"})
+	require.Error(t, err)
+	id, err := s.CreateWork(ctx, admin, "movie", MetadataInput{Title: "Direct create", ReleaseDate: "2020-01-01"})
+	require.NoError(t, err)
+	d, err := s.Detail(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "Direct create", d.Title)
+	require.Len(t, d.Categories, 1)
+	h, err := s.History(ctx, id, "work")
+	require.NoError(t, err)
+	require.Len(t, h, 1)
+	base := h[0].ID
+	_, err = s.EditWork(ctx, id, user, MetadataInput{Title: "Unauthorized", BaseRevision: &base})
+	require.Error(t, err)
+	v, err := s.EditWork(ctx, id, admin, MetadataInput{Title: "Saved", ReleaseDate: "2020-01-01", BaseRevision: &base})
+	require.NoError(t, err)
+	require.True(t, v.IsCurrent)
+	_, err = s.EditWork(ctx, id, admin, MetadataInput{Title: "Stale", BaseRevision: &base})
+	require.Error(t, err)
+	d, err = s.Detail(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "Saved", d.Title)
+	pending, err := s.Pending(ctx, admin)
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	h, err = s.History(ctx, id, "work")
+	require.NoError(t, err)
+	require.Len(t, h, 2)
+}

@@ -187,73 +187,148 @@ func (s *Service) ReviewProposal(ctx context.Context, id uuid.UUID, user authctx
 		return apperr.Forbidden("movies.admin_required", "Admin required")
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := activeUser(tx, user.ID); err != nil {
+		return s.applyRevision(tx, id, user, approve)
+	})
+}
+func (s *Service) applyRevision(tx *gorm.DB, id uuid.UUID, user authctx.CurrentUser, approve bool) error {
+	if err := activeUser(tx, user.ID); err != nil {
+		return err
+	}
+	var r model.Revision
+	if err := tx.Where("id = ? AND content_type = 'movie_work' AND status = 'pending'", id).Take(&r).Error; err != nil {
+		return err
+	}
+	var w model.MovieWork
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND lifecycle_status IN ?", r.ContentID, []string{model.MovieStatusActive, model.MovieStatusDraft}).Take(&w).Error; err != nil {
+		return err
+	}
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND status = 'pending'", id).Take(&r).Error; err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	updates := map[string]any{"status": "rejected", "reviewer_id": user.ID, "reviewed_at": now}
+	if approve {
+		var current model.Revision
+		err := tx.Where("content_type = 'movie_work' AND content_id = ? AND is_current = true", w.ID).Take(&current).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		var r model.Revision
-		if err := tx.Where("id = ? AND content_type = 'movie_work' AND status = 'pending'", id).Take(&r).Error; err != nil {
+		if (current.ID == uuid.Nil && r.PreviousRevisionID != nil) || (current.ID != uuid.Nil && (r.PreviousRevisionID == nil || *r.PreviousRevisionID != current.ID)) {
+			return apperr.Conflict("movies.stale_revision", "Proposal is outdated")
+		}
+		var in MetadataInput
+		if err := json.Unmarshal(r.ContentSnapshot, &in); err != nil {
+			return err
+		}
+		if err := validateMetadata(in); err != nil {
+			return err
+		}
+		var year *int
+		// An imported year-only date must survive edits to unrelated fields.
+		if in.ReleaseDate == "" && w.ReleaseDate == "" {
+			year = w.ReleaseYear
+		}
+		if in.ReleaseDate != "" {
+			date, _ := time.Parse("2006-01-02", in.ReleaseDate)
+			y := date.Year()
+			year = &y
+		}
+		wasDraft := w.LifecycleStatus == model.MovieStatusDraft
+		if err := tx.Model(&w).Updates(map[string]any{"title": strings.TrimSpace(in.Title), "original_title": in.OriginalTitle, "description": in.Description, "release_date": in.ReleaseDate, "release_year": year, "lifecycle_status": model.MovieStatusActive}).Error; err != nil {
+			return err
+		}
+		if wasDraft {
+			if err := tx.Model(&model.MovieEpisode{}).Where("season_id IN (?) AND lifecycle_status = ?", tx.Model(&model.MovieSeason{}).Select("id").Where("work_id = ?", w.ID), model.MovieStatusDraft).Update("lifecycle_status", model.MovieStatusActive).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&model.MovieSeason{}).Where("work_id = ? AND lifecycle_status = ?", w.ID, model.MovieStatusDraft).Update("lifecycle_status", model.MovieStatusActive).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&model.MoviePerson{}).Where("id IN (?) AND lifecycle_status = ?", tx.Model(&model.MovieCredit{}).Select("person_id").Where("work_id = ?", w.ID), model.MovieStatusDraft).Update("lifecycle_status", model.MovieStatusActive).Error; err != nil {
+				return err
+			}
+		}
+		if current.ID != uuid.Nil {
+			if err := tx.Model(&current).Update("is_current", false).Error; err != nil {
+				return err
+			}
+		}
+		updates["status"] = "approved"
+		updates["is_current"] = true
+	}
+	return tx.Model(&r).Updates(updates).Error
+}
+
+func requireCatalogEditor(tx *gorm.DB, user authctx.CurrentUser) error {
+	if !authctx.RoleAtLeast(user.Role, authctx.RoleAdmin) {
+		return apperr.Forbidden("movies.admin_required", "Catalog editing is restricted to administrators")
+	}
+	var role string
+	if err := tx.Model(&model.User{}).Where("uuid=? AND is_active=true", user.ID).Select("role").Scan(&role).Error; err != nil {
+		return err
+	}
+	if !authctx.RoleAtLeast(role, authctx.RoleAdmin) {
+		return apperr.Forbidden("movies.admin_required", "Catalog editing is restricted to administrators")
+	}
+	return nil
+}
+
+// Save immediately, in the same transaction as the revision history entry.
+// No pending edit is exposed to the caller or created for ordinary users.
+func (s *Service) EditWork(ctx context.Context, id uuid.UUID, user authctx.CurrentUser, in MetadataInput) (RevisionView, error) {
+	var v RevisionView
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := requireCatalogEditor(tx, user); err != nil {
 			return err
 		}
 		var w model.MovieWork
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND lifecycle_status IN ?", r.ContentID, []string{model.MovieStatusActive, model.MovieStatusDraft}).Take(&w).Error; err != nil {
+		if err := tx.Where("id=? AND lifecycle_status=?", id, model.MovieStatusActive).Take(&w).Error; err != nil {
 			return err
 		}
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND status = 'pending'", id).Take(&r).Error; err != nil {
+		r, err := s.propose(tx, id, user.ID, "work", in)
+		if err != nil {
 			return err
 		}
-		now := time.Now().UTC()
-		updates := map[string]any{"status": "rejected", "reviewer_id": user.ID, "reviewed_at": now}
-		if approve {
-			var current model.Revision
-			err := tx.Where("content_type = 'movie_work' AND content_id = ? AND is_current = true", w.ID).Take(&current).Error
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			if (current.ID == uuid.Nil && r.PreviousRevisionID != nil) || (current.ID != uuid.Nil && (r.PreviousRevisionID == nil || *r.PreviousRevisionID != current.ID)) {
-				return apperr.Conflict("movies.stale_revision", "Proposal is outdated")
-			}
-			var in MetadataInput
-			if err := json.Unmarshal(r.ContentSnapshot, &in); err != nil {
-				return err
-			}
-			if err := validateMetadata(in); err != nil {
-				return err
-			}
-			var year *int
-			// An imported year-only date must survive edits to unrelated fields.
-			if in.ReleaseDate == "" && w.ReleaseDate == "" {
-				year = w.ReleaseYear
-			}
-			if in.ReleaseDate != "" {
-				date, _ := time.Parse("2006-01-02", in.ReleaseDate)
-				y := date.Year()
-				year = &y
-			}
-			wasDraft := w.LifecycleStatus == model.MovieStatusDraft
-			if err := tx.Model(&w).Updates(map[string]any{"title": strings.TrimSpace(in.Title), "original_title": in.OriginalTitle, "description": in.Description, "release_date": in.ReleaseDate, "release_year": year, "lifecycle_status": model.MovieStatusActive}).Error; err != nil {
-				return err
-			}
-			if wasDraft {
-				if err := tx.Model(&model.MovieEpisode{}).Where("season_id IN (?) AND lifecycle_status = ?", tx.Model(&model.MovieSeason{}).Select("id").Where("work_id = ?", w.ID), model.MovieStatusDraft).Update("lifecycle_status", model.MovieStatusActive).Error; err != nil {
-					return err
-				}
-				if err := tx.Model(&model.MovieSeason{}).Where("work_id = ? AND lifecycle_status = ?", w.ID, model.MovieStatusDraft).Update("lifecycle_status", model.MovieStatusActive).Error; err != nil {
-					return err
-				}
-				if err := tx.Model(&model.MoviePerson{}).Where("id IN (?) AND lifecycle_status = ?", tx.Model(&model.MovieCredit{}).Select("person_id").Where("work_id = ?", w.ID), model.MovieStatusDraft).Update("lifecycle_status", model.MovieStatusActive).Error; err != nil {
-					return err
-				}
-			}
-			if current.ID != uuid.Nil {
-				if err := tx.Model(&current).Update("is_current", false).Error; err != nil {
-					return err
-				}
-			}
-			updates["status"] = "approved"
-			updates["is_current"] = true
+		if err = s.applyRevision(tx, r.ID, user, true); err != nil {
+			return err
 		}
-		return tx.Model(&r).Updates(updates).Error
+		r.Status = "approved"
+		r.IsCurrent = true
+		v = r
+		return nil
 	})
+	return v, err
+}
+func (s *Service) CreateWork(ctx context.Context, user authctx.CurrentUser, kind string, in MetadataInput) (uuid.UUID, error) {
+	var w model.MovieWork
+	if kind != model.MovieKindFilm && kind != model.MovieKindSeries {
+		return w.ID, apperr.BadRequest("movies.invalid_kind", "Invalid kind")
+	}
+	if err := validateMetadata(in); err != nil {
+		return w.ID, err
+	}
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := requireCatalogEditor(tx, user); err != nil {
+			return err
+		}
+		w = model.MovieWork{Kind: kind, Title: strings.TrimSpace(in.Title), LifecycleStatus: model.MovieStatusDraft}
+		if err := tx.Create(&w).Error; err != nil {
+			return err
+		}
+		category := "movie"
+		if kind == model.MovieKindSeries {
+			category = "series"
+		}
+		if err := tx.Create(&model.MovieCategory{WorkID: w.ID, Category: category}).Error; err != nil {
+			return err
+		}
+		r, err := s.propose(tx, w.ID, user.ID, "work", in)
+		if err != nil {
+			return err
+		}
+		return s.applyRevision(tx, r.ID, user, true)
+	})
+	return w.ID, err
 }
 func (s *Service) ReportReview(ctx context.Context, id, user uuid.UUID, reason string) error {
 	reason = strings.TrimSpace(reason)

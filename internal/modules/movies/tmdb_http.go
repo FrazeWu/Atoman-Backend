@@ -20,7 +20,7 @@ func registerTMDB(g *gin.RouterGroup, s *Service) {
 		v, e := t.Search(c.Request.Context(), c.DefaultQuery("kind", "movie"), c.Query("q"), page)
 		movieResult(c, v, e)
 	})
-	p.POST("/import", func(c *gin.Context) {
+	p.POST("/import", middleware.AdminMiddleware(s.db), func(c *gin.Context) {
 		var in struct {
 			Kind string `json:"kind"`
 			ID   int    `json:"id"`

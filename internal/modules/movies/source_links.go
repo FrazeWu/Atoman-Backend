@@ -35,6 +35,24 @@ func publicMovieSources(rows []model.MovieExternalWorkID) []PublicMovieSource {
 			}
 			item.URL = "https://aidb.si/d/" + r.Namespace
 			item.Imported = true
+		case "commons_poster":
+			if r.Namespace != "file" || !wdNumber.MatchString(r.ExternalID) {
+				continue
+			}
+			item.URL = "https://commons.wikimedia.org/?curid=" + r.ExternalID
+			item.Imported = true
+		case "zhwiki_plot":
+			if r.Namespace != "revision" || !wdNumber.MatchString(r.ExternalID) {
+				continue
+			}
+			item.URL = "https://zh.wikipedia.org/w/index.php?oldid=" + r.ExternalID
+			item.Imported = true
+		case "wikidata_snapshot":
+			if r.Namespace != "20260928" || !wdQID.MatchString(r.ExternalID) {
+				continue
+			}
+			item.URL = "https://www.wikidata.org/wiki/" + r.ExternalID
+			item.Imported = true
 		case "imdb":
 			if r.Namespace != "work" || !wdIMDb.MatchString(r.ExternalID) {
 				continue
