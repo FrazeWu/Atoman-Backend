@@ -1,0 +1,28 @@
+# Extend the already verified TeX Live 2026 CJK image using only the
+# authenticated Debian Fandol font files. Never install a second TeX Live.
+ARG BASE=atoman-papers-texlive:academic-cjk-candidate-20261125
+FROM ${BASE} AS extract
+USER root
+COPY texlive-lang-chinese_2024.20250309-1_all.deb /tmp/fandol-source.deb
+RUN set -eu; \
+    printf '%s  %s\n' 583cd26483b79d32191a8d0a198e80546415d6eca4f23a4bedd253ebdb661291 /tmp/fandol-source.deb | sha256sum -c -; \
+    dpkg-deb -x /tmp/fandol-source.deb /tmp/fandol-source; \
+    mkdir -p /font-release/fonts /font-release/licenses; \
+    src=/tmp/fandol-source/usr/share/texlive/texmf-dist/fonts/opentype/public/fandol; \
+    for name in FandolBraille-Display FandolBraille-Regular FandolFang-Regular FandolHei-Bold FandolHei-Regular FandolKai-Regular FandolSong-Bold FandolSong-Regular; do \
+      test -s "$src/$name.otf"; install -m 0644 "$src/$name.otf" /font-release/fonts/; \
+    done; \
+    cp /tmp/fandol-source/usr/share/doc/texlive-doc/fonts/fandol/COPYING.gz /tmp/fandol-source/usr/share/doc/texlive-doc/fonts/fandol/README /tmp/fandol-source/usr/share/doc/texlive-lang-chinese/copyright /font-release/licenses/; \
+    chmod -R a+rX /font-release
+FROM ${BASE}
+USER root
+COPY --from=extract /font-release/fonts/ /usr/local/texlive/texmf-local/fonts/opentype/public/fandol/
+COPY --from=extract /font-release/licenses/ /usr/share/doc/atoman-fandol/
+RUN set -eux; \
+    test "$(kpsewhich -var-value=TEXMFLOCAL)" = /usr/local/texlive/texmf-local; \
+    printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">' '<fontconfig><dir>/usr/local/texlive/texmf-local/fonts/opentype/public/fandol</dir></fontconfig>' > /etc/fonts/conf.d/99-atoman-fandol.conf; \
+    mktexlsr /usr/local/texlive/texmf-local; \
+    fc-cache -f; \
+    test -n "$(kpsewhich FandolSong-Regular.otf)"; \
+    fc-list -f '%{postscriptname}\n' | grep -Fx FandolSong-Regular; \
+    fc-match -f '%{family}\n' 'Noto Serif CJK SC' | grep -F 'Noto Serif CJK SC'
