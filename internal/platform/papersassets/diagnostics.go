@@ -24,6 +24,36 @@ type CompileDiagnostic struct {
 var latexFileLine = regexp.MustCompile(`^([^:]{1,520}):([1-9][0-9]{0,6}):[[:space:]]*(.+)$`)
 var bibLine = regexp.MustCompile(`(?i)(?:---)?line ([1-9][0-9]{0,6}) of file ([^[:cntrl:]]{1,520})$`)
 
+// fontspec puts the actual missing font on continuation lines, often after
+// a package-file location rather than a manuscript source location.
+var missingFont = regexp.MustCompile(`(?i)The font "([^"]{1,160})" cannot be found`)
+
+func completeFontspecDiagnostic(message string, lines []string) string {
+	if !strings.Contains(strings.ToLower(message), "fontspec error") {
+		return message
+	}
+	joined := message
+	for i, line := range lines {
+		if i >= 8 || len(joined) > 1024 {
+			break
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "(fontspec)") || len(line) > 512 {
+			break
+		}
+		joined += " " + strings.TrimSpace(strings.TrimPrefix(line, "(fontspec)"))
+		if m := missingFont.FindStringSubmatch(joined); m != nil {
+			// Only this known diagnostic shape is carried forward. Absolute paths
+			// and control characters are stripped by the normal diagnostic filter.
+			return "Package fontspec Error: The font \"" + m[1] + "\" cannot be found."
+		}
+	}
+	return message
+}
+
 // Suppress guest/runtime absolute paths in error excerpts; project paths
 // appear separately only when independently matched against the snapshot.
 var pathToken = regexp.MustCompile(`[^[:space:]'"` + "\x60" + `]*[/][^[:space:]'"` + "\x60" + `]*`)
@@ -88,13 +118,14 @@ func ParseCompileDiagnostics(texLog, bibLog string, snapshot Snapshot) []Compile
 	}
 	// pdflatex -file-line-error provides explicit locations. Never infer a
 	// nested file from a log's unmatched parenthesis or expose arbitrary paths.
-	for _, line := range strings.Split(texLog, "\n") {
+	texLines := strings.Split(texLog, "\n")
+	for i, line := range texLines {
 		line = strings.TrimSpace(line)
 		if len(line) > 2048 {
 			continue
 		}
 		if m := latexFileLine.FindStringSubmatch(line); m != nil {
-			d := CompileDiagnostic{Tool: "latex", Message: m[3]}
+			d := CompileDiagnostic{Tool: "latex", Message: completeFontspecDiagnostic(m[3], texLines[i+1:])}
 			diagnosticLocation(&d, m[1], m[2], allowed)
 			if d.File != "" {
 				add(d)
@@ -102,7 +133,7 @@ func ParseCompileDiagnostics(texLog, bibLog string, snapshot Snapshot) []Compile
 				add(d)
 			}
 		} else if strings.HasPrefix(line, "! ") {
-			add(CompileDiagnostic{Tool: "latex", Message: strings.TrimPrefix(line, "! ")})
+			add(CompileDiagnostic{Tool: "latex", Message: completeFontspecDiagnostic(strings.TrimPrefix(line, "! "), texLines[i+1:])})
 
 		}
 		if len(out) >= MaxDiagnostics {

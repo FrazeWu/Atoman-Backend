@@ -53,3 +53,18 @@ func TestCompileDiagnosticsBoundAndDeduplicate(t *testing.T) {
 	}
 	require.Len(t, ParseCompileDiagnostics(strings.Join(lines, "\n"), "", diagnosticSnapshot()), MaxDiagnostics)
 }
+
+func TestCompileDiagnosticsFontspecContinuation(t *testing.T) {
+	raw := "/usr/local/texlive/ctex-fontset-fandol.def:100: Package fontspec Error: \n(fontspec)                The font \"FandolSong-Regular\" cannot be found;\n(fontspec)                this may be a typo.\n"
+	rows := ParseCompileDiagnostics(raw, "", diagnosticSnapshot())
+	require.Len(t, rows, 1)
+	require.Empty(t, rows[0].File)
+	require.Contains(t, rows[0].Message, "FandolSong-Regular")
+	require.Contains(t, rows[0].Message, "cannot be found")
+	require.NotContains(t, EncodeCompileDiagnostics(rows), "/usr/local")
+	raw = "! Package fontspec Error:\n(fontspec) The font \"/host/private/secret\" cannot be found;\n"
+	rows = ParseCompileDiagnostics(raw, "", diagnosticSnapshot())
+	require.Len(t, rows, 1)
+	require.NotContains(t, EncodeCompileDiagnostics(rows), "/host/private")
+	require.NotEmpty(t, EncodeCompileDiagnostics(rows))
+}

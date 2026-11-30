@@ -26,11 +26,19 @@ import (
 )
 
 const (
-	paperAIDefaultBase   = "https://api.openai.com/v1"
-	paperAISourceLimit   = 48 << 10
-	paperAIContextLimit  = 96 << 10
-	paperAIResponseLimit = 48 << 10
-	paperAIExtraLimit    = 4
+	paperAIDefaultBase = "https://api.openai.com/v1"
+	// Keep the full replacement task bounded separately: its output still
+	// needs to fit the reviewed response budget. Analysis and patch-based
+	// project edits can read larger files without returning whole documents.
+	paperAISourceLimit         = 48 << 10
+	paperAILargeSourceLimit    = 128 << 10
+	paperAILargeContextLimit   = 256 << 10
+	paperAIExtraFileLimit      = 32 << 10
+	paperAILargeExtraFileLimit = 128 << 10
+	paperAIRequestLimit        = 1 << 20
+	paperAIContextLimit        = 96 << 10
+	paperAIResponseLimit       = 48 << 10
+	paperAIExtraLimit          = 4
 )
 
 type paperAIContextRef struct {
@@ -288,6 +296,13 @@ func paperAIOff() error {
 func paperAIProviderError(code string) error {
 	return apperr.New(http.StatusBadGateway, code, "AI provider did not return a usable suggestion", nil)
 }
+func paperAIInputLimits(task string) (source, contextBytes, extra int) {
+	if task == "explain" || task == "project" {
+		return paperAILargeSourceLimit, paperAILargeContextLimit, paperAILargeExtraFileLimit
+	}
+	return paperAISourceLimit, paperAIContextLimit, paperAIExtraFileLimit
+}
+
 func paperAIValidText(text string, limit int) bool {
 	return len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }
@@ -336,8 +351,9 @@ func (s *Service) suggestAI(ctx context.Context, user authctx.CurrentUser, pid u
 	if !ok {
 		return empty, apperr.BadRequest("papers.ai_endpoint_denied", "AI provider endpoint must be an allowed public HTTPS base URL")
 	}
+	sourceLimit, contextLimit, extraLimit := paperAIInputLimits(in.Task)
 	if !aiModelPattern.MatchString(in.Model) || !paperAIValidKey(in.APIKey) || strings.Contains(base, in.APIKey) || strings.Contains(in.Model, in.APIKey) ||
-		in.FileID == uuid.Nil || in.BaseRevision <= 0 || !paperAIValidText(in.Source, paperAISourceLimit) || strings.TrimSpace(in.Source) == "" ||
+		in.FileID == uuid.Nil || in.BaseRevision <= 0 || !paperAIValidText(in.Source, sourceLimit) || strings.TrimSpace(in.Source) == "" ||
 		!paperAIValidText(in.Instruction, 4000) || strings.TrimSpace(in.Instruction) == "" ||
 		(in.Task != "revise" && in.Task != "explain" && in.Task != "project") || len(in.Context) > paperAIExtraLimit ||
 		!validPaperAIHistory(in.History, in.APIKey) || strings.Contains(in.Source, in.APIKey) || strings.Contains(in.Instruction, in.APIKey) ||
@@ -402,7 +418,7 @@ func (s *Service) suggestAI(ctx context.Context, user authctx.CurrentUser, pid u
 				return err
 			}
 			total += len(f.Content)
-			if total > paperAIContextLimit || !paperAIValidText(f.Content, 32<<10) || strings.Contains(f.Content, in.APIKey) || strings.Contains(f.Path, in.APIKey) {
+			if total > contextLimit || !paperAIValidText(f.Content, extraLimit) || strings.Contains(f.Content, in.APIKey) || strings.Contains(f.Path, in.APIKey) {
 				return paperAIInvalid()
 			}
 			prompt.Context = append(prompt.Context, paperAIContextText{Path: f.Path, Text: f.Content})

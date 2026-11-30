@@ -33,7 +33,7 @@ func (h *handler) aiCapability(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true, "automatic_protocol": true, "reasoning_effort": true, "streaming_chat": true})
+	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_analysis_source_bytes": paperAILargeSourceLimit, "max_analysis_context_bytes": paperAILargeContextLimit, "max_analysis_extra_file_bytes": paperAILargeExtraFileLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true, "automatic_protocol": true, "reasoning_effort": true, "streaming_chat": true})
 }
 
 // @Summary Request a read-only AI suggestion; no automatic manuscript mutation
@@ -52,7 +52,7 @@ func (h *handler) aiSuggestion(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, paperAIRequestLimit)
 	var in paperAIInput
 	dec := json.NewDecoder(c.Request.Body)
 	dec.DisallowUnknownFields()
