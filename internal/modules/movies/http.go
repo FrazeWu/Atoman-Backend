@@ -15,8 +15,12 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	registerEngagement(group, service)
 	// Catalog imports are offline-only; no third-party metadata routes.
 	group.GET("/seo/sitemap", func(c *gin.Context) { v, e := service.Sitemap(c.Request.Context()); movieResult(c, v, e) })
+	group.GET("/tags", func(c *gin.Context) {
+		v, e := service.ListTags(c.Request.Context(), c.Query("q"))
+		movieResult(c, v, e)
+	})
 	group.GET("/works", func(c *gin.Context) {
-		f := CatalogFilter{Query: c.Query("q"), Order: c.Query("order"), Kind: c.Query("kind"), Category: c.Query("category"), Genre: c.Query("genre"), Country: c.Query("country")}
+		f := CatalogFilter{Query: c.Query("q"), Order: c.Query("order"), Kind: c.Query("kind"), Category: c.Query("category"), Genre: c.Query("genre"), Country: c.Query("country"), HasPoster: c.Query("poster") == "1"}
 		for key, dest := range map[string]*int{"limit": &f.Limit, "offset": &f.Offset, "year": &f.Year} {
 			if value := c.Query(key); value != "" {
 				n, err := strconv.Atoi(value)

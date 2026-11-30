@@ -91,7 +91,7 @@ func RegisterV1Routes(
 			}
 			c.Next()
 		})
-		movies.RegisterRoutes(moviesGroup, movies.NewService(db))
+		movies.RegisterRoutes(moviesGroup, movies.NewService(db).WithPosterStore(s3Client))
 	}
 	mail.RegisterAccountRoutes(group.Group("/mail"), db)
 	shortnote.RegisterRoutes(group.Group("/short-notes"), shortnote.NewService(db, refService))

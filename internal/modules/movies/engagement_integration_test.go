@@ -204,3 +204,42 @@ func TestMovieDirectCatalogEdit(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, h, 2)
 }
+
+func TestMovieEditableTags(t *testing.T) {
+	s, admin, user := newMovieTestService(t)
+	ctx := context.Background()
+	w := model.MovieWork{Kind: "movie", Title: "Tag fixture", Genres: []string{"drama"}, LifecycleStatus: model.MovieStatusActive}
+	require.NoError(t, s.db.Create(&w).Error)
+	tags := []string{"drama", " 人生 ", "人生", "THRILLER"}
+	in := MetadataInput{Title: w.Title, Genres: &tags}
+	_, err := s.EditWork(ctx, w.ID, user, in)
+	require.Error(t, err)
+	v, err := s.EditWork(ctx, w.ID, admin, in)
+	require.NoError(t, err)
+	d, err := s.Detail(ctx, w.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"drama", "人生", "thriller"}, d.Genres)
+	page, err := s.List(ctx, CatalogFilter{Genre: "人生"})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, page.Total)
+	rows, err := s.ListTags(ctx, "人生")
+	require.NoError(t, err)
+	require.Equal(t, []MovieTag{{Name: "人生", Count: 1}}, rows)
+	tags = []string{"悬疑"}
+	in.BaseRevision = &v.ID
+	v, err = s.EditWork(ctx, w.ID, admin, in)
+	require.NoError(t, err)
+	page, err = s.List(ctx, CatalogFilter{Genre: "人生"})
+	require.NoError(t, err)
+	require.Zero(t, page.Total)
+	tags = []string{}
+	in.BaseRevision = &v.ID
+	_, err = s.EditWork(ctx, w.ID, admin, in)
+	require.NoError(t, err)
+	d, err = s.Detail(ctx, w.ID)
+	require.NoError(t, err)
+	require.Empty(t, d.Genres)
+	page, err = s.List(ctx, CatalogFilter{HasPoster: true})
+	require.NoError(t, err)
+	require.Zero(t, page.Total)
+}

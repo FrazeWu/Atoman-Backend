@@ -8,24 +8,29 @@ import (
 
 	"atoman/internal/model"
 	"atoman/internal/platform/apperr"
+	"atoman/internal/storage"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
-type Service struct{ db *gorm.DB }
+type Service struct {
+	db          *gorm.DB
+	posterStore storage.ObjectWriter
+}
 
 func NewService(db *gorm.DB) *Service { return &Service{db: db} }
 
 type CatalogFilter struct {
-	Query    string
-	Order    string
-	Kind     string
-	Category string
-	Genre    string
-	Country  string
-	Year     int
-	Limit    int
-	Offset   int
+	Query     string
+	Order     string
+	Kind      string
+	Category  string
+	Genre     string
+	HasPoster bool
+	Country   string
+	Year      int
+	Limit     int
+	Offset    int
 }
 
 type CatalogPage struct {
@@ -60,7 +65,7 @@ func normalizeFilter(f CatalogFilter) (CatalogFilter, error) {
 	}
 	f.Genre = strings.ToLower(strings.TrimSpace(f.Genre))
 	f.Country = strings.ToUpper(strings.TrimSpace(f.Country))
-	if len(f.Genre) > 64 || (f.Country != "" && (len(f.Country) != 2 || f.Country[0] < 'A' || f.Country[0] > 'Z' || f.Country[1] < 'A' || f.Country[1] > 'Z')) || f.Year < 0 || f.Year > 9999 {
+	if len([]rune(f.Genre)) > 48 || (f.Country != "" && (len(f.Country) != 2 || f.Country[0] < 'A' || f.Country[0] > 'Z' || f.Country[1] < 'A' || f.Country[1] > 'Z')) || f.Year < 0 || f.Year > 9999 {
 		return f, apperr.BadRequest("movies.invalid_filter", "Invalid genre, country or year")
 	}
 	if len([]rune(f.Query)) > 200 || (f.Kind != "" && f.Kind != model.MovieKindFilm && f.Kind != model.MovieKindSeries) || !validCategory(f.Category) || f.Offset < 0 || f.Limit < 0 || f.Limit > 100 {
@@ -96,6 +101,9 @@ func (s *Service) List(ctx context.Context, f CatalogFilter) (CatalogPage, error
 	if f.Genre != "" {
 		v, _ := json.Marshal([]string{f.Genre})
 		base = base.Where("movie_works.genres @> CAST(? AS jsonb)", string(v))
+	}
+	if f.HasPoster {
+		base = base.Where("COALESCE(movie_works.poster_url, '') <> ''")
 	}
 	if f.Country != "" {
 		v, _ := json.Marshal([]string{f.Country})

@@ -236,6 +236,20 @@ func registerEngagement(g *gin.RouterGroup, s *Service) {
 		v, e := s.History(c.Request.Context(), id, "work")
 		movieResult(c, v, e)
 	})
+	private.POST("/works/:id/poster", middleware.AdminMiddleware(s.db), func(c *gin.Context) {
+		id, ok := movieID(c, "id")
+		if !ok {
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 3<<20)
+		var in PosterInput
+		if c.ShouldBindJSON(&in) != nil {
+			movieResult(c, nil, apperr.BadRequest("movies.invalid_poster", "Invalid poster"))
+			return
+		}
+		v, e := s.SavePoster(c.Request.Context(), id, movieUser(c), in)
+		movieResult(c, v, e)
+	})
 	private.PUT("/works/:id/metadata", middleware.AdminMiddleware(s.db), func(c *gin.Context) {
 		id, ok := movieID(c, "id")
 		if !ok {

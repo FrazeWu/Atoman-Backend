@@ -60,10 +60,25 @@ type MetadataInput struct {
 	Description   string     `json:"description"`
 	ReleaseDate   string     `json:"release_date"`
 	Source        string     `json:"source"`
+	Genres        *[]string  `json:"genres,omitempty"`
+	PosterURL     *string    `json:"poster_url,omitempty"`
+	PosterCredit  *string    `json:"poster_credit,omitempty"`
 	BaseRevision  *uuid.UUID `json:"base_revision,omitempty"`
 }
 
 func validateMetadata(in MetadataInput) error {
+	if in.Genres != nil {
+		if _, err := normalizeTags(*in.Genres); err != nil {
+			return err
+		}
+	}
+	if in.PosterURL != nil && *in.PosterURL != "" && !validPosterURL(*in.PosterURL) {
+		return apperr.BadRequest("movies.invalid_poster", "Use the local poster upload")
+	}
+	if in.PosterCredit != nil && len([]rune(*in.PosterCredit)) > 1000 {
+		return apperr.BadRequest("movies.invalid_poster", "Poster attribution is too long")
+	}
+
 	if strings.TrimSpace(in.Title) == "" || len([]rune(in.Title)) > 300 || len([]rune(in.OriginalTitle)) > 300 || len([]rune(in.Description)) > 10000 || len(in.Source) > 2000 {
 		return apperr.BadRequest("movies.invalid_metadata", "Invalid metadata")
 	}
@@ -114,8 +129,8 @@ func (s *Service) propose(tx *gorm.DB, id, user uuid.UUID, kind string, in Metad
 		return RevisionView{}, err
 	}
 	// Lock the catalog row, so concurrent proposals and reviews serialize.
+	var w model.MovieWork
 	if kind == "work" {
-		var w model.MovieWork
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND lifecycle_status IN ?", id, []string{model.MovieStatusActive, model.MovieStatusDraft}).Take(&w).Error; err != nil {
 			return RevisionView{}, err
 		}
@@ -137,6 +152,25 @@ func (s *Service) propose(tx *gorm.DB, id, user uuid.UUID, kind string, in Metad
 	var version int
 	if err := tx.Model(&model.Revision{}).Where("content_type = ? AND content_id = ?", contentType, id).Select("COALESCE(MAX(version_number),0)").Scan(&version).Error; err != nil {
 		return RevisionView{}, err
+	}
+	if in.Genres == nil {
+		tags := append([]string{}, w.Genres...)
+		in.Genres = &tags
+	}
+	if tags, err := normalizeTags(*in.Genres); err != nil {
+		return RevisionView{}, err
+	} else {
+		in.Genres = &tags
+	}
+	if in.PosterURL == nil && (w.PosterURL == "" || validPosterURL(w.PosterURL)) {
+		value := w.PosterURL
+		in.PosterURL = &value
+	}
+	if in.PosterURL != nil && *in.PosterURL == w.PosterURL && in.PosterCredit == nil && current.ID != uuid.Nil {
+		var previous MetadataInput
+		if json.Unmarshal(current.ContentSnapshot, &previous) == nil && previous.PosterURL != nil && *previous.PosterURL == w.PosterURL {
+			in.PosterCredit = previous.PosterCredit
+		}
 	}
 	data, err := json.Marshal(in)
 	if err != nil {
@@ -234,7 +268,22 @@ func (s *Service) applyRevision(tx *gorm.DB, id uuid.UUID, user authctx.CurrentU
 			year = &y
 		}
 		wasDraft := w.LifecycleStatus == model.MovieStatusDraft
-		if err := tx.Model(&w).Updates(map[string]any{"title": strings.TrimSpace(in.Title), "original_title": in.OriginalTitle, "description": in.Description, "release_date": in.ReleaseDate, "release_year": year, "lifecycle_status": model.MovieStatusActive}).Error; err != nil {
+		fields := map[string]any{"title": strings.TrimSpace(in.Title), "original_title": in.OriginalTitle, "description": in.Description, "release_date": in.ReleaseDate, "release_year": year, "lifecycle_status": model.MovieStatusActive}
+		if in.Genres != nil {
+			tags, err := normalizeTags(*in.Genres)
+			if err != nil {
+				return err
+			}
+			b, err := json.Marshal(tags)
+			if err != nil {
+				return err
+			}
+			fields["genres"] = gorm.Expr("CAST(? AS jsonb)", string(b))
+		}
+		if in.PosterURL != nil {
+			fields["poster_url"] = *in.PosterURL
+		}
+		if err := tx.Model(&w).Updates(fields).Error; err != nil {
 			return err
 		}
 		if wasDraft {
