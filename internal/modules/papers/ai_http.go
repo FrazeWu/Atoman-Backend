@@ -30,7 +30,7 @@ func (h *handler) aiCapability(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true, "automatic_protocol": true})
+	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true, "automatic_protocol": true, "reasoning_effort": true})
 }
 
 // @Summary Request a read-only AI suggestion; no automatic manuscript mutation
@@ -219,7 +219,7 @@ func paperAIHTTPError(c *gin.Context, err error) {
 		}
 		reason, _ := app.Details["provider_reason"].(string)
 		switch reason {
-		case "model_unavailable", "quota", "endpoint", "stream", "input", "instructions", "token_limit", "store", "parameter":
+		case "model_unavailable", "quota", "endpoint", "stream", "input", "instructions", "token_limit", "store", "parameter", "reasoning":
 			details["provider_reason"] = reason
 		default:
 			reason = "unknown"

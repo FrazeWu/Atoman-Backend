@@ -95,6 +95,8 @@ func paperAIWireStatusError(res *http.Response, protocol string) error {
 			reason = "instructions"
 		case "max_output_tokens", "max_tokens", "max_completion_tokens":
 			reason = "token_limit"
+		case "reasoning", "reasoning_effort", "reasoning.effort", "effort":
+			reason = "reasoning"
 		case "store":
 			reason = "store"
 		default:
@@ -102,6 +104,8 @@ func paperAIWireStatusError(res *http.Response, protocol string) error {
 		}
 	case strings.Contains(msg, "stream") && (strings.Contains(msg, "must be true") || strings.Contains(msg, "only streaming") || strings.Contains(msg, "streaming is required")):
 		reason = "stream"
+	case strings.Contains(msg, "reasoning_effort") || strings.Contains(msg, "reasoning.effort") || strings.Contains(msg, "reasoning effort"):
+		reason = "reasoning"
 	case strings.Contains(msg, "max_output_tokens") || strings.Contains(msg, "max_completion_tokens") || strings.Contains(msg, "max_tokens"):
 		reason = "token_limit"
 	case strings.Contains(msg, "instructions") && strings.Contains(msg, "required"):
@@ -173,7 +177,7 @@ func paperAICompletedSSE(ctx context.Context, body io.Reader) ([]byte, error) {
 	return nil, paperAIProviderError("papers.ai_incomplete_response")
 }
 
-func callPaperAIResponses(ctx context.Context, client *http.Client, endpoint, model, key, instructions, input string, maxTokens int, mode string) (paperAISuggestion, error) {
+func callPaperAIResponses(ctx context.Context, client *http.Client, endpoint, model, key, instructions, input string, maxTokens int, mode string, efforts ...string) (paperAISuggestion, error) {
 	var result paperAISuggestion
 	payload := map[string]any{"model": model, "input": input, "max_output_tokens": maxTokens, "stream": false, "store": false}
 	if mode == wireCodex {
@@ -186,6 +190,9 @@ func callPaperAIResponses(ctx context.Context, client *http.Client, endpoint, mo
 	}
 	if instructions != "" {
 		payload["instructions"] = instructions
+	}
+	if len(efforts) > 0 && efforts[0] != "" {
+		payload["reasoning"] = map[string]string{"effort": efforts[0]}
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

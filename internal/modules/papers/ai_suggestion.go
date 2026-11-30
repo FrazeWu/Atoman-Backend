@@ -39,6 +39,7 @@ type paperAIContextRef struct {
 type paperAIInput struct {
 	BaseURL         string               `json:"base_url"`
 	Model           string               `json:"model"`
+	ReasoningEffort string               `json:"reasoning_effort,omitempty"`
 	APIKey          string               `json:"api_key"`
 	FileID          uuid.UUID            `json:"file_id"`
 	BaseRevision    int64                `json:"base_revision"`
@@ -55,11 +56,12 @@ type paperAIContextText struct {
 	Text string `json:"text"`
 }
 type paperAIPrompt struct {
-	Task        string               `json:"task"`
-	Instruction string               `json:"instruction"`
-	Source      paperAIContextText   `json:"source"`
-	Context     []paperAIContextText `json:"context"`
-	History     []paperAIHistoryTurn `json:"history,omitempty"`
+	ReasoningEffort string               `json:"-"`
+	Task            string               `json:"task"`
+	Instruction     string               `json:"instruction"`
+	Source          paperAIContextText   `json:"source"`
+	Context         []paperAIContextText `json:"context"`
+	History         []paperAIHistoryTurn `json:"history,omitempty"`
 }
 type paperAISuggestion struct {
 	Text            string               `json:"text"`
@@ -341,7 +343,13 @@ func (s *Service) suggestAI(ctx context.Context, user authctx.CurrentUser, pid u
 		(in.Task == "project" && in.ProjectRevision <= 0) {
 		return empty, paperAIInvalid()
 	}
-	prompt := paperAIPrompt{Task: in.Task, Instruction: in.Instruction, Source: paperAIContextText{Text: in.Source}, Context: []paperAIContextText{}, History: in.History}
+	if !paperAIValidEffort(in.ReasoningEffort) {
+		return empty, apperr.BadRequest("papers.ai_effort_invalid", "Invalid reasoning effort")
+	}
+	if in.ReasoningEffort != "" && !paperAISupportsEffort(in.Model) {
+		return empty, apperr.BadRequest("papers.ai_effort_unsupported", "The selected model has no known reasoning effort setting")
+	}
+	prompt := paperAIPrompt{ReasoningEffort: in.ReasoningEffort, Task: in.Task, Instruction: in.Instruction, Source: paperAIContextText{Text: in.Source}, Context: []paperAIContextText{}, History: in.History}
 	approved := map[string]model.PaperFile{}
 	// Obtain exactly the files and revisions the owner previewed. Never read
 	// arbitrary paths, binary assets, or the entire project implicitly.
@@ -451,7 +459,11 @@ func (s *Service) suggestAI(ctx context.Context, user authctx.CurrentUser, pid u
 	if caller == nil {
 		caller = callPaperAI
 	}
-	bounded, cancel := context.WithTimeout(ctx, 45*time.Second)
+	timeout := 45 * time.Second
+	if in.ReasoningEffort != "" {
+		timeout = 90 * time.Second
+	}
+	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	result, err := caller(bounded, base, in.Model, in.APIKey, prompt)
 	if err != nil {
@@ -520,6 +532,12 @@ func (s *Service) suggestAI(ctx context.Context, user authctx.CurrentUser, pid u
 
 func callPaperAI(ctx context.Context, base, model, key string, prompt paperAIPrompt) (paperAISuggestion, error) {
 	client := paperAIHTTPClient()
+	if prompt.ReasoningEffort != "" {
+		client.Timeout = 90 * time.Second
+		if t, ok := client.Transport.(*http.Transport); ok {
+			t.ResponseHeaderTimeout = 85 * time.Second
+		}
+	}
 	return paperAINegotiate(ctx, base, model, key, func(root, mode string) (paperAISuggestion, error) {
 		return callPaperAIWithWire(ctx, client, root, model, key, prompt, mode)
 	})
@@ -541,14 +559,14 @@ func callPaperAIWithWire(ctx context.Context, client *http.Client, base, model, 
 	} else if prompt.Task == "revise" {
 		system += " Return ONLY replacement source for the supplied source field, with no explanation or Markdown fences. Other context files are reference only and must not be rewritten."
 	} else {
-		system += " Return a plain-text explanation, not a replacement. Identify uncertainty."
+		system += " Return a clear conversational answer in the user's language, not a replacement. Use readable Markdown when helpful, concise paragraphs and code blocks only when useful. Identify uncertainty."
 	}
 	data, err := json.Marshal(prompt)
 	if err != nil {
 		return result, paperAIProviderError("papers.ai_invalid_request")
 	}
 	if mode == wireResponses || mode == wireCodex {
-		response, err := callPaperAIResponses(ctx, client, base+"/responses", model, key, system, string(data), 4096, mode)
+		response, err := callPaperAIResponses(ctx, client, base+"/responses", model, key, system, string(data), 4096, mode, prompt.ReasoningEffort)
 		if err == nil && prompt.Task == "revise" && strings.HasPrefix(strings.TrimSpace(response.Text), "```") {
 			return result, paperAIProviderError("papers.ai_invalid_response")
 		}
@@ -556,6 +574,9 @@ func callPaperAIWithWire(ctx context.Context, client *http.Client, base, model, 
 	}
 	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(data)}}}
 	payload[paperAIWireTokenField(base, model, mode)] = 4096
+	if prompt.ReasoningEffort != "" {
+		payload["reasoning_effort"] = prompt.ReasoningEffort
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return result, paperAIProviderError("papers.ai_invalid_request")
