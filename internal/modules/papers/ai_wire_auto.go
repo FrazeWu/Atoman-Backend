@@ -101,7 +101,7 @@ func paperAICompatibilityReason(err error) string {
 	}
 	reason, _ := app.Details["provider_reason"].(string)
 	switch reason {
-	case "endpoint", "stream", "input", "instructions", "token_limit", "store", "parameter":
+	case "endpoint", "stream", "input", "instructions", "token_limit", "store", "parameter", "reasoning":
 		return reason
 	}
 	return ""
