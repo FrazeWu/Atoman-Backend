@@ -108,7 +108,7 @@ func AcademicEnvironment() Environment {
 }
 
 func (e Environment) Validate() error {
-	if e == AcademicEnvironment() || e == AcademicCJKEnvironment() {
+	if e.IsAcademic() {
 		return nil
 	}
 	if e.Version != 1 || e.Name != "texlive-2026-p0" ||

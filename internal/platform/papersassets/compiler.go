@@ -31,9 +31,9 @@ func (e Environment) SupportsCompiler(value string) bool {
 	case CompilerPDFLaTeX:
 		return true
 	case CompilerLuaLaTeX:
-		return e == AcademicEnvironment() || e == AcademicCJKEnvironment()
+		return e.IsAcademic()
 	case CompilerXeLaTeX:
-		return e == AcademicCJKEnvironment()
+		return e.IsAcademicCJK()
 	default:
 		return false
 	}
@@ -47,6 +47,18 @@ func AcademicEnvironmentDigest() string {
 func AcademicCJKEnvironmentDigest() string {
 	raw, _ := json.Marshal(AcademicCJKEnvironment())
 	return HashBytes(raw)
+}
+
+func AcademicCJKFandolEnvironmentDigest() string {
+	raw, _ := json.Marshal(AcademicCJKFandolEnvironment())
+	return HashBytes(raw)
+}
+
+func IsAcademicCJKEnvironmentDigest(digest string) bool {
+	return digest == AcademicCJKEnvironmentDigest() || digest == AcademicCJKFandolEnvironmentDigest()
+}
+func IsAcademicEnvironmentDigest(digest string) bool {
+	return digest == AcademicEnvironmentDigest() || IsAcademicCJKEnvironmentDigest(digest)
 }
 
 // Compile modes are immutable inputs, never inferred from priority or PDF bytes.
@@ -64,5 +76,5 @@ func NormalizeCompileMode(value string) (string, bool) {
 	}
 }
 func (e Environment) SupportsFastPreview() bool {
-	return e == AcademicEnvironment() || e == AcademicCJKEnvironment()
+	return e.IsAcademic()
 }

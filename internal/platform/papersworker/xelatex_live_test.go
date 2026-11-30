@@ -34,7 +34,12 @@ func TestAcademicXeLaTeXLive(t *testing.T) {
 	require.NoError(t, os.Mkdir(assets, 0700))
 	store, err := papersassets.OpenStore(assets)
 	require.NoError(t, err)
-	env, err := store.PublishEnvironment(papersassets.AcademicCJKEnvironment())
+	environment := papersassets.AcademicCJKEnvironment()
+	fandol := os.Getenv("PAPERS_ACADEMIC_CJK_FANDOL_TEST") == "1"
+	if fandol {
+		environment = papersassets.AcademicCJKFandolEnvironment()
+	}
+	env, err := store.PublishEnvironment(environment)
 	require.NoError(t, err)
 	project := uuid.New()
 	source := `\documentclass[UTF8,fontset=none]{ctexart}
@@ -54,6 +59,11 @@ func TestAcademicXeLaTeXLive(t *testing.T) {
 \bibliography{refs}
 \end{document}
 `
+	if fandol {
+		source = strings.Replace(source, "[UTF8,fontset=none]", "[UTF8]", 1)
+		source = strings.Replace(source, "\\setCJKmainfont{Noto Serif CJK SC}\n", "", 1)
+		source = strings.Replace(source, "\\setCJKsansfont{Noto Sans CJK SC}\n", "", 1)
+	}
 	snapshot, err := store.PublishSnapshot(papersassets.Snapshot{Version: 1, ProjectID: project, Revision: 1, Compiler: papersassets.CompilerXeLaTeX, Files: []papersassets.SourceFile{
 		{Path: "main.tex", Content: source},
 		{Path: "refs.bib", Content: "@article{fixture,author={A. Author},title={Synthetic acceptance fixture},journal={Test},year={2026}}"},

@@ -184,3 +184,21 @@ func TestAcademicCJKEnvironmentExactPin(t *testing.T) {
 	require.ErrorIs(t, env.Validate(), ErrInvalid)
 	require.False(t, env.SupportsCompiler(CompilerXeLaTeX))
 }
+
+func TestAcademicCJKFandolExactPin(t *testing.T) {
+	env := AcademicCJKFandolEnvironment()
+	require.NoError(t, env.Validate())
+	require.True(t, env.IsAcademicCJK())
+	require.True(t, env.SupportsCompiler(CompilerXeLaTeX))
+	require.True(t, env.SupportsCompiler(CompilerPDFLaTeX))
+	require.True(t, env.SupportsCompiler(CompilerLuaLaTeX))
+	require.True(t, env.SupportsFastPreview())
+	require.NotEqual(t, AcademicCJKEnvironmentDigest(), AcademicCJKFandolEnvironmentDigest())
+	require.True(t, IsAcademicCJKEnvironmentDigest(AcademicCJKEnvironmentDigest()))
+	require.True(t, IsAcademicCJKEnvironmentDigest(AcademicCJKFandolEnvironmentDigest()))
+	require.False(t, IsAcademicCJKEnvironmentDigest(AcademicEnvironmentDigest()))
+	env.ImageDigest = HashBytes([]byte("unapproved"))
+	require.ErrorIs(t, env.Validate(), ErrInvalid)
+	require.False(t, env.SupportsCompiler(CompilerXeLaTeX))
+	require.False(t, env.SupportsFastPreview())
+}

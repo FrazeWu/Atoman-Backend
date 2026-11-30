@@ -11,3 +11,23 @@ func AcademicCJKEnvironment() Environment {
 		RunscRelease:  "20261019.0",
 	}
 }
+
+// AcademicCJKFandolEnvironment pins the separate font-only candidate. It
+// does not replace the original CJK environment or select a production
+// release. A signed release and the explicit engine opt-ins remain required.
+func AcademicCJKFandolEnvironment() Environment {
+	return Environment{
+		Version:       3,
+		Name:          "texlive-2026-academic-cjk-fandol-20261130",
+		ImageDigest:   "sha256:894f030944fd8c93fa410445960a57ba0325485a62d3902b3ea72ef52a9a0873",
+		ArchiveDigest: "sha256:1cc115af192186ec58c2792e7a96ab501e6d53fe23b7923f2d1fd2cd35e38aef",
+		RunscRelease:  "20261019.0",
+	}
+}
+
+func (e Environment) IsAcademicCJK() bool {
+	return e == AcademicCJKEnvironment() || e == AcademicCJKFandolEnvironment()
+}
+func (e Environment) IsAcademic() bool {
+	return e == AcademicEnvironment() || e.IsAcademicCJK()
+}

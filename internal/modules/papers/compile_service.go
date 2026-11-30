@@ -141,7 +141,7 @@ func (s *Service) CompileCapability(user authctx.CurrentUser, projectID uuid.UUI
 // Only advertise explicitly supported engines for the verified operator pin.
 // The academic Lua driver is separately gated until its live acceptance.
 func (s *Service) fastPreviewEnabled() bool {
-	return s.compile != nil && s.compile.valid() && s.compile.EnableFastPreview && (s.compile.EnvironmentDigest == papersassets.AcademicEnvironmentDigest() || s.compile.EnvironmentDigest == papersassets.AcademicCJKEnvironmentDigest())
+	return s.compile != nil && s.compile.valid() && s.compile.EnableFastPreview && papersassets.IsAcademicEnvironmentDigest(s.compile.EnvironmentDigest)
 }
 func (s *Service) compileEngines() []string {
 	engines := []string{}
@@ -149,10 +149,10 @@ func (s *Service) compileEngines() []string {
 		return engines
 	}
 	engines = append(engines, papersassets.CompilerPDFLaTeX)
-	if s.compile.EnableLuaLaTeX && (s.compile.EnvironmentDigest == papersassets.AcademicEnvironmentDigest() || s.compile.EnvironmentDigest == papersassets.AcademicCJKEnvironmentDigest()) {
+	if s.compile.EnableLuaLaTeX && papersassets.IsAcademicEnvironmentDigest(s.compile.EnvironmentDigest) {
 		engines = append(engines, papersassets.CompilerLuaLaTeX)
 	}
-	if s.compile.EnableXeLaTeX && s.compile.EnvironmentDigest == papersassets.AcademicCJKEnvironmentDigest() {
+	if s.compile.EnableXeLaTeX && papersassets.IsAcademicCJKEnvironmentDigest(s.compile.EnvironmentDigest) {
 		engines = append(engines, papersassets.CompilerXeLaTeX)
 	}
 	return engines

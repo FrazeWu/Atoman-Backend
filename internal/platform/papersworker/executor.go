@@ -289,7 +289,7 @@ func (e *Executor) stage(ctx context.Context, c papersqueue.Claim, verified *pap
 		return fmt.Errorf("%w: compiler not supported by verified environment", ErrInvalid)
 	}
 	mode := paperssandbox.P0Latex
-	if environment == papersassets.AcademicEnvironment() || environment == papersassets.AcademicCJKEnvironment() {
+	if environment.IsAcademic() {
 		mode = paperssandbox.P0AcademicLatex
 		if compiler == papersassets.CompilerLuaLaTeX {
 			mode = paperssandbox.P0AcademicLuaLatex

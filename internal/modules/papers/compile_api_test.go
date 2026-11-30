@@ -59,6 +59,7 @@ type testRelease struct {
 	failure   error
 	academic  bool
 	cjk       bool
+	fandol    bool
 }
 
 func (r testRelease) LoadRelease(_ context.Context, _ string) (papersassets.SignedArchiveRelease, error) {
@@ -76,6 +77,9 @@ func (r testRelease) LoadRelease(_ context.Context, _ string) (papersassets.Sign
 	}
 	if r.cjk {
 		env = papersassets.AcademicCJKEnvironment()
+	}
+	if r.fandol {
+		env = papersassets.AcademicCJKFandolEnvironment()
 	}
 	return papersassets.SignedArchiveRelease{Claim: papersassets.ArchiveClaim{
 		Version: 1, EnvironmentDigest: r.envDigest, Environment: env,
@@ -491,4 +495,27 @@ func TestFastPreviewSeparateIdentityAndCompleteSharedPDF(t *testing.T) {
 	require.Equal(t, `inline; filename="paper-preview.pdf"`, ownerPDF.Header().Get("Content-Disposition"))
 	fullPDF := f.request("GET", base+"/compiles/"+full.ID.String()+"/pdf", "", f.ownerToken)
 	require.Equal(t, `attachment; filename="paper.pdf"`, fullPDF.Header().Get("Content-Disposition"))
+}
+
+func TestFandolCompileCapabilityRequiresExplicitOptIn(t *testing.T) {
+	f := newCompileHTTPFixture(t, true)
+	digest := papersassets.AcademicCJKFandolEnvironmentDigest()
+	f.svc.compile.EnvironmentDigest = digest
+	f.svc.compile.Release = testRelease{envDigest: digest, fandol: true}
+	f.svc.compile.EnableXeLaTeX = false
+	require.NotContains(t, f.request("GET", f.base()+"/compile-capability", "", f.ownerToken).Body.String(), "xelatex")
+	f.svc.compile.EnableXeLaTeX = true
+	f.svc.compile.EnableLuaLaTeX = true
+	f.svc.compile.EnableFastPreview = true
+	cap := f.request("GET", f.base()+"/compile-capability", "", f.ownerToken)
+	require.Equal(t, http.StatusOK, cap.Code, cap.Body.String())
+	require.Contains(t, cap.Body.String(), "xelatex")
+	require.Contains(t, cap.Body.String(), "lualatex")
+	require.Contains(t, cap.Body.String(), `"fast_preview":true`)
+	out := f.request("POST", f.base()+"/compiles", `{"base_revision":1,"idempotency_key":"fandol","compiler":"xelatex"}`, f.ownerToken)
+	require.Equal(t, http.StatusAccepted, out.Code, out.Body.String())
+	job, found, err := f.queue.FindByIdempotencyKey(context.Background(), f.owner.UUID, f.project.ID, "fandol")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, digest, job.EnvironmentDigest)
 }
