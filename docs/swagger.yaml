@@ -37594,6 +37594,33 @@ paths:
       summary: 在线修订政权疆域多边形边界
       tags:
       - timeline
+  /api/v1/timeline/map/geocode:
+    get:
+      description: 支持按古地名、今地名、现代省市县及自然地标名称检索精确经纬度。
+      parameters:
+      - description: 地点关键字
+        in: query
+        name: q
+        required: true
+        type: string
+      - description: 返回条数上限
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: 联合检索古今地名与全球地理坐标
+      tags:
+      - timeline
   /api/v1/timeline/map/layers:
     get:
       produces:
@@ -37604,6 +37631,34 @@ paths:
           schema:
             $ref: '#/definitions/handlers.TimelineDataResponse'
       summary: 获取历史地理图层元数据
+      tags:
+      - timeline
+  /api/v1/timeline/map/reverse-geocode:
+    get:
+      description: 输入球面点击或输入的经纬度，返回现代行政区划名称与最近收录的古今地名。
+      parameters:
+      - description: 纬度
+        in: query
+        name: lat
+        required: true
+        type: number
+      - description: 经度
+        in: query
+        name: lng
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TimelineDataResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: 根据经纬度反查现代地名与邻近古地名
       tags:
       - timeline
   /api/v1/timeline/map/snapshot:
@@ -38259,7 +38314,8 @@ paths:
   /api/v1/timeline/tiles/{style}/{z}/{x}/{y}:
     get:
       parameters:
-      - description: 底图风格 relief / modern
+      - description: 底图风格 satellite / satellite-labels / relief / physical / modern
+          / terrain-dem
         in: path
         name: style
         required: true
@@ -38284,7 +38340,7 @@ paths:
       responses:
         "200":
           description: OK
-      summary: 只读地图底图瓦片缓存代理
+      summary: 只读地图底图与高程瓦片缓存代理
       tags:
       - timeline
   /api/v1/timeline/tools/era-convert:

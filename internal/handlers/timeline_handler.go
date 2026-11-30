@@ -44,9 +44,11 @@ func SetupTimelineRoutes(router *gin.Engine, db *gorm.DB) {
 	tl.GET("/collections", GetTimelineCollections(db))
 	tl.GET("/collections/:id", GetTimelineCollection(db))
 
-	// Map Snapshot, Spatial Overlay Analysis & Tile Proxy
+	// Map Snapshot, Spatial Overlay Analysis, Geocoding & Tile Proxy
 	tl.GET("/map/layers", GetTimelineGeoLayers(db))
 	tl.GET("/map/snapshot", GetTimelineMapSnapshot(db))
+	tl.GET("/map/geocode", SearchTimelineMapLocations(db))
+	tl.GET("/map/reverse-geocode", ReverseGeocodeTimelinePoint(db))
 	tl.GET("/map/analysis/heatmap", AnalyzeTimelineHeatmap(db))
 	tl.GET("/map/analysis/polity/:feature_id", AnalyzeTimelinePolityTerritory(db))
 	tl.POST("/map/analysis/region", AnalyzeTimelineRegion(db))

@@ -681,43 +681,59 @@ type tileCacheEntry struct {
 }
 
 // ProxyTimelineMapTile godoc
-// @Summary 只读地图底图瓦片缓存代理
+// @Summary 只读地图底图与高程瓦片缓存代理
 // @Tags timeline
 // @Produce octet-stream
-// @Param style path string true "底图风格 relief / modern"
+// @Param style path string true "底图风格 satellite / satellite-labels / relief / physical / modern / terrain-dem"
 // @Param z path int true "缩放级别"
 // @Param x path int true "瓦片 X"
 // @Param y path int true "瓦片 Y"
 // @Success 200
 // @Router /api/v1/timeline/tiles/{style}/{z}/{x}/{y} [get]
 func ProxyTimelineMapTile() gin.HandlerFunc {
-	client := &http.Client{Timeout: 4 * time.Second}
+	client := &http.Client{Timeout: 5 * time.Second}
 	return func(c *gin.Context) {
 		style := strings.TrimSpace(c.Param("style"))
 		zStr := c.Param("z")
 		xStr := c.Param("x")
-		yStr := strings.TrimSuffix(c.Param("y"), ".png")
+		yStr := strings.TrimSpace(c.Param("y"))
+		for _, ext := range []string{".png", ".jpeg", ".jpg"} {
+			yStr = strings.TrimSuffix(yStr, ext)
+		}
 
 		z, zErr := strconv.Atoi(zStr)
 		x, xErr := strconv.Atoi(xStr)
 		y, yErr := strconv.Atoi(yStr)
-		if zErr != nil || xErr != nil || yErr != nil || z < 0 || z > 18 || x < 0 || y < 0 {
+		maxCoord := 1 << uint(max(0, min(z, 20)))
+		if zErr != nil || xErr != nil || yErr != nil || z < 0 || z > 19 || x < 0 || y < 0 || x >= maxCoord || y >= maxCoord {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的瓦片坐标"})
 			return
 		}
 
 		var upstream string
 		switch style {
+		case "satellite":
+			upstream = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x)
+		case "satellite-labels":
+			upstream = "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x)
 		case "relief":
-			upstream = "https://tile.opentopomap.org/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y) + ".png"
+			upstream = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x)
+		case "physical":
+			upstream = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x)
 		case "modern":
-			upstream = "https://basemaps.cartocdn.com/light_nolabels/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y) + ".png"
+			upstream = "https://basemaps.cartocdn.com/rastertiles/voyager/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y) + ".png"
+		case "terrain-dem":
+			if z > 15 {
+				c.Status(http.StatusNoContent)
+				return
+			}
+			upstream = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y) + ".png"
 		default:
 			c.Status(http.StatusNotFound)
 			return
 		}
 
-		cacheKey := style + "/" + zStr + "/" + xStr + "/" + yStr
+		cacheKey := style + "/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y)
 		tileProxyCache.mu.Lock()
 		cached, hit := tileProxyCache.entries[cacheKey]
 		tileProxyCache.mu.Unlock()
@@ -753,7 +769,7 @@ func ProxyTimelineMapTile() gin.HandlerFunc {
 			ct = "image/png"
 		}
 		tileProxyCache.mu.Lock()
-		if len(tileProxyCache.entries) > 512 {
+		if len(tileProxyCache.entries) > 2048 {
 			tileProxyCache.entries = make(map[string]tileCacheEntry)
 		}
 		tileProxyCache.entries[cacheKey] = tileCacheEntry{contentType: ct, data: body, expiresAt: time.Now().Add(24 * time.Hour)}
