@@ -60129,6 +60129,9 @@ const docTemplate = `{
                 "project_revision": {
                     "type": "integer"
                 },
+                "reasoning_effort": {
+                    "type": "string"
+                },
                 "source": {
                     "type": "string"
                 },
