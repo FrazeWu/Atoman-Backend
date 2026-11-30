@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -170,6 +171,7 @@ func DefaultSiteAccessMatrix() SiteAccessMatrix {
 			"music":    defaultAccessModule("music.submit", "music.review"),
 			"blog":     defaultAccessModule("post.create"),
 			"books":    defaultAccessModule("books.submit", "books.review", "books.publish_asset"),
+			"movies":   {Enabled: moviesRuntimeEnabled(), Features: map[string]bool{}},
 			"forum":    defaultAccessModule("topic.create", "category.request"),
 			"debate":   defaultAccessModule("debate.create", "argument.create"),
 			"timeline": defaultAccessModule("timeline.edit"),
@@ -198,6 +200,20 @@ func DefaultSiteAccessMatrix() SiteAccessMatrix {
 		},
 	}
 	return synchronizeForumCategoryRequest(matrix)
+}
+
+func moviesRuntimeEnabled() *bool {
+	enabled := os.Getenv("ATOMAN_MOVIES_ENABLED") == "true"
+	return &enabled
+}
+
+func enforceMoviesRuntimeGate(matrix SiteAccessMatrix) SiteAccessMatrix {
+	if !*moviesRuntimeEnabled() {
+		module := matrix.Modules["movies"]
+		module.Enabled = moviesRuntimeEnabled()
+		matrix.Modules["movies"] = module
+	}
+	return matrix
 }
 
 func defaultAccessModule(features ...string) SiteAccessModule {
@@ -261,7 +277,7 @@ func (s *SiteAccessService) loadUncached() (SiteAccessMatrix, error) {
 		}
 		loaded.Revision = setting.Revision
 		loaded.UpdatedAt = &setting.UpdatedAt
-		return loaded, nil
+		return enforceMoviesRuntimeGate(loaded), nil
 	}
 
 	var legacy legacySiteAccessMatrix
@@ -271,7 +287,7 @@ func (s *SiteAccessService) loadUncached() (SiteAccessMatrix, error) {
 	loaded := mergeStoredLegacySiteAccess(matrix, legacy)
 	loaded.Revision = setting.Revision
 	loaded.UpdatedAt = &setting.UpdatedAt
-	return loaded, nil
+	return enforceMoviesRuntimeGate(loaded), nil
 }
 
 func (s *SiteAccessService) Save(matrix SiteAccessMatrix) error {

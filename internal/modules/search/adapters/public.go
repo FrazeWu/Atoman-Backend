@@ -84,6 +84,14 @@ func (p *PublicProvider) Search(ctx context.Context, _ search.Viewer, req search
 		base = p.db.WithContext(ctx).Table("timeline_persons AS t").Select(`t.id::text AS id, t.name AS title, '' AS subtitle, COALESCE(t.bio,'') AS snippet, '' AS cover_url, '/timeline/person/' || t.id::text AS href, t.created_at, 'name' AS match_field`).Where("t.deleted_at IS NULL AND t.is_public = true")
 	case "timeline:event":
 		base = p.db.WithContext(ctx).Table("timeline_events AS t").Select(`t.id::text AS id, t.title, COALESCE(t.location,'') AS subtitle, COALESCE(t.description,'') AS snippet, '' AS cover_url, '/timeline?event=' || t.id::text AS href, t.event_date AS created_at, 'title' AS match_field`).Where("t.deleted_at IS NULL AND t.is_public = true")
+	case "movies:work":
+		base = p.db.WithContext(ctx).Table("movie_works AS m").Select(`m.id::text AS id, m.title, COALESCE(m.original_title,'') AS subtitle, COALESCE(m.description,'') AS snippet, COALESCE(m.poster_url,'') AS cover_url, '/movies/work/' || m.id::text AS href, m.created_at, 'title' AS match_field`).Where("m.deleted_at IS NULL AND m.lifecycle_status = 'active'")
+	case "movies:person":
+		base = p.db.WithContext(ctx).Table("movie_people AS m").Select(`m.id::text AS id, m.name AS title, COALESCE(m.original_name,'') AS subtitle, COALESCE(m.biography,'') AS snippet, COALESCE(m.portrait_url,'') AS cover_url, '/movies/person/' || m.id::text AS href, m.created_at, 'name' AS match_field`).Where("m.deleted_at IS NULL AND m.lifecycle_status = 'active'")
+	case "movies:list":
+		base = p.db.WithContext(ctx).Table("movie_lists AS m").Select(`m.id::text AS id, m.title, '' AS subtitle, COALESCE(m.description,'') AS snippet, '' AS cover_url, '/movies/list/' || m.id::text AS href, m.created_at, 'title' AS match_field`).Joins(`JOIN "Users" u ON u.uuid = m.user_id AND u.deleted_at IS NULL AND u.is_active = true`).Where("m.deleted_at IS NULL AND m.public = true")
+	case "movies:review":
+		base = p.db.WithContext(ctx).Table("content_entries AS m").Select(`m.id::text AS id, m.title, '' AS subtitle, COALESCE(m.summary,'') AS snippet, COALESCE(m.cover_url,'') AS cover_url, '/posts/post/' || m.id::text AS href, m.created_at, 'title' AS match_field`).Where("m.deleted_at IS NULL AND m.status = 'published' AND m.visibility = 'public' AND m.kind = 'blog'").Where("EXISTS (SELECT 1 FROM movie_content_reviews r JOIN movie_works w ON w.id = r.work_id AND w.deleted_at IS NULL AND w.lifecycle_status = 'active' WHERE r.deleted_at IS NULL AND r.content_id = m.id AND r.spoiler = false)")
 	case "users:user":
 		base = p.db.WithContext(ctx).Table(`"Users" AS u`).Select(`u.uuid::text AS id, COALESCE(NULLIF(u.display_name,''),u.username) AS title, '@' || u.username AS subtitle, COALESCE(u.bio,'') AS snippet, COALESCE(u.avatar_url,'') AS cover_url, '/users/' || u.username AS href, u.created_at, 'display_name' AS match_field`).
 			Joins("LEFT JOIN user_settings s ON s.user_id = u.uuid").Where("u.deleted_at IS NULL AND u.is_active = true AND COALESCE(s.private_profile, false) = false")
@@ -102,6 +110,10 @@ func (p *PublicProvider) Search(ctx context.Context, _ search.Viewer, req search
 			"debate:debate":   "(d.title ILIKE ? OR d.description ILIKE ? OR d.content ILIKE ?)",
 			"timeline:person": "(t.name ILIKE ? OR t.bio ILIKE ?)",
 			"timeline:event":  "(t.title ILIKE ? OR t.description ILIKE ? OR t.content ILIKE ? OR t.location ILIKE ?)",
+			"movies:work":     "(m.title ILIKE ? OR m.original_title ILIKE ? OR m.description ILIKE ? OR EXISTS (SELECT 1 FROM movie_aliases a WHERE a.work_id = m.id AND a.deleted_at IS NULL AND a.title ILIKE ?) OR m.id IN (SELECT work_id FROM movie_zhwiki_titles WHERE display_title ILIKE ? OR article_title ILIKE ?) OR m.id IN (SELECT work_id FROM movie_bangumi_matches WHERE match_status = 'work_match' AND chinese_title <> '' AND chinese_title ILIKE ?))",
+			"movies:person":   "(m.name ILIKE ? OR m.original_name ILIKE ?)",
+			"movies:list":     "(m.title ILIKE ? OR m.description ILIKE ?)",
+			"movies:review":   "(m.title ILIKE ? OR m.summary ILIKE ?)",
 			"users:user":      "(u.username ILIKE ? OR u.display_name ILIKE ? OR u.bio ILIKE ?)",
 		}[p.module+":"+req.Type]
 		n := strings.Count(fields, "?")

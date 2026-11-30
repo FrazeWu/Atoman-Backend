@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 
 	"atoman/internal/modules/blog"
 	"atoman/internal/modules/books"
@@ -46,6 +47,13 @@ func registerSearchRoutes(group *gin.RouterGroup, db *gorm.DB) {
 		adapters.NewPublicProvider(db, "debate", "辩题", adapters.PublicType("debate", "辩题", "title", "description", "content")),
 		adapters.NewPublicProvider(db, "timeline", "时间线", adapters.PublicType("person", "人物", "name", "bio"), adapters.PublicType("event", "事件", "title", "description", "content", "location")),
 		adapters.NewPublicProvider(db, "users", "用户", adapters.PublicType("user", "用户", "username", "display_name", "bio")),
+	}
+	if os.Getenv("ATOMAN_MOVIES_ENABLED") == "true" {
+		publicProviders = append(publicProviders, adapters.NewPublicProvider(db, "movies", "影视",
+			adapters.PublicType("work", "影视作品", "title", "original_title", "description"),
+			adapters.PublicType("person", "演职人员", "name", "original_name"),
+			adapters.PublicType("list", "片单", "title", "description"),
+			adapters.PublicType("review", "长评", "title", "summary")))
 	}
 	for _, provider := range publicProviders {
 		if err := registry.Register(provider); err != nil {
