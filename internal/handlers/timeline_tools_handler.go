@@ -13,6 +13,42 @@ import (
 	timelinecore "atoman/internal/timeline"
 )
 
+type eraConversionItemDTO struct {
+	InputYear    int                        `json:"input_year"`
+	Year         int                        `json:"year"`
+	YearLabel    string                     `json:"year_label"`
+	GanZhi       string                     `json:"ganzhi"`
+	Matches      []string                   `json:"matches"`
+	MatchDetails []timelinecore.RegnalMatch `json:"match_details,omitempty"`
+	MatchedBy    string                     `json:"matched_by,omitempty"`
+}
+
+func regnalMatchLabels(matches []timelinecore.RegnalMatch) []string {
+	labels := make([]string, 0, len(matches))
+	for _, m := range matches {
+		if strings.TrimSpace(m.Label) != "" {
+			labels = append(labels, m.Label)
+		}
+	}
+	return labels
+}
+
+func toEraConversionItemDTOs(items []timelinecore.EraConversionResult) []eraConversionItemDTO {
+	out := make([]eraConversionItemDTO, 0, len(items))
+	for _, item := range items {
+		out = append(out, eraConversionItemDTO{
+			InputYear:    item.Year,
+			Year:         item.Year,
+			YearLabel:    item.YearLabel,
+			GanZhi:       item.GanZhi,
+			Matches:      regnalMatchLabels(item.Matches),
+			MatchDetails: item.Matches,
+			MatchedBy:    item.MatchedBy,
+		})
+	}
+	return out
+}
+
 // ConvertTimelineEra godoc
 // @Summary 历法、诸侯纪年与干支纪年换算
 // @Tags timeline
@@ -30,7 +66,7 @@ func ConvertTimelineEra() gin.HandlerFunc {
 					c.JSON(http.StatusBadRequest, gin.H{"error": "历史纪年不存在公元 0 年，公元前 1 年后紧接公元 1 年"})
 					return
 				}
-				c.JSON(http.StatusOK, gin.H{"data": []timelinecore.EraConversionResult{timelinecore.LookupYearRegnalInfo(y)}})
+				c.JSON(http.StatusOK, gin.H{"data": toEraConversionItemDTOs([]timelinecore.EraConversionResult{timelinecore.LookupYearRegnalInfo(y)})})
 				return
 			}
 		}
@@ -42,7 +78,7 @@ func ConvertTimelineEra() gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"data": hits})
+		c.JSON(http.StatusOK, gin.H{"data": toEraConversionItemDTOs(hits)})
 	}
 }
 
@@ -112,7 +148,8 @@ func GetTimelineYearCrossSection(db *gorm.DB) gin.HandlerFunc {
 				"year":            year,
 				"year_label":      timelinecore.FormatYearCN(year),
 				"ganzhi":          regnal.GanZhi,
-				"regnal_notes":    regnal.Matches,
+				"regnal_notes":    regnalMatchLabels(regnal.Matches),
+				"regnal_details":  regnal.Matches,
 				"events":          timelineEventsFromModels(nearbyEvents),
 				"alive_persons":   alive,
 				"active_polities": activePolities,

@@ -431,11 +431,13 @@ func TestTimelineWikiMapPostGISAnalysisImportAndTools(t *testing.T) {
 	// 6. Toolkit endpoints: era-convert, year-cross-section, person-graph, recent-changes, backlinks
 	wEra := doWikiJSONReq(t, router, http.MethodGet, "/api/v1/timeline/tools/era-convert?query=%E9%B2%81%E5%83%96%E5%85%AC%E4%BA%8C%E5%8D%81%E5%85%AB%E5%B9%B4", "", "")
 	require.Equal(t, http.StatusOK, wEra.Code, wEra.Body.String())
-	require.Contains(t, wEra.Body.String(), "-632")
+	require.Contains(t, wEra.Body.String(), `"input_year":-632`)
+	require.Contains(t, wEra.Body.String(), `"鲁僖公二十八年"`)
 
 	wCross := doWikiJSONReq(t, router, http.MethodGet, "/api/v1/timeline/tools/year-cross-section?year=-632", "", "")
 	require.Equal(t, http.StatusOK, wCross.Code, wCross.Body.String())
 	require.Contains(t, wCross.Body.String(), "alive_persons")
+	require.Contains(t, wCross.Body.String(), `"regnal_notes":["周襄王二十年"`)
 
 	wGraph := doWikiJSONReq(t, router, http.MethodGet, "/api/v1/timeline/tools/person-graph", "", "")
 	require.Equal(t, http.StatusOK, wGraph.Code, wGraph.Body.String())

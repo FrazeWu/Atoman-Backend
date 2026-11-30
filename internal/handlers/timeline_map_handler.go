@@ -273,9 +273,10 @@ func GetTimelineMapSnapshot(db *gorm.DB) gin.HandlerFunc {
 			"data": gin.H{
 				"year":         year,
 				"year_label":   timelinecore.FormatYearCN(year),
-				"ganzhi":       regnalInfo.GanZhi,
-				"regnal_notes": regnalInfo.Matches,
-				"window":       window,
+				"ganzhi":         regnalInfo.GanZhi,
+				"regnal_notes":   regnalMatchLabels(regnalInfo.Matches),
+				"regnal_details": regnalInfo.Matches,
+				"window":         window,
 				"range_start":  minY,
 				"range_end":    maxY,
 				"layers":       layers,
