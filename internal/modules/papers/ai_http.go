@@ -30,7 +30,7 @@ func (h *handler) aiCapability(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true})
+	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true, "automatic_protocol": true})
 }
 
 // @Summary Request a read-only AI suggestion; no automatic manuscript mutation
@@ -211,7 +211,20 @@ func paperAIHTTPError(c *gin.Context, err error) {
 		if status >= 100 && status <= 599 {
 			details["upstream_status"] = status
 		}
-		log.Printf("papers.ai failure code=%s upstream_status=%d", app.Code, status)
+		protocol, _ := app.Details["wire_protocol"].(string)
+		switch protocol {
+		case wireChat, wireChatAlt, wireResponses, wireCodex:
+		default:
+			protocol = "unknown"
+		}
+		reason, _ := app.Details["provider_reason"].(string)
+		switch reason {
+		case "model_unavailable", "quota", "endpoint", "stream", "input", "instructions", "token_limit", "store", "parameter":
+			details["provider_reason"] = reason
+		default:
+			reason = "unknown"
+		}
+		log.Printf("papers.ai failure code=%s upstream_status=%d protocol=%s reason=%s", app.Code, status, protocol, reason)
 		httpx.Error(c, apperr.New(http.StatusFailedDependency, app.Code, "AI provider request failed", details))
 		return
 	}

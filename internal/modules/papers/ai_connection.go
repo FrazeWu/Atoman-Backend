@@ -53,10 +53,15 @@ func (s *Service) testAIConnection(ctx context.Context, user authctx.CurrentUser
 	call := s.aiTest
 	if call == nil {
 		call = func(ctx context.Context, base, model, key string) error {
-			return callPaperAIConnection(ctx, paperAIHTTPClient(), base, model, key)
+			client := paperAIHTTPClient()
+			_, err := paperAINegotiate(ctx, base, model, key, func(root, mode string) (bool, error) {
+				err := callPaperAIConnectionWithWire(ctx, client, root, model, key, mode)
+				return err == nil, err
+			})
+			return err
 		}
 	}
-	// Do not probe additional paths or retry potentially billable POSTs.
+	// Automatic protocol selection only retries explicit compatibility rejections.
 	if err := call(ctx, base, in.Model, in.APIKey); err != nil {
 		return empty, err
 	}
@@ -70,14 +75,22 @@ func (s *Service) testAIConnection(ctx context.Context, user authctx.CurrentUser
 }
 
 func callPaperAIConnection(ctx context.Context, client *http.Client, base, model, key string) error {
+	mode := wireChat
+	if strings.HasSuffix(base, "/responses") {
+		mode = wireResponses
+		base = strings.TrimSuffix(base, "/responses")
+	}
+	return callPaperAIConnectionWithWire(ctx, client, base, model, key, mode)
+}
+func callPaperAIConnectionWithWire(ctx context.Context, client *http.Client, base, model, key, mode string) error {
 	// The probe is independent of the project, user instruction, history, and
 	// manuscript. Return only a boolean, never upstream text or credentials.
-	if strings.HasSuffix(base, "/responses") {
-		_, err := callPaperAIResponses(ctx, client, base, model, key, "", "Reply with OK.", 512)
+	if mode == wireResponses || mode == wireCodex {
+		_, err := callPaperAIResponses(ctx, client, base+"/responses", model, key, "", "Reply with OK.", 512, mode)
 		return err
 	}
 	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "user", "content": "Reply with OK."}}}
-	payload[paperAIChatTokenField(base, model)] = 128
+	payload[paperAIWireTokenField(base, model, mode)] = 128
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return paperAIProviderError("papers.ai_invalid_request")
@@ -95,7 +108,7 @@ func callPaperAIConnection(ctx context.Context, client *http.Client, base, model
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return paperAIChatStatusError(res.StatusCode)
+		return paperAIWireStatusError(res, mode)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, (128<<10)+1))
 	if err != nil {
