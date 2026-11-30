@@ -3,12 +3,15 @@ package papers
 import (
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/httpx"
+	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/gin-gonic/gin"
 	"io"
 	"log"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // @Summary Check whether owner-initiated AI suggestions are available
@@ -30,7 +33,7 @@ func (h *handler) aiCapability(c *gin.Context) {
 		httpx.Error(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true, "automatic_protocol": true, "reasoning_effort": true})
+	httpx.OK(c, http.StatusOK, map[string]any{"enabled": paperAIEnabled(), "base_urls": paperAIBases(), "max_source_bytes": paperAISourceLimit, "max_context_bytes": paperAIContextLimit, "max_extra_files": paperAIExtraLimit, "max_history_turns": paperAIHistoryTurns, "max_history_bytes": paperAIHistoryBytes, "project_edits": true, "activity": true, "agent": paperAIIdentity(), "historical_changes": true, "custom_base_urls": paperAICustomBasesEnabled(), "model_discovery": true, "connection_test": true, "responses_api": true, "automatic_protocol": true, "reasoning_effort": true, "streaming_chat": true})
 }
 
 // @Summary Request a read-only AI suggestion; no automatic manuscript mutation
@@ -60,6 +63,10 @@ func (h *handler) aiSuggestion(c *gin.Context) {
 	var extra any
 	if dec.Decode(&extra) != io.EOF {
 		httpx.Error(c, paperAIInvalid())
+		return
+	}
+	if c.GetHeader("Accept") == "text/event-stream" && in.Task == "explain" {
+		h.streamAISuggestion(c, in, func(ctx context.Context) (paperAISuggestion, error) { return h.service.suggestAI(ctx, user, pid, in) })
 		return
 	}
 	out, err := h.service.suggestAI(c.Request.Context(), user, pid, in)
@@ -229,4 +236,77 @@ func paperAIHTTPError(c *gin.Context, err error) {
 		return
 	}
 	httpx.Error(c, err)
+}
+
+// Only start the stream after all normal owner/consent/revision checks have
+// passed and an upstream assistant delta is available. Errors before that
+// retain the ordinary JSON error envelope and HTTP status.
+func (h *handler) streamAISuggestion(c *gin.Context, in paperAIInput, call func(context.Context) (paperAISuggestion, error)) {
+	if !paperAIValidKey(in.APIKey) {
+		httpx.Error(c, paperAIInvalid())
+		return
+	}
+	started := false
+	ctx, cancel := context.WithCancel(c.Request.Context())
+	defer cancel()
+	// Extend the deadline only for this bounded request (existing 45/90s
+	// upstream deadline plus a small budget for final ownership checks).
+	controller := http.NewResponseController(c.Writer)
+	_ = controller.SetWriteDeadline(time.Now().Add(110 * time.Second))
+	defer controller.SetWriteDeadline(time.Time{})
+	send := func(event any) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		data, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		if !started {
+			c.Header("Content-Type", "text/event-stream; charset=utf-8")
+			c.Header("Cache-Control", "private, no-store, no-transform")
+			c.Header("X-Accel-Buffering", "no")
+			c.Status(http.StatusOK)
+			started = true
+		}
+		if _, err = fmt.Fprintf(c.Writer, "data: %s\n\n", data); err != nil {
+			cancel()
+			return err
+		}
+		if err = controller.Flush(); err != nil {
+			cancel()
+			return err
+		}
+		return nil
+	}
+	sink := &paperAIStreamSink{key: in.APIKey, send: func(delta string) error { return send(map[string]any{"type": "delta", "text": delta}) }}
+	out, err := call(context.WithValue(ctx, paperAIStreamKey{}, sink))
+	if err == nil {
+		_ = send(map[string]any{"type": "completed", "result": out})
+		return
+	}
+	if !started {
+		paperAIHTTPError(c, err)
+		return
+	}
+	app := apperr.FromError(err)
+	details := map[string]any{}
+	if status, ok := app.Details["upstream_status"].(int); ok && status >= 100 && status <= 599 {
+		details["upstream_status"] = status
+	}
+	if reason, ok := app.Details["provider_reason"].(string); ok {
+		switch reason {
+		case "model_unavailable", "quota", "endpoint", "stream", "input", "instructions", "token_limit", "store", "parameter", "reasoning":
+			details["provider_reason"] = reason
+		}
+	}
+	code := app.Code
+	if !strings.HasPrefix(code, "papers.") && !strings.HasPrefix(code, "auth.") {
+		code = "system.internal_error"
+	}
+	status := app.HTTPStatus
+	if status == 502 {
+		status = 424
+	}
+	_ = send(map[string]any{"type": "error", "status": status, "code": code, "details": details})
 }

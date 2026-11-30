@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -465,6 +466,9 @@ func (s *Service) suggestAI(ctx context.Context, user authctx.CurrentUser, pid u
 	}
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if in.Task != "explain" {
+		bounded = paperAIWithoutStream(bounded)
+	}
 	result, err := caller(bounded, base, in.Model, in.APIKey, prompt)
 	if err != nil {
 		return empty, err
@@ -539,7 +543,13 @@ func callPaperAI(ctx context.Context, base, model, key string, prompt paperAIPro
 		}
 	}
 	return paperAINegotiate(ctx, base, model, key, func(root, mode string) (paperAISuggestion, error) {
-		return callPaperAIWithWire(ctx, client, root, model, key, prompt, mode)
+		result, err := callPaperAIWithWire(ctx, client, root, model, key, prompt, mode)
+		// Retry the same protocol without streaming only on an explicit rejection
+		// before generation; never replay a partial response or a transport failure.
+		if sink := paperAIStream(ctx); err != nil && sink != nil && sink.text == "" && mode != wireCodex && paperAICompatibilityReason(err) == "stream" && ctx.Err() == nil {
+			return callPaperAIWithWire(paperAIWithoutStream(ctx), client, root, model, key, prompt, mode)
+		}
+		return result, err
 	})
 }
 func callPaperAIWithClient(ctx context.Context, client *http.Client, base, model, key string, prompt paperAIPrompt) (paperAISuggestion, error) {
@@ -572,7 +582,7 @@ func callPaperAIWithWire(ctx context.Context, client *http.Client, base, model, 
 		}
 		return response, err
 	}
-	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(data)}}}
+	payload := map[string]any{"model": model, "stream": paperAIStream(ctx) != nil, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(data)}}}
 	payload[paperAIWireTokenField(base, model, mode)] = 4096
 	if prompt.ReasoningEffort != "" {
 		payload["reasoning_effort"] = prompt.ReasoningEffort
@@ -588,6 +598,9 @@ func callPaperAIWithWire(ctx context.Context, client *http.Client, base, model, 
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if paperAIStream(ctx) != nil {
+		req.Header.Set("Accept", "text/event-stream, application/json")
+	}
 	res, err := client.Do(req)
 	// Never return upstream response bodies, URL errors, or credentials.
 	if err != nil {
@@ -596,6 +609,10 @@ func callPaperAIWithWire(ctx context.Context, client *http.Client, base, model, 
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return result, paperAIWireStatusError(res, mode)
+	}
+	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if media == "text/event-stream" && paperAIStream(ctx) != nil {
+		return paperAIChatSSE(ctx, res.Body, key)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, (512<<10)+1))
 	if err != nil {

@@ -1,7 +1,6 @@
 package papers
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -123,63 +122,43 @@ func paperAIWireStatusError(res *http.Response, protocol string) error {
 
 // Only accept a complete terminal response, not partial text deltas.
 func paperAICompletedSSE(ctx context.Context, body io.Reader) ([]byte, error) {
-	const limit = 2 << 20
-	reader := &io.LimitedReader{R: body, N: limit + 1}
-	scan := bufio.NewScanner(reader)
-	scan.Buffer(make([]byte, 8192), 512<<10)
-	var data bytes.Buffer
-	for scan.Scan() {
-		if ctx.Err() != nil {
-			return nil, paperAITransportError(ctx.Err())
-		}
-		line := scan.Text()
-		if strings.HasPrefix(line, "data:") {
-			if data.Len() > 0 {
-				data.WriteByte('\n')
-			}
-			data.WriteString(strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
-			if data.Len() > 512<<10 {
-				return nil, paperAIProviderError("papers.ai_invalid_response")
-			}
-			continue
-		}
-		if line != "" || data.Len() == 0 {
-			continue
-		}
-		raw := data.String()
-		data.Reset()
+	var completed json.RawMessage
+	err := paperAIReadSSE(ctx, body, func(raw string) (bool, error) {
 		if raw == "[DONE]" {
-			break
+			return false, paperAIProviderError("papers.ai_incomplete_response")
 		}
 		var event struct {
 			Type     string          `json:"type"`
 			Response json.RawMessage `json:"response"`
+			Delta    string          `json:"delta"`
 		}
 		if json.Unmarshal([]byte(raw), &event) != nil {
-			return nil, paperAIProviderError("papers.ai_invalid_response")
+			return false, paperAIProviderError("papers.ai_invalid_response")
 		}
 		switch event.Type {
-		case "response.completed":
-			if reader.N <= 0 || len(event.Response) == 0 {
-				return nil, paperAIProviderError("papers.ai_invalid_response")
+		case "response.output_text.delta":
+			if sink := paperAIStream(ctx); sink != nil {
+				if err := sink.add(event.Delta); err != nil {
+					return false, err
+				}
 			}
-			return event.Response, nil
+		case "response.completed":
+			if len(event.Response) == 0 {
+				return false, paperAIProviderError("papers.ai_invalid_response")
+			}
+			completed = event.Response
+			return true, nil
 		case "response.failed", "response.incomplete", "response.cancelled", "error":
-			return nil, paperAIProviderError("papers.ai_incomplete_response")
+			return false, paperAIProviderError("papers.ai_incomplete_response")
 		}
-	}
-	if ctx.Err() != nil {
-		return nil, paperAITransportError(ctx.Err())
-	}
-	if reader.N <= 0 {
-		return nil, paperAIProviderError("papers.ai_invalid_response")
-	}
-	return nil, paperAIProviderError("papers.ai_incomplete_response")
+		return false, nil
+	})
+	return completed, err
 }
 
 func callPaperAIResponses(ctx context.Context, client *http.Client, endpoint, model, key, instructions, input string, maxTokens int, mode string, efforts ...string) (paperAISuggestion, error) {
 	var result paperAISuggestion
-	payload := map[string]any{"model": model, "input": input, "max_output_tokens": maxTokens, "stream": false, "store": false}
+	payload := map[string]any{"model": model, "input": input, "max_output_tokens": maxTokens, "stream": paperAIStream(ctx) != nil, "store": false}
 	if mode == wireCodex {
 		if instructions == "" {
 			instructions = "Respond briefly to the user's message."
@@ -205,7 +184,7 @@ func callPaperAIResponses(ctx context.Context, client *http.Client, endpoint, mo
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	if mode == wireCodex {
+	if mode == wireCodex || paperAIStream(ctx) != nil {
 		req.Header.Set("Accept", "text/event-stream, application/json")
 	}
 	res, err := client.Do(req)
