@@ -12,7 +12,7 @@ type MovieBangumiMatch struct {
 	BangumiID         int64     `json:"-" gorm:"primaryKey;autoIncrement:false"`
 	WorkID            uuid.UUID `json:"-" gorm:"type:uuid;not null;index:idx_movie_bangumi_work"`
 	Work              MovieWork `json:"-" gorm:"foreignKey:WorkID;constraint:OnDelete:RESTRICT"`
-	QID               string    `json:"-" gorm:"not null"`
+	QID               string    `json:"-" gorm:"column:qid;not null"`
 	Kind              string    `json:"-" gorm:"type:varchar(8);not null;check:chk_movie_bangumi_kind,kind IN ('movie','tv')"`
 	MatchStatus       string    `json:"-" gorm:"not null;index:idx_movie_bangumi_status;check:chk_movie_bangumi_status,match_status IN ('work_match','series_reference','review')"`
 	MatchReason       string    `json:"-" gorm:"not null"`

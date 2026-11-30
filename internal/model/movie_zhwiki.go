@@ -9,7 +9,7 @@ import (
 type MovieZhWikiTitle struct {
 	WorkID        uuid.UUID `json:"-" gorm:"type:uuid;primaryKey"`
 	Work          MovieWork `json:"-" gorm:"foreignKey:WorkID;constraint:OnDelete:RESTRICT"`
-	QID           string    `json:"-" gorm:"not null;unique"`
+	QID           string    `json:"-" gorm:"column:qid;not null;unique"`
 	PageID        int64     `json:"-" gorm:"not null;unique;check:chk_movie_zhwiki_page,page_id>0"`
 	ArticleTitle  string    `json:"-" gorm:"not null"`
 	DisplayTitle  string    `json:"-" gorm:"not null"`
