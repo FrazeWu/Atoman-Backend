@@ -46,35 +46,10 @@ type BookRatingRankingResult struct {
 // Aggregate in SQL before paginating. An inactive/deleted account's vote is
 // retained privately but excluded from both the denominator and the ranking.
 func bookWeightedRatingQuery(db *gorm.DB) *gorm.DB {
-	votes := db.Table("book_ratings AS r").
-		Joins(`JOIN "Users" AS u ON u.uuid = r.user_id AND u.is_active = true AND u.deleted_at IS NULL`).
-		Where("r.deleted_at IS NULL AND r.score BETWEEN ? AND ?", ratingpolicy.MinimumScore, ratingpolicy.MaximumScore)
-	weight := "CAST(? AS double precision)"
-	args := []any{reputation.InitialQuality / 100}
-	// This also allows isolated catalog deployments/tests before reputation is enabled.
-	// Avoid querying absent tables inside a transaction: PostgreSQL would abort it.
-	if db.Migrator().HasTable(&model.ReputationRun{}) && db.Migrator().HasTable(&model.UserReputationSnapshot{}) {
-		latest := db.Model(&model.ReputationRun{}).Select("id").
-			Where("status = ? AND published_at IS NOT NULL", model.ReputationRunPublished).
-			Order("published_at DESC, id DESC").Limit(1)
-		votes = votes.Joins("LEFT JOIN user_reputation_snapshots AS reputation ON reputation.user_id = r.user_id AND reputation.run_id = (?) AND reputation.deleted_at IS NULL", latest)
-		weight = "LEAST(1.0, GREATEST(0.0, COALESCE(reputation.evaluation_weight, ?)))"
-	}
-	votes = votes.Select("r.work_id, r.score, "+weight+" AS evaluation_weight", args...)
-	return db.Table("(?) AS votes", votes).Select(`votes.work_id,
-AVG(votes.score) AS rating_score, COUNT(*) AS rating_count,
-SUM(votes.score * votes.evaluation_weight) / NULLIF(SUM(votes.evaluation_weight), 0) AS weighted_rating_score`).
-		Group("votes.work_id")
+	return reputation.CatalogWeightedRatingQuery(db, reputation.CatalogRatingBooks)
 }
-
 func finishBookWorkRating(dto *BookWorkRatingDTO) {
-	dto.MinimumRatingCount = bookMinimumRatingCount
-	dto.RatingActive = dto.RatingCount >= bookMinimumRatingCount && dto.WeightedRatingScore != nil
-	dto.RatingScore = ratingpolicy.RoundAverage(dto.RatingScore)
-	if dto.WeightedRatingScore != nil {
-		score := ratingpolicy.RoundAverage(*dto.WeightedRatingScore)
-		dto.WeightedRatingScore = &score
-	}
+	dto.RatingScore, dto.WeightedRatingScore, dto.RatingActive, dto.MinimumRatingCount = reputation.FinishCatalogRating(dto.RatingScore, dto.WeightedRatingScore, dto.RatingCount)
 }
 
 func loadBookWorkRating(db *gorm.DB, workID uuid.UUID, viewerID *uuid.UUID) (BookWorkRatingDTO, error) {

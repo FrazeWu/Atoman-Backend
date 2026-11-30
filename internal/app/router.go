@@ -21,6 +21,7 @@ import (
 	"atoman/internal/modules/forum_moderation"
 	"atoman/internal/modules/lifecycle"
 	"atoman/internal/modules/mail"
+	"atoman/internal/modules/movies"
 	"atoman/internal/modules/music"
 	"atoman/internal/modules/notification"
 	"atoman/internal/modules/papers"
@@ -75,6 +76,23 @@ func RegisterV1Routes(
 	blogService := blog.NewService(db).WithExportAssetReader(blog.NewS3ExportAssetReader(s3Client))
 	blog.RegisterRoutes(group.Group("/blog"), blogService)
 	books.RegisterRoutes(group.Group("/books"), bookService)
+	// The catalog remains opt-in until the rest of the module is ready.
+	if os.Getenv("ATOMAN_MOVIES_ENABLED") == "true" {
+		moviesGroup := group.Group("/movies")
+		moviesGroup.Use(func(c *gin.Context) {
+			enabled, err := service.NewSiteAccessService(db.WithContext(c.Request.Context())).IsModuleEnabled("movies")
+			if err != nil {
+				c.AbortWithStatus(http.StatusServiceUnavailable)
+				return
+			}
+			if !enabled {
+				c.AbortWithStatus(http.StatusNotFound)
+				return
+			}
+			c.Next()
+		})
+		movies.RegisterRoutes(moviesGroup, movies.NewService(db))
+	}
 	mail.RegisterAccountRoutes(group.Group("/mail"), db)
 	shortnote.RegisterRoutes(group.Group("/short-notes"), shortnote.NewService(db, refService))
 	feed.RegisterRoutes(group.Group("/feed"), feedService)
