@@ -82,6 +82,31 @@ func TestPapersHTTPRequiresInviteAndOwnership(t *testing.T) {
 	router.ServeHTTP(conditionalResp, conditionalReq)
 	require.Equal(t, http.StatusNotModified, conditionalResp.Code)
 	require.Empty(t, conditionalResp.Body.Len())
+	// A save/create in another file changes the project head, even when this
+	// file's source and revision are unchanged.
+	require.Equal(t, http.StatusCreated, request("POST", path+"/files", `{"path":"second.tex","content":"Synthetic second file"}`, ownerToken).Code)
+	conditionalGet := func(tag, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, filePath, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("If-None-Match", tag)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	fresh := conditionalGet(etag, ownerToken)
+	require.Equal(t, http.StatusOK, fresh.Code, fresh.Body.String())
+	require.NotEqual(t, etag, fresh.Header().Get("ETag"))
+	var oldEnvelope, newEnvelope struct{ Data model.PaperFile }
+	require.NoError(t, json.Unmarshal(firstFile.Body.Bytes(), &oldEnvelope))
+	require.NoError(t, json.Unmarshal(fresh.Body.Bytes(), &newEnvelope))
+	require.Equal(t, oldEnvelope.Data.Content, newEnvelope.Data.Content)
+	require.Equal(t, oldEnvelope.Data.Revision, newEnvelope.Data.Revision)
+	require.Equal(t, oldEnvelope.Data.SHA256, newEnvelope.Data.SHA256)
+	require.Equal(t, oldEnvelope.Data.ProjectHeadRevision+1, newEnvelope.Data.ProjectHeadRevision)
+	// A legacy digest-only validator must never recover stale envelope metadata.
+	require.Equal(t, http.StatusOK, conditionalGet(`"`+newEnvelope.Data.SHA256+`"`, ownerToken).Code)
+	require.Equal(t, http.StatusNotModified, conditionalGet(fresh.Header().Get("ETag"), ownerToken).Code)
+	require.Equal(t, http.StatusNotFound, conditionalGet(fresh.Header().Get("ETag"), otherToken).Code)
 
 	batchFiles := request("GET", path+"/files?include=content", "", ownerToken)
 	require.Equal(t, http.StatusOK, batchFiles.Code)
