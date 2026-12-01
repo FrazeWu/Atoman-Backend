@@ -38977,6 +38977,47 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/timeline/map/geocode": {
+            "get": {
+                "description": "支持按古地名、今地名、现代省市县及自然地标名称检索精确经纬度。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "联合检索古今地名与全球地理坐标",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "地点关键字",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "返回条数上限",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/timeline/map/layers": {
             "get": {
                 "produces": [
@@ -38991,6 +39032,48 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/timeline/map/reverse-geocode": {
+            "get": {
+                "description": "输入球面点击或输入的经纬度，返回现代行政区划名称与最近收录的古今地名。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timeline"
+                ],
+                "summary": "根据经纬度反查现代地名与邻近古地名",
+                "parameters": [
+                    {
+                        "type": "number",
+                        "description": "纬度",
+                        "name": "lat",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "经度",
+                        "name": "lng",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TimelineDataResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -40025,11 +40108,11 @@ const docTemplate = `{
                 "tags": [
                     "timeline"
                 ],
-                "summary": "只读地图底图瓦片缓存代理",
+                "summary": "只读地图底图与高程瓦片缓存代理",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "底图风格 relief / modern",
+                        "description": "底图风格 satellite / satellite-labels / relief / physical / modern / terrain-dem",
                         "name": "style",
                         "in": "path",
                         "required": true
