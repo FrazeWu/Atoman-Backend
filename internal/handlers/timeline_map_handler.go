@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -667,17 +669,190 @@ func AdminImportTimelineGeoLayer(db *gorm.DB) gin.HandlerFunc {
 }
 
 // Read-only bounded in-memory tile cache proxy (strictly allowlisted tiles).
-var tileProxyCache = struct {
-	mu      sync.Mutex
-	entries map[string]tileCacheEntry
-}{
-	entries: make(map[string]tileCacheEntry),
-}
+const (
+	tileCacheMaxEntries = 4096
+	tileCacheTTL        = 24 * time.Hour
+	tileCacheControl    = "public, max-age=604800, s-maxage=2592000, stale-while-revalidate=86400"
+)
 
 type tileCacheEntry struct {
 	contentType string
 	data        []byte
 	expiresAt   time.Time
+}
+
+type tileInflightCall struct {
+	done  chan struct{}
+	entry tileCacheEntry
+	ok    bool
+}
+
+var tileProxyCache = struct {
+	mu       sync.Mutex
+	entries  map[string]tileCacheEntry
+	inflight map[string]*tileInflightCall
+}{
+	entries:  make(map[string]tileCacheEntry),
+	inflight: make(map[string]*tileInflightCall),
+}
+
+var (
+	tileProxyHTTPClient = &http.Client{
+		Timeout: 8 * time.Second,
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			MaxIdleConns:          128,
+			MaxIdleConnsPerHost:   64,
+			MaxConnsPerHost:       64,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   5 * time.Second,
+			ResponseHeaderTimeout: 6 * time.Second,
+			ForceAttemptHTTP2:     true,
+		},
+	}
+	tileWarmupOnce sync.Once
+)
+
+func buildTileUpstreamURL(style string, z, x, y int) (string, int) {
+	switch style {
+	case "satellite":
+		return "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x), http.StatusOK
+	case "satellite-labels":
+		return "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x), http.StatusOK
+	case "relief":
+		return "https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x), http.StatusOK
+	case "physical":
+		return "https://services.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x), http.StatusOK
+	case "modern":
+		return "https://basemaps.cartocdn.com/rastertiles/voyager/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y) + ".png", http.StatusOK
+	case "terrain-dem":
+		if z > 15 {
+			return "", http.StatusNoContent
+		}
+		return "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y) + ".png", http.StatusOK
+	default:
+		return "", http.StatusNotFound
+	}
+}
+
+func fetchOrCacheTimelineTile(ctx context.Context, cacheKey, upstream string) (tileCacheEntry, bool) {
+	now := time.Now()
+	tileProxyCache.mu.Lock()
+	if cached, hit := tileProxyCache.entries[cacheKey]; hit && now.Before(cached.expiresAt) {
+		tileProxyCache.mu.Unlock()
+		return cached, true
+	}
+	if call, running := tileProxyCache.inflight[cacheKey]; running {
+		tileProxyCache.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.entry, call.ok
+		case <-ctx.Done():
+			return tileCacheEntry{}, false
+		}
+	}
+	call := &tileInflightCall{done: make(chan struct{})}
+	tileProxyCache.inflight[cacheKey] = call
+	tileProxyCache.mu.Unlock()
+
+	defer func() {
+		tileProxyCache.mu.Lock()
+		delete(tileProxyCache.inflight, cacheKey)
+		tileProxyCache.mu.Unlock()
+		close(call.done)
+	}()
+
+	fetchCtx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, upstream, nil)
+	if err != nil {
+		return tileCacheEntry{}, false
+	}
+	req.Header.Set("User-Agent", "AtomanTimelineAtlas/1.0")
+	resp, err := tileProxyHTTPClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		return tileCacheEntry{}, false
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	if err != nil || len(body) == 0 {
+		return tileCacheEntry{}, false
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "image/png"
+	}
+	entry := tileCacheEntry{
+		contentType: ct,
+		data:        body,
+		expiresAt:   time.Now().Add(tileCacheTTL),
+	}
+
+	tileProxyCache.mu.Lock()
+	if len(tileProxyCache.entries) >= tileCacheMaxEntries {
+		evictNow := time.Now()
+		removed := 0
+		for k, v := range tileProxyCache.entries {
+			if evictNow.After(v.expiresAt) || removed < tileCacheMaxEntries/4 {
+				delete(tileProxyCache.entries, k)
+				removed++
+			}
+		}
+	}
+	tileProxyCache.entries[cacheKey] = entry
+	tileProxyCache.mu.Unlock()
+
+	call.entry = entry
+	call.ok = true
+	return entry, true
+}
+
+func startTimelineTileWarmup() {
+	if os.Getenv("ATOMAN_DISABLE_TILE_WARMUP") == "1" || os.Getenv("GO_ENV") == "test" {
+		return
+	}
+	tileWarmupOnce.Do(func() {
+		go func() {
+			type tileCoord struct {
+				style   string
+				z, x, y int
+			}
+			var targets []tileCoord
+			// Global overview satellite tiles z=0..2 (1 + 4 + 16 = 21 tiles)
+			for z := 0; z <= 2; z++ {
+				n := 1 << uint(z)
+				for x := 0; x < n; x++ {
+					for y := 0; y < n; y++ {
+						targets = append(targets, tileCoord{"satellite", z, x, y})
+					}
+				}
+			}
+			// Core East Asia satellite & reference labels at z=3 (18 tiles)
+			for x := 5; x <= 7; x++ {
+				for y := 2; y <= 4; y++ {
+					targets = append(targets, tileCoord{"satellite", 3, x, y})
+					targets = append(targets, tileCoord{"satellite-labels", 3, x, y})
+				}
+			}
+
+			sem := make(chan struct{}, 6)
+			for _, t := range targets {
+				upstream, status := buildTileUpstreamURL(t.style, t.z, t.x, t.y)
+				if status != http.StatusOK || upstream == "" {
+					continue
+				}
+				cacheKey := t.style + "/" + strconv.Itoa(t.z) + "/" + strconv.Itoa(t.x) + "/" + strconv.Itoa(t.y)
+				sem <- struct{}{}
+				go func(k, u string) {
+					defer func() { <-sem }()
+					_, _ = fetchOrCacheTimelineTile(context.Background(), k, u)
+				}(cacheKey, upstream)
+			}
+		}()
+	})
 }
 
 // ProxyTimelineMapTile godoc
@@ -691,7 +866,7 @@ type tileCacheEntry struct {
 // @Success 200
 // @Router /api/v1/timeline/tiles/{style}/{z}/{x}/{y} [get]
 func ProxyTimelineMapTile() gin.HandlerFunc {
-	client := &http.Client{Timeout: 5 * time.Second}
+	startTimelineTileWarmup()
 	return func(c *gin.Context) {
 		style := strings.TrimSpace(c.Param("style"))
 		zStr := c.Param("z")
@@ -710,72 +885,30 @@ func ProxyTimelineMapTile() gin.HandlerFunc {
 			return
 		}
 
-		var upstream string
-		switch style {
-		case "satellite":
-			upstream = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x)
-		case "satellite-labels":
-			upstream = "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x)
-		case "relief":
-			upstream = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x)
-		case "physical":
-			upstream = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/" + strconv.Itoa(z) + "/" + strconv.Itoa(y) + "/" + strconv.Itoa(x)
-		case "modern":
-			upstream = "https://basemaps.cartocdn.com/rastertiles/voyager/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y) + ".png"
-		case "terrain-dem":
-			if z > 15 {
-				c.Status(http.StatusNoContent)
-				return
-			}
-			upstream = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y) + ".png"
-		default:
-			c.Status(http.StatusNotFound)
+		upstream, status := buildTileUpstreamURL(style, z, x, y)
+		if status != http.StatusOK || upstream == "" {
+			c.Status(status)
 			return
 		}
 
 		cacheKey := style + "/" + strconv.Itoa(z) + "/" + strconv.Itoa(x) + "/" + strconv.Itoa(y)
-		tileProxyCache.mu.Lock()
-		cached, hit := tileProxyCache.entries[cacheKey]
-		tileProxyCache.mu.Unlock()
-		if hit && time.Now().Before(cached.expiresAt) {
-			c.Header("Cache-Control", "public, max-age=86400")
-			c.Data(http.StatusOK, cached.contentType, cached.data)
+		etag := `"` + cacheKey + `"`
+		if strings.TrimSpace(c.GetHeader("If-None-Match")) == etag {
+			c.Header("Cache-Control", tileCacheControl)
+			c.Header("ETag", etag)
+			c.Status(http.StatusNotModified)
 			return
 		}
 
-		req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, upstream, nil)
-		if err != nil {
-			c.Status(http.StatusNoContent)
-			return
-		}
-		req.Header.Set("User-Agent", "AtomanTimelineAtlas/1.0")
-		resp, err := client.Do(req)
-		if err != nil || resp.StatusCode != http.StatusOK {
-			if resp != nil {
-				_ = resp.Body.Close()
-			}
+		entry, ok := fetchOrCacheTimelineTile(c.Request.Context(), cacheKey, upstream)
+		if !ok {
 			// Graceful fallback so offline/restricted networks never treat missing external raster tiles as hard page errors.
 			c.Status(http.StatusNoContent)
 			return
 		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
-		if err != nil || len(body) == 0 {
-			c.Status(http.StatusNoContent)
-			return
-		}
-		ct := resp.Header.Get("Content-Type")
-		if ct == "" {
-			ct = "image/png"
-		}
-		tileProxyCache.mu.Lock()
-		if len(tileProxyCache.entries) > 2048 {
-			tileProxyCache.entries = make(map[string]tileCacheEntry)
-		}
-		tileProxyCache.entries[cacheKey] = tileCacheEntry{contentType: ct, data: body, expiresAt: time.Now().Add(24 * time.Hour)}
-		tileProxyCache.mu.Unlock()
 
-		c.Header("Cache-Control", "public, max-age=86400")
-		c.Data(http.StatusOK, ct, body)
+		c.Header("Cache-Control", tileCacheControl)
+		c.Header("ETag", etag)
+		c.Data(http.StatusOK, entry.contentType, entry.data)
 	}
 }
