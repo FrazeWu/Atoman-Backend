@@ -7,24 +7,33 @@ import (
 	"time"
 )
 
-func TestStartPeriodicLifecycleWorkerStopsAfterCancellation(t *testing.T) {
+func TestStartPeriodicLifecycleWorkerRecoversFromPanic(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	var calls atomic.Int32
-	done := startPeriodicLifecycleWorker(ctx, 5*time.Millisecond, func() { calls.Add(1) })
+	defer cancel()
 
-	deadline := time.After(time.Second)
-	for calls.Load() == 0 {
-		select {
-		case <-deadline:
-			t.Fatal("worker did not run")
-		default:
-			time.Sleep(time.Millisecond)
+	var calls atomic.Int32
+	recoveredTwice := make(chan struct{})
+
+	done := startPeriodicLifecycleWorker(ctx, 5*time.Millisecond, func() {
+		n := calls.Add(1)
+		if n == 1 {
+			panic("simulated lifecycle panic")
 		}
+		if n == 2 {
+			close(recoveredTwice)
+		}
+	})
+
+	select {
+	case <-recoveredTwice:
+	case <-time.After(time.Second):
+		t.Fatalf("expected lifecycle worker to continue after panic recovery (calls=%d)", calls.Load())
 	}
+
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("worker did not stop")
+		t.Fatal("expected lifecycle worker goroutine to exit on context cancel")
 	}
 }

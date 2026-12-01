@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"runtime/debug"
 	"time"
 
 	"gorm.io/gorm"
@@ -31,11 +32,20 @@ func StartWorker(ctx context.Context, db *gorm.DB) <-chan struct{} {
 	return startPeriodicLifecycleWorker(ctx, 30*time.Second, run)
 }
 
+func runLifecycleSafely(fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("content lifecycle worker panic recovered: %v\n%s", r, debug.Stack())
+		}
+	}()
+	fn()
+}
+
 func startPeriodicLifecycleWorker(ctx context.Context, interval time.Duration, run func()) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		run()
+		runLifecycleSafely(run)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -43,7 +53,7 @@ func startPeriodicLifecycleWorker(ctx context.Context, interval time.Duration, r
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				run()
+				runLifecycleSafely(run)
 			}
 		}
 	}()

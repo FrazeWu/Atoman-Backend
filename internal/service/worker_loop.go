@@ -2,8 +2,19 @@ package service
 
 import (
 	"context"
+	"log"
+	"runtime/debug"
 	"time"
 )
+
+func runPeriodicSafely(fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("periodic worker panic recovered: %v\n%s", r, debug.Stack())
+		}
+	}()
+	fn()
+}
 
 func startPeriodicWorker(ctx context.Context, startupDelay time.Duration, interval time.Duration, run func()) <-chan struct{} {
 	done := make(chan struct{})
@@ -17,7 +28,7 @@ func startPeriodicWorker(ctx context.Context, startupDelay time.Duration, interv
 		case <-timer.C:
 		}
 
-		run()
+		runPeriodicSafely(run)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -25,7 +36,7 @@ func startPeriodicWorker(ctx context.Context, startupDelay time.Duration, interv
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				run()
+				runPeriodicSafely(run)
 			}
 		}
 	}()

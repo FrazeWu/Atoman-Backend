@@ -334,7 +334,7 @@ func GetTimelineBacklinks(db *gorm.DB) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "请提供有效的引用类型与资源编号"})
 			return
 		}
-		if !db.Migrator().HasTable(&model.ContentReference{}) {
+		if !model.HasTableCached(db, &model.ContentReference{}) {
 			c.JSON(http.StatusOK, gin.H{"data": []any{}})
 			return
 		}
@@ -353,6 +353,8 @@ func GetTimelineBacklinks(db *gorm.DB) gin.HandlerFunc {
 			Path       string    `json:"path"`
 			CreatedAt  any       `json:"created_at"`
 		}
+		hasContentEntries := model.HasTableCached(db, &model.ContentEntry{})
+		hasShortNotes := model.HasTableCached(db, &model.ShortNote{})
 		out := make([]backlinkItem, 0, len(refs))
 		seen := map[string]bool{}
 		for _, r := range refs {
@@ -368,44 +370,56 @@ func GetTimelineBacklinks(db *gorm.DB) gin.HandlerFunc {
 				Title:      r.SourceType,
 				CreatedAt:  r.CreatedAt,
 			}
+			visible := false
 			switch r.SourceType {
 			case "post":
 				var entry model.ContentEntry
-				if db.Migrator().HasTable(&model.ContentEntry{}) && db.Select("title").First(&entry, "id = ?", r.SourceID).Error == nil {
+				var post model.Post
+				if hasContentEntries && db.Select("title").First(&entry, "id = ? AND status = ? AND COALESCE(visibility, '') IN ('', 'public')", r.SourceID, "published").Error == nil {
 					item.Title = entry.Title
 					item.Module = "博客"
 					item.Path = "/blog/post/" + r.SourceID.String()
-				} else {
-					var post model.Post
-					if err := db.Select("title").First(&post, "id = ?", r.SourceID).Error; err == nil {
-						item.Title = post.Title
-						item.Module = "博客"
-						item.Path = "/blog/post/" + r.SourceID.String()
-					}
+					visible = true
+				} else if db.Select("title").First(&post, "id = ? AND status = ? AND COALESCE(visibility, '') IN ('', 'public')", r.SourceID, "published").Error == nil {
+					item.Title = post.Title
+					item.Module = "博客"
+					item.Path = "/blog/post/" + r.SourceID.String()
+					visible = true
 				}
 			case "short_note":
-				item.Title = "短记讨论"
-				item.Module = "博客短记"
-				item.Path = "/blog/posts/notes/" + r.SourceID.String()
+				if hasShortNotes {
+					var note model.ShortNote
+					if db.Select("id").First(&note, "id = ?", r.SourceID).Error == nil {
+						item.Title = "短记讨论"
+						item.Module = "博客短记"
+						item.Path = "/blog/posts/notes/" + r.SourceID.String()
+						visible = true
+					}
+				}
 			case "thread":
 				var topic model.ForumTopic
-				if err := db.Select("title").First(&topic, "id = ?", r.SourceID).Error; err == nil {
+				if db.Select("title").First(&topic, "id = ?", r.SourceID).Error == nil {
 					item.Title = topic.Title
 					item.Module = "论坛"
 					item.Path = "/forum/topic/" + r.SourceID.String()
+					visible = true
 				}
 			case "debate":
 				var deb model.Debate
-				if err := db.Select("title").First(&deb, "id = ?", r.SourceID).Error; err == nil {
+				if db.Select("title").First(&deb, "id = ? AND status IN ?", r.SourceID, []string{model.DebateStatusActive, model.DebateStatusArchived}).Error == nil {
 					item.Title = deb.Title
 					item.Module = "辩论"
 					item.Path = "/debate/" + r.SourceID.String()
+					visible = true
 				}
 			case "comment":
 				item.Title = "评论讨论"
 				item.Module = "评论"
+				visible = true
 			}
-			out = append(out, item)
+			if visible {
+				out = append(out, item)
+			}
 		}
 		c.JSON(http.StatusOK, gin.H{"data": out})
 	}

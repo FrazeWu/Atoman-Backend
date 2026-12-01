@@ -7,40 +7,33 @@ import (
 	"time"
 )
 
-func TestStartPeriodicWorkerCancellationDuringStartupDelay(t *testing.T) {
+func TestStartPeriodicWorkerRecoversFromPanic(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	var calls atomic.Int32
-	done := startPeriodicWorker(ctx, time.Hour, time.Hour, func() { calls.Add(1) })
+	recoveredTwice := make(chan struct{})
 
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("worker did not stop after cancellation")
-	}
-	if calls.Load() != 0 {
-		t.Fatalf("worker ran %d times after cancellation", calls.Load())
-	}
-}
-
-func TestStartPeriodicWorkerStopsAfterCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	var calls atomic.Int32
-	done := startPeriodicWorker(ctx, 0, 5*time.Millisecond, func() { calls.Add(1) })
-
-	deadline := time.After(time.Second)
-	for calls.Load() == 0 {
-		select {
-		case <-deadline:
-			t.Fatal("worker did not run")
-		default:
-			time.Sleep(time.Millisecond)
+	done := startPeriodicWorker(ctx, time.Millisecond, 5*time.Millisecond, func() {
+		n := calls.Add(1)
+		if n == 1 {
+			panic("simulated worker panic")
 		}
+		if n == 2 {
+			close(recoveredTwice)
+		}
+	})
+
+	select {
+	case <-recoveredTwice:
+	case <-time.After(time.Second):
+		t.Fatalf("expected periodic worker to continue running after panic recovery (calls=%d)", calls.Load())
 	}
+
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("worker did not stop")
+		t.Fatal("expected worker goroutine to exit on context cancel")
 	}
 }

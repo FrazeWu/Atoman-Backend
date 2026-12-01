@@ -287,3 +287,108 @@ func TestTimelineDatabaseFailuresReturnServerErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestTimelineBacklinksHideNonPublicSources(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := testdb.Open(t)
+	testdb.Migrate(t, db,
+		&model.User{},
+		&model.TimelineEvent{},
+		&model.ContentReference{},
+		&model.Post{},
+		&model.Debate{},
+	)
+	user := seedTimelineUser(t, db)
+
+	event := model.TimelineEvent{
+		UserID:    user.UUID,
+		Title:     "public event",
+		EventDate: time.Now().UTC(),
+		Location:  "place",
+		Source:    "source",
+		IsPublic:  true,
+	}
+	require.NoError(t, db.Create(&event).Error)
+
+	pubPost := model.Post{UserID: user.UUID, Title: "Published Public Post", Content: "body", Status: "published", Visibility: "public"}
+	privPost := model.Post{UserID: user.UUID, Title: "Private Secret Post", Content: "secret", Status: "published", Visibility: "private"}
+	draftPost := model.Post{UserID: user.UUID, Title: "Draft Unlisted Post", Content: "draft", Status: "draft", Visibility: "public"}
+	require.NoError(t, db.Create(&pubPost).Error)
+	require.NoError(t, db.Create(&privPost).Error)
+	require.NoError(t, db.Create(&draftPost).Error)
+
+	activeDeb := model.Debate{UserID: user.UUID, Title: "Active Debate", Status: model.DebateStatusActive}
+	hiddenDeb := model.Debate{UserID: user.UUID, Title: "Hidden Debate", Status: "hidden"}
+	require.NoError(t, db.Create(&activeDeb).Error)
+	require.NoError(t, db.Create(&hiddenDeb).Error)
+	require.NoError(t, db.Model(&hiddenDeb).Update("status", "hidden").Error)
+
+	for _, ref := range []model.ContentReference{
+		{SourceType: "post", SourceID: pubPost.ID, TargetType: "event", TargetID: event.ID},
+		{SourceType: "post", SourceID: privPost.ID, TargetType: "event", TargetID: event.ID},
+		{SourceType: "post", SourceID: draftPost.ID, TargetType: "event", TargetID: event.ID},
+		{SourceType: "debate", SourceID: activeDeb.ID, TargetType: "event", TargetID: event.ID},
+		{SourceType: "debate", SourceID: hiddenDeb.ID, TargetType: "event", TargetID: event.ID},
+	} {
+		require.NoError(t, db.Create(&ref).Error)
+	}
+
+	router := gin.New()
+	SetupTimelineRoutes(router, db)
+
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/backlinks?target_type=event&target_id="+event.ID.String(), nil))
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+	body := resp.Body.String()
+	require.Contains(t, body, "Published Public Post")
+	require.Contains(t, body, "Active Debate")
+	require.NotContains(t, body, "Private Secret Post")
+	require.NotContains(t, body, "Draft Unlisted Post")
+	require.NotContains(t, body, "Hidden Debate")
+}
+
+func TestDeleteTimelineEventRelationAuthorizationAndProtection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := testdb.Open(t)
+	testdb.Migrate(t, db, &model.User{}, &model.TimelineEvent{}, &model.TimelineEventRelation{})
+
+	creator := seedTimelineUser(t, db)
+	stranger := seedTimelineUser(t, db)
+	mod := seedTimelineUser(t, db)
+	require.NoError(t, db.Model(&mod).Update("role", authctx.RoleModerator).Error)
+
+	src := model.TimelineEvent{UserID: creator.UUID, Title: "source", EventDate: time.Now().UTC(), Location: "L", Source: "S", IsPublic: true}
+	dst := model.TimelineEvent{UserID: creator.UUID, Title: "target", EventDate: time.Now().UTC(), Location: "L", Source: "S", IsPublic: true}
+	require.NoError(t, db.Create(&src).Error)
+	require.NoError(t, db.Create(&dst).Error)
+
+	rel := model.TimelineEventRelation{UserID: creator.UUID, SourceEventID: src.ID, TargetEventID: dst.ID, RelationType: "causes"}
+	require.NoError(t, db.Create(&rel).Error)
+
+	serveAs := func(userID uuid.UUID, role string) *httptest.ResponseRecorder {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			c.Set("user_id", userID)
+			c.Set("role", role)
+			c.Next()
+		})
+		r.DELETE("/api/v1/timeline/events/:id/relations/:relation_id", DeleteTimelineEventRelation(db))
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/timeline/events/%s/relations/%s", src.ID, rel.ID), nil)
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Non-creator regular user cannot delete another user's relation.
+	require.Equal(t, http.StatusForbidden, serveAs(stranger.UUID, authctx.RoleUser).Code)
+
+	// Protected source event blocks non-moderator creator too.
+	require.NoError(t, db.Model(&src).Update("protection_level", "protected").Error)
+	require.Equal(t, http.StatusConflict, serveAs(creator.UUID, authctx.RoleUser).Code)
+
+	// Moderator can remove relation on protected event.
+	require.Equal(t, http.StatusOK, serveAs(mod.UUID, authctx.RoleModerator).Code)
+
+	// Deleting again returns 404.
+	require.Equal(t, http.StatusNotFound, serveAs(mod.UUID, authctx.RoleModerator).Code)
+}

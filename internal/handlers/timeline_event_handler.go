@@ -650,12 +650,50 @@ func UpsertTimelineEventRelation(db *gorm.DB) gin.HandlerFunc {
 // @Router /api/v1/timeline/events/{id}/relations/{relation_id} [delete]
 func DeleteTimelineEventRelation(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		_, _, ok := currentTimelineUser(c)
+		userID, role, ok := currentTimelineUser(c)
 		if !ok {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "请先登录"})
 			return
 		}
-		if err := db.Where("id = ? AND source_event_id = ?", c.Param("relation_id"), c.Param("id")).Delete(&model.TimelineEventRelation{}).Error; err != nil {
+		if !checkTimelineWriteRateLimit(c, userID) {
+			return
+		}
+		sourceID, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的事件编号"})
+			return
+		}
+		relationID, err := uuid.Parse(c.Param("relation_id"))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的关联编号"})
+			return
+		}
+		var rel model.TimelineEventRelation
+		if err := db.First(&rel, "id = ? AND source_event_id = ?", relationID, sourceID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "未找到该因果关联"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询因果关联失败"})
+			return
+		}
+		var sourceEvent model.TimelineEvent
+		if err := db.Select("id, protection_level").First(&sourceEvent, "id = ?", sourceID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "未找到前置事件"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询前置事件失败"})
+			return
+		}
+		if !enforceProtectionLock(c, sourceEvent.ProtectionLevel, role) {
+			return
+		}
+		if rel.UserID != userID && !canEditTimelineProtected(role) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "仅关联创建者或版主/管理员可移除该因果关系"})
+			return
+		}
+		if err := db.Delete(&rel).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "删除关联失败"})
 			return
 		}
