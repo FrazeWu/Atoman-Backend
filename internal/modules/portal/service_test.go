@@ -2,7 +2,10 @@ package portal
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +14,7 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/testdb"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -89,6 +93,65 @@ func TestHotContentUsesSharedCacheAcrossServiceInstances(t *testing.T) {
 	}
 	if cache.getHits == 0 {
 		t.Fatal("expected shared cache to be read")
+	}
+}
+
+func TestHotContentSerializesAncientEventsAndCachesResponse(t *testing.T) {
+	db := testdb.Open(t)
+	migratePortalHotContentTables(t, db)
+	owner := model.User{Username: "timeline-owner", Email: "timeline-owner@example.test", Password: "pw", IsActive: true}
+	if err := db.Create(&owner).Error; err != nil {
+		t.Fatalf("create timeline owner: %v", err)
+	}
+	updatedAt := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+	eventDate := time.Date(-403, time.January, 1, 0, 0, 0, 0, time.UTC)
+	event := model.TimelineEvent{
+		Base:   model.Base{CreatedAt: updatedAt, UpdatedAt: updatedAt},
+		UserID: owner.UUID, Title: "三家分晋", EventDate: eventDate, StartYear: -403, IsPublic: true,
+	}
+	if err := db.Create(&event).Error; err != nil {
+		t.Fatalf("create ancient event: %v", err)
+	}
+
+	cache := &memoryHotCache{values: make(map[string]string)}
+	for index, service := range []*Service{newServiceWithHotCache(db, cache), newServiceWithHotCache(nil, cache)} {
+		router := gin.New()
+		RegisterRoutes(router.Group("/api/v1/portal"), service)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/portal/hot?limit=6", nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("request %d: expected 200, got %d: %s", index, response.Code, response.Body.String())
+		}
+		var body struct {
+			Data HotResponse `json:"data"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatalf("request %d: expected complete JSON response, got %q: %v", index, response.Body.String(), err)
+		}
+		if len(body.Data.Featured) != 1 || body.Data.Featured[0].ID != event.ID.String() {
+			t.Fatalf("request %d: expected ancient event in spotlight, got %#v", index, body.Data.Featured)
+		}
+		if len(body.Data.Sections) != 1 || body.Data.Sections[0].Module != "timeline" || len(body.Data.Sections[0].Items) != 1 {
+			t.Fatalf("request %d: expected timeline section, got %#v", index, body.Data.Sections)
+		}
+		for _, item := range []HotItem{body.Data.Featured[0], body.Data.Sections[0].Items[0]} {
+			if item.PublishedAt == nil || !item.PublishedAt.Equal(updatedAt) {
+				t.Fatalf("request %d: expected content update time %v, got %v", index, updatedAt, item.PublishedAt)
+			}
+			if item.TargetPath != "/timeline?event="+event.ID.String() {
+				t.Fatalf("request %d: unexpected event target %q", index, item.TargetPath)
+			}
+		}
+	}
+	if cache.getHits == 0 {
+		t.Fatal("expected ancient event response to survive shared cache round trip")
+	}
+	var stored model.TimelineEvent
+	if err := db.First(&stored, "id = ?", event.ID).Error; err != nil {
+		t.Fatalf("reload ancient event: %v", err)
+	}
+	if !stored.EventDate.Equal(eventDate) || stored.StartYear != -403 {
+		t.Fatalf("historical date changed: %v / %d", stored.EventDate, stored.StartYear)
 	}
 }
 

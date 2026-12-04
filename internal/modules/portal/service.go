@@ -543,15 +543,16 @@ func (s *Service) hotTimelineEvents(limit int) ([]HotItem, error) {
 	items := make([]HotItem, 0, len(events))
 	for _, event := range events {
 		items = append(items, HotItem{
-			ID:          event.ID.String(),
-			Module:      "timeline",
-			Kind:        "event",
-			Title:       event.Title,
-			Summary:     excerpt(event.Description, event.Content),
-			TargetPath:  "/timeline?event=" + event.ID.String(),
-			Score:       recencyScore(event.UpdatedAt),
-			ScoreLabel:  "近期热门",
-			PublishedAt: timePtr(event.EventDate),
+			ID:         event.ID.String(),
+			Module:     "timeline",
+			Kind:       "event",
+			Title:      event.Title,
+			Summary:    excerpt(event.Description, event.Content),
+			TargetPath: "/timeline?event=" + event.ID.String(),
+			Score:      recencyScore(event.UpdatedAt),
+			ScoreLabel: "近期热门",
+			// 卡片展示内容更新时间；历史发生日期可能早于公元元年，不能作为 JSON 时间戳。
+			PublishedAt: timePtr(event.UpdatedAt),
 		})
 	}
 	return items, nil

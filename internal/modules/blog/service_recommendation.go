@@ -279,10 +279,14 @@ func (s *Service) loadRecommendedPostsByMode(mode recommendation.Mode, viewerID 
 	items := make([]RecommendationItemDTO, 0, len(ranked))
 	for _, rankedItem := range ranked {
 		post := rankedItem.Post
+		scoreLabel := "最新发布"
+		if personalized {
+			scoreLabel = blogRecommendationLabel(mode, rankedItem.Score)
+		}
 		items = append(items, RecommendationItemDTO{
 			ID: post.ID.String(), Title: post.Title, Summary: seoPostDescription(post), ContentType: "blog",
 			ImageURL: post.CoverURL, TargetPath: "/posts/post/" + post.ID.String(),
-			ScoreLabel: blogRecommendationLabel(mode, rankedItem.Score), LikesCount: rankedItem.LikesCount,
+			ScoreLabel: scoreLabel, LikesCount: rankedItem.LikesCount,
 			CommentsCount: rankedItem.CommentsCount, CreatedAt: post.CreatedAt, PublishedAt: post.PublishedAt,
 			User: recommendationAuthor(post.User), Channel: recommendationChannel(post.Channel), ViewCount: post.ViewCount, BookmarksCount: rankedItem.BookmarksCount,
 			RatingScore: rankedItem.RatingScore, RatingCount: rankedItem.RatingCount,
