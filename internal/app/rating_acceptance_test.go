@@ -33,7 +33,7 @@ func TestServeRatingAcceptance(t *testing.T) {
 	dsn, err := url.Parse(os.Getenv("TEST_POSTGRES_DSN"))
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1", dsn.Hostname())
-	require.Equal(t, "/rating_acceptance", dsn.Path)
+	require.Equal(t, "/rating_acceptance_test", dsn.Path)
 	db := testdb.Open(t)
 	require.NoError(t, migrationrunner.Run(db))
 
