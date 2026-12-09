@@ -29,7 +29,7 @@ func contentSearchFixture(t *testing.T) (*gorm.DB, model.User, *search.Service, 
 	t.Helper()
 	db := testdb.Open(t)
 	testdb.Migrate(t, db, &model.User{}, &model.Channel{}, &model.ContentEntry{}, &model.ContentBlogExtension{},
-		&model.ContentBlogTag{}, &model.ContentBlogUserTag{}, &model.ContentCollection{}, &model.ContentCollectionMembership{}, &model.ShortNote{},
+		&model.ContentBlogTag{}, &model.ContentBlogUserTag{}, &model.ContentCollection{}, &model.ContentCollectionMembership{}, &model.ShortNote{}, &model.ShortNoteTag{},
 		&model.ForumCategory{}, &model.ForumTopic{}, &model.ForumUserTrust{}, &model.ForumGroup{}, &model.ForumGroupMember{}, &model.ForumCategoryPermission{}, &model.DiscussionTarget{}, &model.CommentEntry{})
 	user := model.User{UUID: uuid.New(), Username: "content-reader", Email: "content@example.test", Password: "hash", IsActive: true}
 	require.NoError(t, db.Create(&user).Error)
@@ -151,7 +151,7 @@ func TestContentProvidersPublicAPIContract(t *testing.T) {
 }
 
 func TestBlogProviderPublicEligibilityAndFilters(t *testing.T) {
-	db, user, service, _, _ := contentSearchFixture(t)
+	db, user, service, bp, _ := contentSearchFixture(t)
 	channel := model.Channel{Name: "Orchid channel", Slug: "orchid", UserID: &user.UUID}
 	empty := model.Channel{Name: "Secret empty", Slug: "empty", UserID: &user.UUID}
 	private := model.Channel{Name: "Secret private", Slug: "private", UserID: &user.UUID}
@@ -216,6 +216,35 @@ func TestBlogProviderPublicEligibilityAndFilters(t *testing.T) {
 	result, err = service.Search(context.Background(), search.Viewer{}, search.SearchRequest{Query: "orchid", Module: "blog", Types: []string{"post"}, View: search.ViewList, Sort: "recent"})
 	require.NoError(t, err)
 	require.Equal(t, body.ID.String(), result.Items[0].ID)
+
+	// 短笺话题标签筛选能力与检索过滤
+	taggedNote := model.ShortNote{UserID: user.UUID, Content: "短笺话题检索 #Cupertino"}
+	otherNote := model.ShortNote{UserID: user.UUID, Content: "短笺话题检索 无匹配标签"}
+	require.NoError(t, db.Create(&taggedNote).Error)
+	require.NoError(t, db.Create(&otherNote).Error)
+	require.NoError(t, db.Create(&model.ShortNoteTag{ShortNoteID: taggedNote.ID, Name: "cupertino", CreatedAt: taggedNote.CreatedAt}).Error)
+	caps := bp.Capabilities(context.Background(), search.Viewer{}, search.ScopePublic)
+	var hasShortNoteTagFilter bool
+	for _, tp := range caps.Types {
+		if tp.Key == "short_note" {
+			for _, f := range tp.Filters {
+				if f.Key == "tag" {
+					hasShortNoteTagFilter = true
+				}
+			}
+		}
+	}
+	require.True(t, hasShortNoteTagFilter)
+	result, err = service.Search(context.Background(), search.Viewer{}, search.SearchRequest{
+		Query:   "短笺话题检索",
+		Module:  "blog",
+		Types:   []string{"short_note"},
+		View:    search.ViewList,
+		Filters: map[string][]string{"tag": {"#Cupertino"}},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, result.Pagination.Total)
+	require.Equal(t, taggedNote.ID.String(), result.Items[0].ID)
 }
 
 func TestForumProviderRepliesPermissionsAndLegacyVisibility(t *testing.T) {

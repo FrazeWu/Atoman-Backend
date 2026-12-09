@@ -31480,7 +31480,7 @@
         },
         "/api/v1/short-notes": {
             "get": {
-                "description": "返回公开短笺，可按作者筛选。",
+                "description": "返回公开短笺，可按作者、话题标签或热门排序筛选。",
                 "produces": [
                     "application/json"
                 ],
@@ -31493,6 +31493,18 @@
                         "type": "string",
                         "description": "用户 UUID",
                         "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "话题标签名称（如 设计规范）",
+                        "name": "tag",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "排序方式（recent | hot）",
+                        "name": "sort",
                         "in": "query"
                     },
                     {
@@ -31528,6 +31540,37 @@
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/short-notes/topics/trending": {
+            "get": {
+                "description": "返回使用频次最高的话题标签。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "shortnote"
+                ],
+                "summary": "获取热门短笺话题",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "返回条数",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/shortnote.TrendingTopicDTO"
+                            }
                         }
                     }
                 }
@@ -37891,6 +37934,12 @@
                         "type": "string",
                         "description": "排序 asc/desc",
                         "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "是否附带事件因果关系",
+                        "name": "include_relations",
                         "in": "query"
                     }
                 ],
@@ -61429,6 +61478,17 @@
                 },
                 "vote_score": {
                     "type": "integer"
+                }
+            }
+        },
+        "shortnote.TrendingTopicDTO": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
                 }
             }
         },

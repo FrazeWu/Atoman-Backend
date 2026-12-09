@@ -59,3 +59,8 @@ type MediaDTO struct {
 	URL      string    `json:"url"`
 	Position int       `json:"position"`
 }
+
+type TrendingTopicDTO struct {
+	Name  string `json:"name"`
+	Count int64  `json:"count"`
+}

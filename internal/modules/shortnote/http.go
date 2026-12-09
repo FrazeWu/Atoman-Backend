@@ -2,6 +2,8 @@ package shortnote
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
@@ -18,6 +20,7 @@ type Handler struct {
 func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	h := &Handler{service: service}
 	group.GET("", h.list)
+	group.GET("/topics/trending", h.trendingTopics)
 	group.GET("/:id", h.get)
 	group.POST("", h.create)
 	group.PUT("/:id", h.update)
@@ -30,10 +33,12 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 
 // list godoc
 // @Summary 获取短笺列表
-// @Description 返回公开短笺，可按作者筛选。
+// @Description 返回公开短笺，可按作者、话题标签或热门排序筛选。
 // @Tags shortnote
 // @Produce json
 // @Param user_id query string false "用户 UUID"
+// @Param tag query string false "话题标签名称（如 设计规范）"
+// @Param sort query string false "排序方式（recent | hot）"
 // @Param page query int false "页码"
 // @Param page_size query int false "每页数量"
 // @Success 200 {array} NoteDTO
@@ -51,13 +56,38 @@ func (h *Handler) list(c *gin.Context) {
 		}
 		authorID = &parsedUserID
 	}
+	tag := strings.TrimSpace(c.Query("tag"))
+	sort := strings.TrimSpace(c.Query("sort"))
 	user, _ := authctx.Current(c)
-	items, total, err := h.service.List(page, pageSize, user.ID, authorID)
+	items, total, err := h.service.List(page, pageSize, user.ID, authorID, tag, sort)
 	if err != nil {
 		httpx.Error(c, err)
 		return
 	}
 	httpx.List(c, items, page, pageSize, total)
+}
+
+// trendingTopics godoc
+// @Summary 获取热门短笺话题
+// @Description 返回使用频次最高的话题标签。
+// @Tags shortnote
+// @Produce json
+// @Param limit query int false "返回条数"
+// @Success 200 {array} TrendingTopicDTO
+// @Router /api/v1/short-notes/topics/trending [get]
+func (h *Handler) trendingTopics(c *gin.Context) {
+	limit := 10
+	if rawLimit := c.Query("limit"); rawLimit != "" {
+		if val, err := strconv.Atoi(rawLimit); err == nil && val > 0 && val <= 50 {
+			limit = val
+		}
+	}
+	topics, err := h.service.TrendingTopics(limit)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, topics)
 }
 
 // get godoc

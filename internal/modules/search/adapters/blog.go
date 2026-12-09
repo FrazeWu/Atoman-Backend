@@ -37,7 +37,7 @@ func (p *BlogProvider) Capabilities(_ context.Context, _ search.Viewer, scope se
 				{Key: "collection_id", Label: "合集", Kind: "entity", Multiple: true},
 				{Key: "tag", Label: "标签", Kind: "text", Multiple: true}},
 			SearchFields: []string{"title", "summary", "content"}, MetadataFields: []string{"published_at"}},
-		{Key: "short_note", Label: "短笺", Sorts: sorts, DefaultSort: "relevance", Filters: []search.FilterDefinition{author}, SearchFields: []string{"content"}},
+		{Key: "short_note", Label: "短笺", Sorts: sorts, DefaultSort: "relevance", Filters: []search.FilterDefinition{author, {Key: "tag", Label: "话题标签", Kind: "text", Multiple: true}}, SearchFields: []string{"content"}},
 		{Key: "channel", Label: "频道", Sorts: sorts, DefaultSort: "relevance", Filters: []search.FilterDefinition{}, SearchFields: []string{"name", "description"}},
 		{Key: "collection", Label: "合集", Sorts: sorts, DefaultSort: "relevance", Filters: []search.FilterDefinition{}, SearchFields: []string{"name", "description"}},
 	}
@@ -86,7 +86,14 @@ func (p *BlogProvider) Search(ctx context.Context, _ search.Viewer, req search.P
 		if e != nil {
 			return out, e
 		}
-		items, count, e := p.notes.SearchPublic(ctx, shortnote.PublicSearchOptions{Query: req.Query, Sort: req.Sort, AuthorIDs: authors, Limit: req.Limit, Offset: req.Offset, ExactTotal: req.ExactTotal})
+		tags := make([]string, 0, len(req.Filters["tag"]))
+		for _, tag := range req.Filters["tag"] {
+			normalized := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(tag), "#"))
+			if normalized != "" {
+				tags = append(tags, normalized)
+			}
+		}
+		items, count, e := p.notes.SearchPublic(ctx, shortnote.PublicSearchOptions{Query: req.Query, Sort: req.Sort, AuthorIDs: authors, Tags: tags, Limit: req.Limit, Offset: req.Offset, ExactTotal: req.ExactTotal})
 		total, err = count, e
 		for _, item := range items {
 			hit := search.SearchHit{Module: "blog", Type: "short_note", ID: item.ID.String(), Title: searchSnippet(item.Content), Snippet: searchSnippet(item.Content), Href: "/posts/notes/" + item.ID.String(), MatchedFields: []string{"content"}}

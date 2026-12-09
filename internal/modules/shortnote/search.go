@@ -14,6 +14,7 @@ import (
 type PublicSearchOptions struct {
 	Query, Sort   string
 	AuthorIDs     []uuid.UUID
+	Tags          []string
 	Limit, Offset int
 	ExactTotal    bool
 }
@@ -26,6 +27,16 @@ func (s *Service) SearchPublic(ctx context.Context, opts PublicSearchOptions) ([
 		Where("LOWER(short_notes.content) LIKE ? ESCAPE '\\'", "%"+escaped+"%")
 	if len(opts.AuthorIDs) > 0 {
 		query = query.Where("short_notes.user_id IN ?", opts.AuthorIDs)
+	}
+	tags := make([]string, 0, len(opts.Tags))
+	for _, rawTag := range opts.Tags {
+		normalized := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(rawTag), "#"))
+		if normalized != "" {
+			tags = append(tags, normalized)
+		}
+	}
+	if len(tags) > 0 {
+		query = query.Where("EXISTS (SELECT 1 FROM short_note_tags st WHERE st.short_note_id = short_notes.id AND st.name IN ?)", tags)
 	}
 	var total int64
 	if opts.ExactTotal {

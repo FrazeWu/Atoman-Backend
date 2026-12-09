@@ -392,3 +392,59 @@ func TestDeleteTimelineEventRelationAuthorizationAndProtection(t *testing.T) {
 	// Deleting again returns 404.
 	require.Equal(t, http.StatusNotFound, serveAs(mod.UUID, authctx.RoleModerator).Code)
 }
+
+func TestGetTimelineEventsIncludeRelationsBatch(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := testdb.Open(t)
+	testdb.Migrate(t, db, &model.User{}, &model.TimelineEvent{}, &model.TimelineEventRelation{})
+
+	creator := seedTimelineUser(t, db)
+	src := model.TimelineEvent{UserID: creator.UUID, Title: "起因事件", StartYear: 1911, EventDate: time.Date(1911, 10, 10, 0, 0, 0, 0, time.UTC), Location: "武昌", Source: "史料", IsPublic: true}
+	dst := model.TimelineEvent{UserID: creator.UUID, Title: "结果事件", StartYear: 1912, EventDate: time.Date(1912, 1, 1, 0, 0, 0, 0, time.UTC), Location: "南京", Source: "史料", IsPublic: true}
+	require.NoError(t, db.Create(&src).Error)
+	require.NoError(t, db.Create(&dst).Error)
+	rel := model.TimelineEventRelation{UserID: creator.UUID, SourceEventID: src.ID, TargetEventID: dst.ID, RelationType: "triggers", Description: "连锁反应"}
+	require.NoError(t, db.Create(&rel).Error)
+
+	router := gin.New()
+	SetupTimelineRoutes(router, db)
+
+	// Without include_relations, links are omitted.
+	plainRec := httptest.NewRecorder()
+	router.ServeHTTP(plainRec, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/events", nil))
+	require.Equal(t, http.StatusOK, plainRec.Code, plainRec.Body.String())
+	require.NotContains(t, plainRec.Body.String(), "outgoing_links")
+
+	// With include_relations=true, outgoing_links & incoming_links are populated.
+	relRec := httptest.NewRecorder()
+	router.ServeHTTP(relRec, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/events?include_relations=true", nil))
+	require.Equal(t, http.StatusOK, relRec.Code, relRec.Body.String())
+	var payload struct {
+		Data []struct {
+			ID            uuid.UUID                 `json:"id"`
+			OutgoingLinks []TimelineRelationViewDTO `json:"outgoing_links"`
+			IncomingLinks []TimelineRelationViewDTO `json:"incoming_links"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(relRec.Body.Bytes(), &payload))
+	require.Len(t, payload.Data, 2)
+
+	var foundSrc, foundDst bool
+	for _, ev := range payload.Data {
+		if ev.ID == src.ID {
+			foundSrc = true
+			require.Len(t, ev.OutgoingLinks, 1)
+			require.Equal(t, dst.ID, ev.OutgoingLinks[0].TargetID)
+			require.Equal(t, "结果事件", ev.OutgoingLinks[0].OtherTitle)
+			require.Equal(t, 1912, ev.OutgoingLinks[0].OtherYear)
+		}
+		if ev.ID == dst.ID {
+			foundDst = true
+			require.Len(t, ev.IncomingLinks, 1)
+			require.Equal(t, src.ID, ev.IncomingLinks[0].SourceID)
+			require.Equal(t, "起因事件", ev.IncomingLinks[0].OtherTitle)
+			require.Equal(t, 1911, ev.IncomingLinks[0].OtherYear)
+		}
+	}
+	require.True(t, foundSrc && foundDst)
+}

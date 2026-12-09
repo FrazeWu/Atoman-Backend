@@ -2,7 +2,10 @@ package shortnote
 
 import (
 	"errors"
+	"regexp"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"atoman/internal/model"
 	"atoman/internal/modules/reference"
@@ -15,6 +18,53 @@ import (
 
 const maxContentRunes = 500
 const maxMediaURLs = 9
+
+var shortNoteHashtagRegex = regexp.MustCompile(`(?:^|\s)#([\p{L}\p{N}_-]+)`)
+
+func extractShortNoteTags(content string) []string {
+	matches := shortNoteHashtagRegex.FindAllStringSubmatch(content, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(matches))
+	tags := make([]string, 0, len(matches))
+	for _, match := range matches {
+		if len(match) < 2 {
+			continue
+		}
+		raw := strings.ToLower(strings.TrimSpace(match[1]))
+		if raw == "" || utf8.RuneCountInString(raw) > 48 {
+			continue
+		}
+		if _, ok := seen[raw]; !ok {
+			seen[raw] = struct{}{}
+			tags = append(tags, raw)
+			if len(tags) >= 8 {
+				break
+			}
+		}
+	}
+	return tags
+}
+
+func syncShortNoteTags(tx *gorm.DB, noteID uuid.UUID, content string, createdAt time.Time) error {
+	if err := tx.Where("short_note_id = ?", noteID).Delete(&model.ShortNoteTag{}).Error; err != nil {
+		return err
+	}
+	tags := extractShortNoteTags(content)
+	if len(tags) == 0 {
+		return nil
+	}
+	rows := make([]model.ShortNoteTag, 0, len(tags))
+	for _, tag := range tags {
+		rows = append(rows, model.ShortNoteTag{
+			ShortNoteID: noteID,
+			Name:        tag,
+			CreatedAt:   createdAt,
+		})
+	}
+	return tx.Create(&rows).Error
+}
 
 type Service struct {
 	db         *gorm.DB
@@ -52,6 +102,9 @@ func (s *Service) Create(user authctx.CurrentUser, input noteInput) (NoteDTO, er
 		if err := createMedia(tx, note.ID, mediaURLs); err != nil {
 			return err
 		}
+		if err := syncShortNoteTags(tx, note.ID, note.Content, note.CreatedAt); err != nil {
+			return err
+		}
 		_, err := s.syncShortNoteReferences(tx, note)
 		return err
 	}); err != nil {
@@ -60,18 +113,25 @@ func (s *Service) Create(user authctx.CurrentUser, input noteInput) (NoteDTO, er
 	return s.Get(note.ID, user.ID)
 }
 
-func (s *Service) List(page, pageSize int, viewerID uuid.UUID, authorID *uuid.UUID) ([]NoteDTO, int64, error) {
+func (s *Service) List(page, pageSize int, viewerID uuid.UUID, authorID *uuid.UUID, tag string, sort string) ([]NoteDTO, int64, error) {
 	var notes []model.ShortNote
 	var total int64
 	query := s.db.Model(&model.ShortNote{})
 	if authorID != nil {
 		query = query.Where("user_id = ?", *authorID)
 	}
+	if normalizedTag := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(tag), "#")); normalizedTag != "" {
+		query = query.Where("id IN (SELECT short_note_id FROM short_note_tags WHERE name = ?)", normalizedTag)
+	}
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
+	orderClause := "created_at DESC, id DESC"
+	if sort == "hot" {
+		orderClause = "(SELECT COUNT(*) FROM short_note_votes WHERE short_note_votes.short_note_id = short_notes.id AND direction = 'up') DESC, created_at DESC, id DESC"
+	}
 	if err := query.Session(&gorm.Session{}).Preload("User").Preload("Media", func(db *gorm.DB) *gorm.DB { return db.Order("position ASC") }).
-		Order("created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&notes).Error; err != nil {
+		Order(orderClause).Offset((page - 1) * pageSize).Limit(pageSize).Find(&notes).Error; err != nil {
 		return nil, 0, err
 	}
 	items, err := s.dtoBatch(notes, viewerID)
@@ -79,6 +139,31 @@ func (s *Service) List(page, pageSize int, viewerID uuid.UUID, authorID *uuid.UU
 		return nil, 0, err
 	}
 	return items, total, nil
+}
+
+func (s *Service) TrendingTopics(limit int) ([]TrendingTopicDTO, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	type tagCountRow struct {
+		Name  string `gorm:"column:name"`
+		Count int64  `gorm:"column:count"`
+	}
+	var rows []tagCountRow
+	err := s.db.Model(&model.ShortNoteTag{}).
+		Select("name, COUNT(*) as count").
+		Group("name").
+		Order("count DESC, name ASC").
+		Limit(limit).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	result := make([]TrendingTopicDTO, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, TrendingTopicDTO{Name: row.Name, Count: row.Count})
+	}
+	return result, nil
 }
 
 func (s *Service) Get(id, viewerID uuid.UUID) (NoteDTO, error) {
@@ -119,6 +204,9 @@ func (s *Service) Update(user authctx.CurrentUser, id uuid.UUID, input noteInput
 		if err := createMedia(tx, note.ID, mediaURLs); err != nil {
 			return err
 		}
+		if err := syncShortNoteTags(tx, note.ID, note.Content, note.UpdatedAt); err != nil {
+			return err
+		}
 		_, err := s.syncShortNoteReferences(tx, note)
 		return err
 	}); err != nil {
@@ -134,6 +222,9 @@ func (s *Service) Delete(user authctx.CurrentUser, id uuid.UUID) error {
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := s.references.RemoveSource(tx, "short_note", note.ID); err != nil {
+			return err
+		}
+		if err := tx.Where("short_note_id = ?", note.ID).Delete(&model.ShortNoteTag{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("short_note_id = ?", note.ID).Delete(&model.ShortNoteMedia{}).Error; err != nil {

@@ -33,6 +33,7 @@ import (
 // @Param polity_id query string false "政权 UUID"
 // @Param place_id query string false "地名 UUID"
 // @Param sort query string false "排序 asc/desc"
+// @Param include_relations query bool false "是否附带事件因果关系"
 // @Success 200 {object} TimelineEventListResponse
 // @Failure 500 {object} ErrorResponse
 // @Router /api/v1/timeline/events [get]
@@ -49,6 +50,8 @@ func GetTimelineEvents(db *gorm.DB) gin.HandlerFunc {
 		placeIDRaw := strings.TrimSpace(c.Query("place_id"))
 		tag := strings.TrimSpace(c.Query("tag"))
 		sortDir := strings.ToLower(strings.TrimSpace(c.Query("sort")))
+		includeRelationsRaw := strings.TrimSpace(c.Query("include_relations"))
+		includeRelations := strings.EqualFold(includeRelationsRaw, "true") || includeRelationsRaw == "1"
 
 		query := db.Model(&model.TimelineEvent{}).Preload("User").Where("is_public = ?", true).Where("redirect_to IS NULL")
 
@@ -117,8 +120,13 @@ func GetTimelineEvents(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		dtos := timelineEventsFromModels(events)
+		if includeRelations && len(dtos) > 0 {
+			hydrateEventRelationsBatch(db, dtos)
+		}
+
 		c.JSON(http.StatusOK, gin.H{
-			"data":  timelineEventsFromModels(events),
+			"data":  dtos,
 			"total": total,
 			"page":  page,
 			"limit": limit,
@@ -872,4 +880,56 @@ func hydrateEventRelationsAndDetails(db *gorm.DB, dto *timelineEventDTO) {
 		}
 	}
 	_ = errors.New("")
+}
+
+func hydrateEventRelationsBatch(db *gorm.DB, dtos []timelineEventDTO) {
+	if len(dtos) == 0 || !db.Migrator().HasTable(&model.TimelineEventRelation{}) {
+		return
+	}
+	eventIDs := make([]uuid.UUID, 0, len(dtos))
+	dtoByID := make(map[uuid.UUID]*timelineEventDTO, len(dtos))
+	for i := range dtos {
+		eventIDs = append(eventIDs, dtos[i].ID)
+		dtoByID[dtos[i].ID] = &dtos[i]
+	}
+	var rels []model.TimelineEventRelation
+	if err := db.Where("source_event_id IN ? OR target_event_id IN ?", eventIDs, eventIDs).Find(&rels).Error; err != nil || len(rels) == 0 {
+		return
+	}
+	relatedIDSet := make(map[uuid.UUID]struct{}, len(rels)*2)
+	for _, r := range rels {
+		relatedIDSet[r.SourceEventID] = struct{}{}
+		relatedIDSet[r.TargetEventID] = struct{}{}
+	}
+	relatedIDs := make([]uuid.UUID, 0, len(relatedIDSet))
+	for id := range relatedIDSet {
+		relatedIDs = append(relatedIDs, id)
+	}
+	otherMap := make(map[uuid.UUID]model.TimelineEvent, len(relatedIDs))
+	if len(relatedIDs) > 0 {
+		var others []model.TimelineEvent
+		if err := db.Select("id, title, start_year").Where("id IN ?", relatedIDs).Find(&others).Error; err == nil {
+			for _, o := range others {
+				otherMap[o.ID] = o
+			}
+		}
+	}
+	for _, r := range rels {
+		if srcDTO, ok := dtoByID[r.SourceEventID]; ok {
+			o := otherMap[r.TargetEventID]
+			srcDTO.OutgoingLinks = append(srcDTO.OutgoingLinks, TimelineRelationViewDTO{
+				ID: r.ID, SourceID: r.SourceEventID, TargetID: r.TargetEventID,
+				OtherEventID: r.TargetEventID, OtherTitle: o.Title, OtherYear: o.StartYear,
+				RelationType: r.RelationType, Description: r.Description,
+			})
+		}
+		if dstDTO, ok := dtoByID[r.TargetEventID]; ok {
+			o := otherMap[r.SourceEventID]
+			dstDTO.IncomingLinks = append(dstDTO.IncomingLinks, TimelineRelationViewDTO{
+				ID: r.ID, SourceID: r.SourceEventID, TargetID: r.TargetEventID,
+				OtherEventID: r.SourceEventID, OtherTitle: o.Title, OtherYear: o.StartYear,
+				RelationType: r.RelationType, Description: r.Description,
+			})
+		}
+	}
 }

@@ -43,3 +43,12 @@ type ShortNoteRead struct {
 }
 
 func (ShortNoteRead) TableName() string { return "short_note_reads" }
+
+// ShortNoteTag 短笺话题关联表（从正文 #话题 自动提取建立索引）
+type ShortNoteTag struct {
+	ShortNoteID uuid.UUID `json:"short_note_id" gorm:"type:uuid;not null;primaryKey;index"`
+	Name        string    `json:"name" gorm:"type:varchar(48);not null;primaryKey;index"`
+	CreatedAt   time.Time `json:"created_at" gorm:"index"`
+}
+
+func (ShortNoteTag) TableName() string { return "short_note_tags" }

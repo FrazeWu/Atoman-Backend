@@ -10,16 +10,16 @@ import (
 
 // BlogCollection is the canonical runtime projection of a content collection.
 type BlogCollection struct {
-	ID          uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	ChannelID   uuid.UUID
-	Channel     *model.Channel
-	CreatedBy   *uuid.UUID
-	Name        string
-	Description string
-	CoverURL    string
-	IsDefault   bool
+	ID          uuid.UUID      `json:"id"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	ChannelID   uuid.UUID      `json:"channel_id"`
+	Channel     *model.Channel `json:"channel,omitempty"`
+	CreatedBy   *uuid.UUID     `json:"created_by,omitempty"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	CoverURL    string         `json:"cover_url"`
+	IsDefault   bool           `json:"is_default"`
 }
 
 // BlogContent is the canonical runtime projection of a blog content entry.

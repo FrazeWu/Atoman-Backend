@@ -25,7 +25,7 @@ func newShortNoteHTTPTestService(t *testing.T) (*Service, *gorm.DB, authctx.Curr
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db := testdb.Open(t)
-	testdb.Migrate(t, db, &model.User{}, &model.ShortNote{}, &model.ShortNoteMedia{}, &model.ShortNoteVote{}, &model.ShortNoteRead{}, &model.Like{}, &model.DiscussionTarget{}, &model.ContentReference{}, &model.Notification{}, &model.Artist{}, &model.Album{}, &model.Song{}, &model.Video{})
+	testdb.Migrate(t, db, &model.User{}, &model.ShortNote{}, &model.ShortNoteMedia{}, &model.ShortNoteVote{}, &model.ShortNoteRead{}, &model.ShortNoteTag{}, &model.Like{}, &model.DiscussionTarget{}, &model.ContentReference{}, &model.Notification{}, &model.Artist{}, &model.Album{}, &model.Song{}, &model.Video{})
 	if err := migrations.RunNotificationDMIndexes(db); err != nil {
 		t.Fatalf("create notification indexes: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestShortNoteListUsesBoundedQueriesForPage(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Callback().Query().Remove(callbackName) })
 
-	items, total, err := service.List(1, 20, user.ID, nil)
+	items, total, err := service.List(1, 20, user.ID, nil, "", "")
 	if err != nil {
 		t.Fatalf("list notes: %v", err)
 	}
@@ -965,5 +965,124 @@ func TestShortNoteReferencesIncludeEnrichedMetadataAndUnavailablePlaceholders(t 
 	}
 	if len(afterDeletePayload.Data.References) != 1 || afterDeletePayload.Data.References[0].Available {
 		t.Fatalf("expected unavailable placeholder after target delete, got %#v", afterDeletePayload.Data.References)
+	}
+}
+
+func TestShortNoteTagsAndTrending(t *testing.T) {
+	service, db, user := newShortNoteHTTPTestService(t)
+	router := newShortNoteHTTPRouter(service, &user)
+
+	body1 := `{"content": "今天聊聊 #设计规范 和 #Cupertino 风格"}`
+	res1 := shortNoteRequest(t, router, "POST", "/api/v1/short-notes", body1)
+	if res1.Code != http.StatusCreated {
+		t.Fatalf("create note 1 failed: %d: %s", res1.Code, res1.Body.String())
+	}
+	id1 := responseID(t, res1)
+
+	body2 := `{"content": "另一条关于 #设计规范 的思考"}`
+	res2 := shortNoteRequest(t, router, "POST", "/api/v1/short-notes", body2)
+	if res2.Code != http.StatusCreated {
+		t.Fatalf("create note 2 failed: %d: %s", res2.Code, res2.Body.String())
+	}
+	id2 := responseID(t, res2)
+
+	body3 := `{"content": "完全无关的内容，没有标签"}`
+	res3 := shortNoteRequest(t, router, "POST", "/api/v1/short-notes", body3)
+	if res3.Code != http.StatusCreated {
+		t.Fatalf("create note 3 failed: %d: %s", res3.Code, res3.Body.String())
+	}
+
+	var tags []model.ShortNoteTag
+	if err := db.Find(&tags).Error; err != nil {
+		t.Fatalf("find tags: %v", err)
+	}
+	if len(tags) != 3 {
+		t.Fatalf("expected 3 tag records, got %d", len(tags))
+	}
+
+	resTopics := shortNoteRequest(t, router, "GET", "/api/v1/short-notes/topics/trending", "")
+	if resTopics.Code != http.StatusOK {
+		t.Fatalf("get trending topics failed: %d: %s", resTopics.Code, resTopics.Body.String())
+	}
+	var topicsResp struct {
+		Data []TrendingTopicDTO `json:"data"`
+	}
+	if err := json.Unmarshal(resTopics.Body.Bytes(), &topicsResp); err != nil {
+		t.Fatalf("unmarshal trending topics: %v", err)
+	}
+	if len(topicsResp.Data) < 2 {
+		t.Fatalf("expected at least 2 trending topics, got %d", len(topicsResp.Data))
+	}
+	if topicsResp.Data[0].Name != "设计规范" || topicsResp.Data[0].Count != 2 {
+		t.Errorf("expected top topic '设计规范' count=2, got %+v", topicsResp.Data[0])
+	}
+	if topicsResp.Data[1].Name != "cupertino" || topicsResp.Data[1].Count != 1 {
+		t.Errorf("expected second topic 'cupertino' count=1, got %+v", topicsResp.Data[1])
+	}
+
+	// Filter with optional leading #
+	resFilter := shortNoteRequest(t, router, "GET", "/api/v1/short-notes?tag=%23设计规范", "")
+	if resFilter.Code != http.StatusOK {
+		t.Fatalf("get notes by tag failed: %d: %s", resFilter.Code, resFilter.Body.String())
+	}
+	var filterResp struct {
+		Data []NoteDTO `json:"data"`
+	}
+	if err := json.Unmarshal(resFilter.Body.Bytes(), &filterResp); err != nil {
+		t.Fatalf("unmarshal filter resp: %v", err)
+	}
+	if len(filterResp.Data) != 2 {
+		t.Fatalf("expected 2 notes with tag '设计规范', got %d", len(filterResp.Data))
+	}
+
+	// Upvote note 1 and verify ?sort=hot ranks it first
+	resVote := shortNoteRequest(t, router, "PUT", "/api/v1/short-notes/"+id1+"/vote", `{"direction":"up"}`)
+	if resVote.Code != http.StatusOK {
+		t.Fatalf("vote failed: %d: %s", resVote.Code, resVote.Body.String())
+	}
+	resHot := shortNoteRequest(t, router, "GET", "/api/v1/short-notes?sort=hot", "")
+	if resHot.Code != http.StatusOK {
+		t.Fatalf("sort=hot failed: %d: %s", resHot.Code, resHot.Body.String())
+	}
+	var hotResp struct {
+		Data []NoteDTO `json:"data"`
+	}
+	if err := json.Unmarshal(resHot.Body.Bytes(), &hotResp); err != nil {
+		t.Fatalf("unmarshal hot resp: %v", err)
+	}
+	if len(hotResp.Data) == 0 || hotResp.Data[0].ID.String() != id1 {
+		t.Fatalf("expected upvoted note %s first on sort=hot, got %+v", id1, hotResp.Data)
+	}
+
+	// Update note 2 tags and verify re-sync
+	resUpd := shortNoteRequest(t, router, "PUT", "/api/v1/short-notes/"+id2, `{"content": "更新后的 #新标签"}`)
+	if resUpd.Code != http.StatusOK {
+		t.Fatalf("update note failed: %d: %s", resUpd.Code, resUpd.Body.String())
+	}
+
+	// SearchPublic tag filter
+	searchNotes, _, err := service.SearchPublic(t.Context(), PublicSearchOptions{
+		Query: "",
+		Tags:  []string{"#Cupertino"},
+		Limit: 10,
+	})
+	if err != nil {
+		t.Fatalf("search public by tag: %v", err)
+	}
+	if len(searchNotes) != 1 || searchNotes[0].ID.String() != id1 {
+		t.Fatalf("expected SearchPublic to return note %s for #Cupertino, got %+v", id1, searchNotes)
+	}
+
+	// Delete note 1 cascades short_note_tags
+	resDel := shortNoteRequest(t, router, "DELETE", "/api/v1/short-notes/"+id1, "")
+	if resDel.Code != http.StatusOK {
+		t.Fatalf("delete note failed: %d: %s", resDel.Code, resDel.Body.String())
+	}
+	var remainingTags []model.ShortNoteTag
+	if err := db.Find(&remainingTags).Error; err != nil {
+		t.Fatalf("find remaining tags: %v", err)
+	}
+	if len(remainingTags) != 1 || remainingTags[0].Name != "新标签" {
+		t.Fatalf("expected 1 remaining tag record '新标签' after delete, got %+v", remainingTags)
 	}
 }
