@@ -24,6 +24,7 @@ import (
 	"atoman/internal/modules/movies"
 	"atoman/internal/modules/music"
 	"atoman/internal/modules/notification"
+	"atoman/internal/modules/oracle"
 	"atoman/internal/modules/papers"
 	"atoman/internal/modules/podcast"
 	"atoman/internal/modules/portal"
@@ -93,6 +94,20 @@ func RegisterV1Routes(
 		})
 		movies.RegisterRoutes(moviesGroup, movies.NewService(db).WithPosterStore(s3Client))
 	}
+	oracleGroup := group.Group("/oracle")
+	oracleGroup.Use(func(c *gin.Context) {
+		enabled, err := service.NewSiteAccessService(db.WithContext(c.Request.Context())).IsModuleEnabled("oracle")
+		if err != nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		if !enabled {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+		c.Next()
+	})
+	oracle.RegisterRoutes(oracleGroup, oracle.NewService(db, os.Getenv("ATOMAN_ORACLE_ARCHIVE_ROOT")))
 	mail.RegisterAccountRoutes(group.Group("/mail"), db)
 	shortnote.RegisterRoutes(group.Group("/short-notes"), shortnote.NewService(db, refService))
 	feed.RegisterRoutes(group.Group("/feed"), feedService)

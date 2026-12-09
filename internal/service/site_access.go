@@ -172,6 +172,7 @@ func DefaultSiteAccessMatrix() SiteAccessMatrix {
 			"blog":     defaultAccessModule("post.create"),
 			"books":    defaultAccessModule("books.submit", "books.review", "books.publish_asset"),
 			"movies":   {Enabled: moviesRuntimeEnabled(), Features: map[string]bool{}},
+			"oracle":   defaultAccessModule(),
 			"forum":    defaultAccessModule("topic.create", "category.request"),
 			"debate":   defaultAccessModule("debate.create", "argument.create"),
 			"timeline": defaultAccessModule("timeline.edit"),
