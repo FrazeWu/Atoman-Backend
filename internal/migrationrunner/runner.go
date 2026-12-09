@@ -115,6 +115,7 @@ func Run(db *gorm.DB) error {
 		{"mail workspace migration", migrations.RunMailWorkspaceMigration},
 		{"books search optimization indexes migration", migrations.RunBooksSearchOptimizationMigration},
 		{"movies catalog migration", migrations.RunMoviesCatalogMigration},
+		{"oracle catalog migration", migrations.RunOracleMigration},
 	}
 	for _, step := range postSchemaSteps {
 		if err := step.run(db); err != nil {
