@@ -262,6 +262,10 @@ func (h *AccountHandler) messages(c *gin.Context) {
 		return
 	}
 	if h.read == nil {
+		if h.devStore != nil {
+			h.devMessages(c)
+			return
+		}
 		httpx.Error(c, apperr.New(503, "mail.read_not_ready", "Mail reading is not enabled", nil))
 		return
 	}

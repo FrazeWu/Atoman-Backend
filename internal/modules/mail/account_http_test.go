@@ -187,3 +187,61 @@ func TestMailAdminSelfReservationHTTPSecureWhileInvitesClosed(t *testing.T) {
 	require.Contains(t, created.Body.String(), `"available":false`)
 	require.Equal(t, http.StatusConflict, request(adminWeb.Token, adminWeb.CSRFToken).Code)
 }
+
+func TestMailDevPreviewMessagesFallback(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := testdb.Open(t)
+	testdb.Migrate(t, db, &model.User{}, &model.AuthSession{})
+	require.NoError(t, migrations.RunMailAccountsMigration(db))
+
+	alice := model.User{Username: "dev-mail-alice", Email: "dev-mail-alice@example.test", Password: "hash", Role: "user", IsActive: true}
+	require.NoError(t, db.Create(&alice).Error)
+	acct := model.MailAccount{
+		ID:        uuid.New(),
+		UserID:    alice.UUID,
+		LocalPart: "dev-alice",
+		Address:   "dev-alice@atoman.org",
+		Status:    "active",
+	}
+	require.NoError(t, db.Create(&acct).Error)
+	apiAlice, err := authsession.New(db).Create(alice.UUID, authsession.KindAPI)
+	require.NoError(t, err)
+
+	middleware.SetAuthDB(db)
+	t.Cleanup(func() { middleware.SetAuthDB(nil) })
+
+	r := gin.New()
+	registerAccountRoutesWithDevMode(r.Group("/api/v1/mail"), NewAccountService(db, true), nil, nil, nil, true)
+
+	doGet := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+apiAlice.Token)
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	okRes := doGet("/api/v1/mail/messages?mailbox_id=inbox&limit=10")
+	require.Equal(t, http.StatusOK, okRes.Code, okRes.Body.String())
+	var list struct {
+		Data []EmailSummary `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(okRes.Body.Bytes(), &list))
+	require.Len(t, list.Data, 3)
+
+	limitedRes := doGet("/api/v1/mail/messages?mailbox_id=inbox&limit=2")
+	require.Equal(t, http.StatusOK, limitedRes.Code, limitedRes.Body.String())
+	list.Data = nil
+	require.NoError(t, json.Unmarshal(limitedRes.Body.Bytes(), &list))
+	require.Len(t, list.Data, 2)
+
+	for _, badPath := range []string{
+		"/api/v1/mail/messages?limit=10",
+		"/api/v1/mail/messages?mailbox_id=inbox&limit=0",
+		"/api/v1/mail/messages?mailbox_id=inbox&limit=101",
+	} {
+		badRes := doGet(badPath)
+		require.Equal(t, http.StatusBadRequest, badRes.Code, badPath)
+		require.Contains(t, badRes.Body.String(), "mail.invalid_query")
+	}
+}

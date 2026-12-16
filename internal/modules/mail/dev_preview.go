@@ -3,6 +3,7 @@ package mail
 import (
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -223,6 +224,55 @@ func (h *AccountHandler) devFolders(c *gin.Context) {
 	folders := h.devStore.folderSummaries(box)
 	h.devStore.mu.Unlock()
 	httpx.OK(c, http.StatusOK, folders)
+}
+
+func (h *AccountHandler) devMessages(c *gin.Context) {
+	mailboxID := strings.TrimSpace(c.Query("mailbox_id"))
+	limit := 25
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 100 {
+			httpx.Error(c, apperr.BadRequest("mail.invalid_query", "Mail limit must be between 1 and 100"))
+			return
+		}
+		limit = parsed
+	}
+	if mailboxID == "" {
+		httpx.Error(c, apperr.BadRequest("mail.invalid_query", "Invalid mailbox or page size"))
+		return
+	}
+	_, box, ok := h.devActiveUser(c)
+	if !ok {
+		return
+	}
+	defer h.devStore.mu.Unlock()
+
+	folderExists := false
+	for _, f := range box.folders {
+		if f.ID == mailboxID {
+			folderExists = true
+			break
+		}
+	}
+	if !folderExists {
+		httpx.Error(c, apperr.NotFound("mail.folder_not_found", "Mailbox folder not found"))
+		return
+	}
+
+	items := make([]EmailSummary, 0)
+	for _, id := range box.order {
+		m := box.messages[id]
+		if m != nil && m.FolderID == mailboxID {
+			items = append(items, m.toSummary())
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].ReceivedAt > items[j].ReceivedAt
+	})
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	httpx.OK(c, http.StatusOK, items)
 }
 
 func (h *AccountHandler) devUnread(c *gin.Context) {
