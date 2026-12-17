@@ -42,4 +42,16 @@ func TestSiteVisitStatsRecordAndReadAggregates(t *testing.T) {
 	if response.Code != http.StatusOK || response.Body.String() == "" {
 		t.Fatalf("expected aggregate stats response, got %d: %s", response.Code, response.Body.String())
 	}
+
+	if err := FlushSiteVisits(); err != nil {
+		t.Fatalf("expected FlushSiteVisits to succeed: %v", err)
+	}
+
+	var daily model.SiteVisitDaily
+	if err := db.Order("date DESC").First(&daily).Error; err != nil {
+		t.Fatalf("expected buffered visits to persist on flush: %v", err)
+	}
+	if daily.ViewCount != 2 {
+		t.Fatalf("expected 2 flushed visits, got %d", daily.ViewCount)
+	}
 }

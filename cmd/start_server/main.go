@@ -27,6 +27,7 @@ import (
 	"atoman/internal/app"
 	"atoman/internal/collab"
 	"atoman/internal/config"
+	"atoman/internal/handlers"
 	"atoman/internal/middleware"
 	"atoman/internal/migrationrunner"
 	"atoman/internal/model"
@@ -453,6 +454,9 @@ func main() {
 	log.Printf("Server starting on port %s", cfg.Port)
 	if err := serveUntilShutdown(ctx, server, shutdownTimeout); err != nil {
 		fatalLogger.Fatal("Failed to start server: ", err)
+	}
+	if err := handlers.FlushSiteVisits(); err != nil {
+		log.Printf("WARN: failed to flush buffered site visits on shutdown: %v", err)
 	}
 	if err := waitForWorkers(shutdownTimeout, paperQueueDone, paperApprovalMailDone, rssCronDone, fullTextWorkerDone, lifecycleWorkerDone, reputationWorkerDone, indexNowWorkerDone, bookProcessingWorkerDone, musicCleanupWorkerDone); err != nil {
 		log.Printf("WARN: timed out waiting for background workers to stop: %v", err)

@@ -81,6 +81,11 @@ func UploadVideoFile(s3Client *s3.S3) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "视频文件不能超过 2 GB"})
 			return
 		}
+		if uid, parseErr := uuid.Parse(userID); parseErr == nil {
+			if !checkUserUploadRateAndQuota(c, nil, uid, "video.file", 10, 4*1024*1024*1024, header.Size) {
+				return
+			}
+		}
 
 		filename := uuid.New().String() + ext
 		s3Key := "video/files/" + userID + "/" + filename
@@ -143,6 +148,19 @@ func UploadVideoCover(s3Client *s3.S3) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "封面图片不能超过 5 MB"})
 			return
 		}
+		if uid, parseErr := uuid.Parse(userID); parseErr == nil {
+			if !checkUserUploadRateAndQuota(c, nil, uid, "video.cover", 60, 200*1024*1024, header.Size) {
+				return
+			}
+		}
+
+		var uploadBody io.ReadSeeker = file
+		if sanitized, _, replaced, sanitizeErr := sanitizeUploadedImage(file, ct); sanitizeErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的封面图片"})
+			return
+		} else if replaced {
+			uploadBody = sanitized
+		}
 
 		ext := contentTypeToExt(ct)
 		filename := uuid.New().String() + ext
@@ -151,7 +169,7 @@ func UploadVideoCover(s3Client *s3.S3) gin.HandlerFunc {
 		if !requireS3(c, s3Client) {
 			return
 		}
-		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
+		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, uploadBody); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "上传至存储失败"})
 			return
 		}
@@ -183,6 +201,11 @@ func UploadVideoSubtitle(s3Client *s3.S3) gin.HandlerFunc {
 			return
 		}
 		userID := fmt.Sprintf("%v", c.MustGet("userID"))
+		if uid, parseErr := uuid.Parse(userID); parseErr == nil {
+			if !checkUserUploadRateAndQuota(c, nil, uid, "video.subtitle", 60, 50*1024*1024, header.Size) {
+				return
+			}
+		}
 		key := "video/subtitles/" + userID + "/" + uuid.New().String() + ".vtt"
 		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), key, "text/vtt", file); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "上传字幕失败"})

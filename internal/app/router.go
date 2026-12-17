@@ -188,6 +188,7 @@ func RegisterV1Routes(
 	handlers.SetupEntryStatusRoutes(r, db)
 	handlers.SetupRevisionRoutes(r, db, s3Client)
 	handlers.SetupProtectionRoutes(r, db)
+	handlers.SetupContentReportRoutes(r, db)
 	handlers.SetupAdminRoutes(r, db, s3Client)
 
 	r.GET("/ws/user", func(c *gin.Context) {

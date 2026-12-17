@@ -11,11 +11,69 @@ import sys
 import urllib.request
 
 HEALTH_FILE = Path("/var/lib/atoman/mail-backup-health.json")
+METRICS_STATE_FILE = Path(os.environ.get("WATCHDOG_METRICS_STATE_FILE", "/var/lib/atoman/api-metrics-state.json"))
 SERVICES = ("atoman-backend.service", "atoman-mail-outbox.service", "atoman-stalwart.service")
 OPTIONAL_WORKER_SERVICES = ("atoman-music-import-worker.service", "atoman-video-worker.service")
 CHECK_AGE_LIMIT = dt.timedelta(minutes=95)
 BACKUP_AGE_LIMIT = 48
 DISK_MAX_PCT = float(os.environ.get("WATCHDOG_DISK_MAX_PCT", "90"))
+METRICS_5XX_MAX_DELTA = int(os.environ.get("WATCHDOG_MAX_5XX_DELTA", "20"))
+
+
+def parse_metrics_snapshot(metrics_text):
+    status_5xx = None
+    uptime = None
+    for line in metrics_text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith('atoman_http_requests_status_total{class="5xx"}'):
+            parts = stripped.split()
+            if len(parts) == 2:
+                status_5xx = int(float(parts[1]))
+        elif stripped.startswith("atoman_uptime_seconds"):
+            parts = stripped.split()
+            if len(parts) == 2:
+                uptime = float(parts[1])
+    return status_5xx, uptime
+
+
+def check_metrics_5xx_delta(metrics_text, state_path=METRICS_STATE_FILE, max_delta=METRICS_5XX_MAX_DELTA):
+    if not metrics_text:
+        return
+    status_5xx, uptime = parse_metrics_snapshot(metrics_text)
+    if status_5xx is None:
+        return
+
+    prev_5xx = None
+    prev_uptime = None
+    if state_path is not None and Path(state_path).is_file():
+        try:
+            saved = json.loads(Path(state_path).read_text())
+            prev_5xx = saved.get("status_5xx")
+            prev_uptime = saved.get("uptime_seconds")
+        except (OSError, ValueError):
+            prev_5xx = None
+            prev_uptime = None
+
+    if state_path is not None:
+        try:
+            Path(state_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(state_path).write_text(json.dumps({
+                "status_5xx": status_5xx,
+                "uptime_seconds": uptime,
+            }))
+        except OSError:
+            pass
+
+    if prev_5xx is None:
+        return
+    if (uptime is not None and prev_uptime is not None and uptime < prev_uptime) or status_5xx < prev_5xx:
+        delta = status_5xx
+    else:
+        delta = status_5xx - prev_5xx
+    if delta >= max_delta:
+        raise RuntimeError(f"Backend 5xx spike detected: +{delta} errors since last check (limit {max_delta})")
 
 
 def check_disk_usage(paths=("/", "/var/backups"), max_pct=DISK_MAX_PCT, disk_usage=shutil.disk_usage):
@@ -35,7 +93,7 @@ def check_disk_usage(paths=("/", "/var/backups"), max_pct=DISK_MAX_PCT, disk_usa
                 raise RuntimeError(f"Disk usage high on {p}: {pct:.1f}% >= {max_pct:.1f}%")
 
 
-def check(now=None, path=HEALTH_FILE, run=subprocess.run, open_url=urllib.request.urlopen, connect=socket.create_connection, disk_usage=shutil.disk_usage):
+def check(now=None, path=HEALTH_FILE, run=subprocess.run, open_url=urllib.request.urlopen, connect=socket.create_connection, disk_usage=shutil.disk_usage, metrics_state_path=METRICS_STATE_FILE, max_5xx_delta=METRICS_5XX_MAX_DELTA):
     now = now or dt.datetime.now(dt.timezone.utc)
     check_disk_usage(disk_usage=disk_usage)
     for service in SERVICES:
@@ -60,6 +118,13 @@ def check(now=None, path=HEALTH_FILE, run=subprocess.run, open_url=urllib.reques
     with open_url("http://127.0.0.1:8080/metrics", timeout=6) as response:
         if response.status != 200:
             raise RuntimeError("Backend metrics endpoint failed")
+        read_fn = getattr(response, "read", None)
+        if callable(read_fn):
+            raw_metrics = read_fn()
+            if isinstance(raw_metrics, bytes):
+                raw_metrics = raw_metrics.decode("utf-8", errors="ignore")
+            if isinstance(raw_metrics, str) and raw_metrics:
+                check_metrics_5xx_delta(raw_metrics, state_path=metrics_state_path, max_delta=max_5xx_delta)
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024 * 1024:
         raise RuntimeError("Backup health record missing or unsafe")
     data = json.loads(path.read_text())

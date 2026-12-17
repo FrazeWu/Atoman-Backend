@@ -172,6 +172,14 @@ func (g FFmpegPreviewGenerator) generateFromLocalUpload(video model.Video) (Vide
 		return VideoPreviewResult{}, fmt.Errorf("preview worker input escaped uploads root: %s", video.VideoURL)
 	}
 
+	// Best-effort MP4 faststart remux so moov atom is placed at the start of the file.
+	if remuxDir, mkErr := os.MkdirTemp("", "atoman-local-faststart-"); mkErr == nil {
+		if faststartPath, ok := g.tryRemuxFaststart(inputPath, remuxDir, filepath.Ext(inputPath)); ok {
+			_ = replaceFileAtomic(faststartPath, inputPath)
+		}
+		_ = os.RemoveAll(remuxDir)
+	}
+
 	outputDir := filepath.Join(root, "uploads", "video", "previews", video.UserID.String(), video.ID.String())
 	generated, err := g.generateFiles(video, inputPath, outputDir)
 	if err != nil {
@@ -193,6 +201,44 @@ type generatedPreviewAsset struct {
 type videoPreviewResultWithAssets struct {
 	VideoPreviewResult
 	assets []generatedPreviewAsset
+}
+
+func replaceFileAtomic(srcPath, dstPath string) error {
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	dstDir := filepath.Dir(dstPath)
+	tmp, err := os.CreateTemp(dstDir, ".faststart-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, dstPath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func (g FFmpegPreviewGenerator) tryRemuxFaststart(inputPath, workingDir, ext string) (string, bool) {

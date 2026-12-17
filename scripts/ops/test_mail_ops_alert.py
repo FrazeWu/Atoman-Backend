@@ -176,6 +176,68 @@ class WatchdogTests(unittest.TestCase):
                 watchdog.check(now=NOW,path=p,run=fake_run,
                                open_url=lambda *a,**k:Response(200), connect=lambda *a,**k:LoopbackSocket())
 
+    def test_5xx_delta_spike_triggers_fault(self):
+        class BodyResponse(Response):
+            def __init__(self, body):
+                super().__init__(200)
+                self._body = body
+            def read(self):
+                return self._body.encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"health.json"; self.fixture(p)
+            metrics_state = Path(tmp)/"metrics-state.json"
+            sample1 = 'atoman_http_requests_status_total{class="5xx"} 3\natoman_uptime_seconds 100\n'
+            self.assertEqual(
+                watchdog.check(
+                    now=NOW, path=p, run=self.fake_run,
+                    open_url=lambda url, **k: BodyResponse(sample1) if url.endswith("/metrics") else Response(200),
+                    connect=lambda *a, **k: LoopbackSocket(),
+                    metrics_state_path=metrics_state, max_5xx_delta=5,
+                ),
+                "ok",
+            )
+            sample2 = 'atoman_http_requests_status_total{class="5xx"} 9\natoman_uptime_seconds 160\n'
+            with self.assertRaisesRegex(RuntimeError, "5xx spike"):
+                watchdog.check(
+                    now=NOW, path=p, run=self.fake_run,
+                    open_url=lambda url, **k: BodyResponse(sample2) if url.endswith("/metrics") else Response(200),
+                    connect=lambda *a, **k: LoopbackSocket(),
+                    metrics_state_path=metrics_state, max_5xx_delta=5,
+                )
+
+    def test_5xx_resets_baseline_on_restart(self):
+        class BodyResponse(Response):
+            def __init__(self, body):
+                super().__init__(200)
+                self._body = body
+            def read(self):
+                return self._body.encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"health.json"; self.fixture(p)
+            metrics_state = Path(tmp)/"metrics-state.json"
+            sample1 = 'atoman_http_requests_status_total{class="5xx"} 40\natoman_uptime_seconds 500\n'
+            self.assertEqual(
+                watchdog.check(
+                    now=NOW, path=p, run=self.fake_run,
+                    open_url=lambda url, **k: BodyResponse(sample1) if url.endswith("/metrics") else Response(200),
+                    connect=lambda *a, **k: LoopbackSocket(),
+                    metrics_state_path=metrics_state, max_5xx_delta=10,
+                ),
+                "ok",
+            )
+            sample_restart = 'atoman_http_requests_status_total{class="5xx"} 2\natoman_uptime_seconds 12\n'
+            self.assertEqual(
+                watchdog.check(
+                    now=NOW, path=p, run=self.fake_run,
+                    open_url=lambda url, **k: BodyResponse(sample_restart) if url.endswith("/metrics") else Response(200),
+                    connect=lambda *a, **k: LoopbackSocket(),
+                    metrics_state_path=metrics_state, max_5xx_delta=10,
+                ),
+                "ok",
+            )
+
 
 if __name__=="__main__":
     unittest.main()

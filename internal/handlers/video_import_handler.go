@@ -163,6 +163,9 @@ func CreateVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 			return
 		}
 		userID := c.MustGet("userID").(uuid.UUID)
+		if !checkUserUploadRateAndQuota(c, nil, userID, "video.import", 20, 6*1024*1024*1024, input.FileSize) {
+			return
+		}
 		id, err := uuid.NewV7()
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

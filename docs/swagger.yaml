@@ -4241,6 +4241,21 @@ definitions:
     - password
     - username
     type: object
+  handlers.CreateContentReportInput:
+    properties:
+      note:
+        type: string
+      reason:
+        type: string
+      target_id:
+        type: string
+      target_type:
+        type: string
+    required:
+    - reason
+    - target_id
+    - target_type
+    type: object
   handlers.CreateEventInput:
     properties:
       alternative_dates:
@@ -5285,6 +5300,15 @@ definitions:
         type: string
     required:
     - password
+    type: object
+  handlers.ResolveContentReportInput:
+    properties:
+      decision:
+        type: string
+      resolution_note:
+        type: string
+    required:
+    - decision
     type: object
   handlers.RevertEntityRevisionInput:
     properties:
@@ -7588,6 +7612,33 @@ definitions:
       is_default:
         type: boolean
       name:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  model.ContentReport:
+    properties:
+      created_at:
+        type: string
+      id:
+        type: string
+      note:
+        type: string
+      reason:
+        type: string
+      reporter_id:
+        type: string
+      resolution_note:
+        type: string
+      reviewed_at:
+        type: string
+      reviewer_id:
+        type: string
+      status:
+        type: string
+      target_id:
+        type: string
+      target_type:
         type: string
       updated_at:
         type: string
@@ -12897,6 +12948,61 @@ info:
   title: Atoman API
   version: "1.0"
 paths:
+  /admin/reports:
+    get:
+      parameters:
+      - description: 状态：pending/upheld/rejected/all
+        in: query
+        name: status
+        type: string
+      - description: 内容类型
+        in: query
+        name: target_type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/model.ContentReport'
+            type: array
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取内容举报列表（管理员）
+      tags:
+      - moderation
+  /admin/reports/{id}/resolve:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 举报 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 处理决定
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ResolveContentReportInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.ContentReport'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 处理内容举报（管理员）
+      tags:
+      - moderation
   /api/v1/admin/announcements:
     get:
       description: 仅管理员可查看，按发布批次聚合公告通知。
@@ -40244,6 +40350,51 @@ paths:
       summary: 上传视频文件
       tags:
       - videos
+  /reports:
+    post:
+      consumes:
+      - application/json
+      description: 为辩论、视频、播客或音乐条目提交举报，供管理员审核处理。
+      parameters:
+      - description: 举报信息
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateContentReportInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/model.ContentReport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 提交内容举报
+      tags:
+      - moderation
   /site/visits:
     get:
       description: 返回站点累计访问量和 UTC 当日访问量。

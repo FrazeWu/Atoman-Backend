@@ -93,7 +93,7 @@ func UploadPodcastAudio(s3Client *s3.S3) gin.HandlerFunc {
 			return
 		}
 		if uid, parseErr := uuid.Parse(userID); parseErr == nil {
-			if !checkUserUploadRateAndQuota(c, nil, uid, "podcast.audio", 15, 0, header.Size) {
+			if !checkUserUploadRateAndQuota(c, nil, uid, "podcast.audio", 15, 2*1024*1024*1024, header.Size) {
 				return
 			}
 		}
@@ -179,6 +179,19 @@ func UploadPodcastCover(s3Client *s3.S3) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "封面图片不能超过 5 MB"})
 			return
 		}
+		if uid, parseErr := uuid.Parse(userID); parseErr == nil {
+			if !checkUserUploadRateAndQuota(c, nil, uid, "podcast.cover", 60, 200*1024*1024, header.Size) {
+				return
+			}
+		}
+
+		var uploadBody io.ReadSeeker = file
+		if sanitized, _, replaced, sanitizeErr := sanitizeUploadedImage(file, ct); sanitizeErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的封面图片"})
+			return
+		} else if replaced {
+			uploadBody = sanitized
+		}
 
 		ext := contentTypeToExt(ct)
 		filename := uuid.New().String() + ext
@@ -191,7 +204,7 @@ func UploadPodcastCover(s3Client *s3.S3) gin.HandlerFunc {
 				return
 			}
 			destPath := filepath.Join(localDir, filename)
-			if err := storage.SaveFileToPath(file, destPath); err != nil {
+			if err := storage.SaveFileToPath(uploadBody, destPath); err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "保存封面失败"})
 				return
 			}
@@ -202,7 +215,7 @@ func UploadPodcastCover(s3Client *s3.S3) gin.HandlerFunc {
 		if !requireS3(c, s3Client) {
 			return
 		}
-		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, file); err != nil {
+		if err := storage.PutImmutablePublicObject(s3Client, os.Getenv("S3_BUCKET"), s3Key, ct, uploadBody); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "上传至存储失败"})
 			return
 		}

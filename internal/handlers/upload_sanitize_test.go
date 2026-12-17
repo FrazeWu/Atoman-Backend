@@ -7,7 +7,12 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 func TestSanitizeUploadedImageStripsJPEGMetadata(t *testing.T) {
@@ -55,5 +60,22 @@ func TestSanitizeUploadedImageReencodesPNG(t *testing.T) {
 	}
 	if !replaced || size <= 0 || sanitized == nil {
 		t.Fatalf("expected png to be re-encoded")
+	}
+}
+
+func TestCheckUserUploadRateAndQuotaEnforcesDailyBytesWithoutDB(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	uid := uuid.New()
+	c1, _ := gin.CreateTestContext(httptest.NewRecorder())
+	if !checkUserUploadRateAndQuota(c1, nil, uid, "test.media", 60, 1024, 700) {
+		t.Fatalf("expected first upload within daily byte budget to pass")
+	}
+	w2 := httptest.NewRecorder()
+	c2, _ := gin.CreateTestContext(w2)
+	if checkUserUploadRateAndQuota(c2, nil, uid, "test.media", 60, 1024, 400) {
+		t.Fatalf("expected second upload exceeding 24h byte quota to be rejected")
+	}
+	if w2.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected HTTP 429 on byte quota exceeded, got %d", w2.Code)
 	}
 }
