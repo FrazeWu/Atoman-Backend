@@ -28,6 +28,7 @@ for scenario in success api worker local public; do
     run_root() { "$@"; }
     install_systemd_unit() { :; }
     install_music_import_worker_unit() { :; }
+    install_video_worker_unit() { :; }
     show_service_failure() { :; }
     systemctl() {
       printf '%s\n' "$*" >> "$case_dir/calls"

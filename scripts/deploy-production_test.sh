@@ -21,7 +21,7 @@ chmod +x "$repo/scripts/deploy-production.sh"
 awk '/^case "\$MODE" in/{exit} {print}' "$repo/scripts/deploy-production.sh" >"$repo/scripts/deploy-functions.sh"
 : >"$repo/nginx/conf.d/00-real-ip.conf"
 : >"$repo/nginx/api.atoman.org.conf"
-: >"$repo/docker-compose.dev.yml"
+: >"$repo/docker-compose.prod.yml"
 printf "module deployment-fixture\n\ngo 1.26.10\n" >"$repo/go.mod"
 
 cat >"$repo/.env.prod" <<'EOF'
@@ -47,7 +47,7 @@ fi
 [ "$1" = "--env-file" ] || exit 1
 [ "${2##*/}" = ".env.prod" ] || exit 1
 [ "$3" = "-f" ] || exit 1
-[ "${4##*/}" = "docker-compose.dev.yml" ] || exit 1
+[ "${4##*/}" = "docker-compose.prod.yml" ] || exit 1
 [ "$5" = "config" ] || exit 1
 [ "$6" = "--quiet" ] || exit 1
 

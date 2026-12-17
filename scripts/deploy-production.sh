@@ -427,6 +427,9 @@ activate_backend() {
     revision="$(git -C "$REPO_DIR" rev-parse HEAD)"
     install -m 0755 "$TEMP_BINARY" "$staged_dir/start_server"
     install -m 0755 "$TEMP_WORKER_BINARY" "$staged_dir/music_import_worker"
+    if [[ -n "$TEMP_VIDEO_WORKER_BINARY" && -f "$TEMP_VIDEO_WORKER_BINARY" ]]; then
+      install -m 0755 "$TEMP_VIDEO_WORKER_BINARY" "$staged_dir/video_worker"
+    fi
     stage_mail_components "$staged_dir"
     if ! python3 "$REPO_DIR/scripts/ops/activate-runtime.py" --kind backend \
       --binary-directory "$staged_dir" --revision "$revision" --environment-file "$ENV_FILE"; then
@@ -449,11 +452,15 @@ activate_backend() {
 
   run_root install -m 0755 "$TEMP_BINARY" "$REPO_DIR/start_server"
   run_root install -m 0755 "$TEMP_WORKER_BINARY" "$REPO_DIR/music_import_worker"
-  run_root install -m 0755 "$TEMP_VIDEO_WORKER_BINARY" "$REPO_DIR/video_worker"
+  if [[ -n "$TEMP_VIDEO_WORKER_BINARY" && -f "$TEMP_VIDEO_WORKER_BINARY" ]]; then
+    run_root install -m 0755 "$TEMP_VIDEO_WORKER_BINARY" "$REPO_DIR/video_worker"
+  fi
   run_root chmod 0600 "$ENV_FILE"
   install_systemd_unit
   install_music_import_worker_unit
-  install_video_worker_unit
+  if [[ -n "$TEMP_VIDEO_WORKER_BINARY" && -f "$TEMP_VIDEO_WORKER_BINARY" ]]; then
+    install_video_worker_unit
+  fi
 
   log "Restarting $SERVICE_NAME"
   if ! run_root systemctl restart "$SERVICE_NAME"; then
@@ -468,9 +475,11 @@ activate_backend() {
     die "music import worker restart failed"
   fi
 
-  if ! run_root systemctl restart "$VIDEO_WORKER_SERVICE_NAME"; then
-    run_root systemctl status "$VIDEO_WORKER_SERVICE_NAME" --no-pager -l || true
-    log "WARN: video worker restart failed; inspect $VIDEO_WORKER_SERVICE_NAME"
+  if [[ -n "$TEMP_VIDEO_WORKER_BINARY" && -f "$TEMP_VIDEO_WORKER_BINARY" ]]; then
+    if ! run_root systemctl restart "$VIDEO_WORKER_SERVICE_NAME"; then
+      run_root systemctl status "$VIDEO_WORKER_SERVICE_NAME" --no-pager -l || true
+      log "WARN: video worker restart failed; inspect $VIDEO_WORKER_SERVICE_NAME"
+    fi
   fi
 
   if ! wait_for_url "$LOCAL_HEALTH_URL"; then
