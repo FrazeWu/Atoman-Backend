@@ -12,8 +12,10 @@ SERVICE_NAME="${ATOMAN_SERVICE_NAME:-atoman-backend}"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 WORKER_SERVICE_NAME="${ATOMAN_MUSIC_IMPORT_WORKER_SERVICE_NAME:-atoman-music-import-worker}"
 WORKER_SERVICE_FILE="/etc/systemd/system/${WORKER_SERVICE_NAME}.service"
+VIDEO_WORKER_SERVICE_NAME="${ATOMAN_VIDEO_WORKER_SERVICE_NAME:-atoman-video-worker}"
+VIDEO_WORKER_SERVICE_FILE="/etc/systemd/system/${VIDEO_WORKER_SERVICE_NAME}.service"
 ENV_FILE="${ATOMAN_ENV_FILE:-$REPO_DIR/.env.prod}"
-COMPOSE_FILE="${ATOMAN_COMPOSE_FILE:-$REPO_DIR/docker-compose.dev.yml}"
+COMPOSE_FILE="${ATOMAN_COMPOSE_FILE:-$REPO_DIR/docker-compose.prod.yml}"
 CERT_DIR="${ATOMAN_CERT_DIR:-$REPO_DIR/nginx/ssl}"
 NGINX_REAL_IP_SOURCE="$REPO_DIR/nginx/conf.d/00-real-ip.conf"
 NGINX_SITE_SOURCE="$REPO_DIR/nginx/api.atoman.org.conf"
@@ -26,6 +28,7 @@ STATE_DIR="${ATOMAN_STATE_DIR:-/var/lib/$SERVICE_NAME}"
 
 TEMP_BINARY=""
 TEMP_WORKER_BINARY=""
+TEMP_VIDEO_WORKER_BINARY=""
 TEMP_MIGRATE_BINARY=""
 TEMP_MAIL_BIN_DIR=""
 MAIL_COMPONENTS=(mail_outbox_worker mail_maintenance_worker mail_external_sync_worker mail_followup_worker mail_admin)
@@ -193,7 +196,7 @@ wait_for_redis() {
 
 start_postgres() {
   log "Starting local PostgreSQL and Redis"
-  run_compose up -d postgres redis db-init
+  run_compose up -d postgres redis
   wait_for_postgres
   wait_for_redis
 }
@@ -201,6 +204,7 @@ start_postgres() {
 build_backend() {
   TEMP_BINARY="$(mktemp "$REPO_DIR/.start_server.new.XXXXXX")"
   TEMP_WORKER_BINARY="$(mktemp "$REPO_DIR/.music_import_worker.new.XXXXXX")"
+  TEMP_VIDEO_WORKER_BINARY="$(mktemp "$REPO_DIR/.video_worker.new.XXXXXX")"
   TEMP_MIGRATE_BINARY="$(mktemp "$REPO_DIR/.migrate.new.XXXXXX")"
   TEMP_MAIL_BIN_DIR="$(mktemp -d "$REPO_DIR/.mail-workers.new.XXXXXX")"
   log "Building backend"
@@ -209,6 +213,7 @@ build_backend() {
     go build ./...
     go build -trimpath -o "$TEMP_BINARY" ./cmd/start_server
     go build -trimpath -o "$TEMP_WORKER_BINARY" ./cmd/music_import_worker
+    go build -trimpath -o "$TEMP_VIDEO_WORKER_BINARY" ./cmd/video_worker
     for mail_component in "${MAIL_COMPONENTS[@]}"; do
       go build -buildvcs=false -trimpath -o "$TEMP_MAIL_BIN_DIR/$mail_component" "./cmd/$mail_component"
     done
@@ -216,6 +221,7 @@ build_backend() {
   )
   chmod 0755 "$TEMP_BINARY"
   chmod 0755 "$TEMP_WORKER_BINARY"
+  chmod 0755 "$TEMP_VIDEO_WORKER_BINARY"
   chmod 0755 "$TEMP_MIGRATE_BINARY"
 }
 
@@ -296,6 +302,41 @@ EOF
   rm -f "$unit_tmp"
   run_root systemctl daemon-reload
   run_root systemctl enable "$WORKER_SERVICE_NAME" >/dev/null
+}
+
+install_video_worker_unit() {
+  local default_service_user service_user service_group unit_tmp
+  default_service_user="${SUDO_USER:-$(id -un)}"
+  service_user="${ATOMAN_SERVICE_USER:-$default_service_user}"
+  service_group="${ATOMAN_SERVICE_GROUP:-$(id -gn "$service_user")}"
+  unit_tmp="$(mktemp)"
+
+  cat >"$unit_tmp" <<EOF
+[Unit]
+Description=Atoman Video Preview & Faststart Worker
+After=network-online.target ${SERVICE_NAME}.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$service_user
+Group=$service_group
+WorkingDirectory=$REPO_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$REPO_DIR/video_worker
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  run_root install -m 0644 "$unit_tmp" "$VIDEO_WORKER_SERVICE_FILE"
+  rm -f "$unit_tmp"
+  run_root systemctl daemon-reload
+  run_root systemctl enable "$VIDEO_WORKER_SERVICE_NAME" >/dev/null
 }
 
 install_nginx_config() {
@@ -408,9 +449,11 @@ activate_backend() {
 
   run_root install -m 0755 "$TEMP_BINARY" "$REPO_DIR/start_server"
   run_root install -m 0755 "$TEMP_WORKER_BINARY" "$REPO_DIR/music_import_worker"
+  run_root install -m 0755 "$TEMP_VIDEO_WORKER_BINARY" "$REPO_DIR/video_worker"
   run_root chmod 0600 "$ENV_FILE"
   install_systemd_unit
   install_music_import_worker_unit
+  install_video_worker_unit
 
   log "Restarting $SERVICE_NAME"
   if ! run_root systemctl restart "$SERVICE_NAME"; then
@@ -423,6 +466,11 @@ activate_backend() {
     run_root systemctl status "$WORKER_SERVICE_NAME" --no-pager -l || true
     rollback_binary || log "Rollback unavailable or failed; inspect both services before retrying"
     die "music import worker restart failed"
+  fi
+
+  if ! run_root systemctl restart "$VIDEO_WORKER_SERVICE_NAME"; then
+    run_root systemctl status "$VIDEO_WORKER_SERVICE_NAME" --no-pager -l || true
+    log "WARN: video worker restart failed; inspect $VIDEO_WORKER_SERVICE_NAME"
   fi
 
   if ! wait_for_url "$LOCAL_HEALTH_URL"; then

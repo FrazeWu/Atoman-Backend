@@ -162,6 +162,23 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			httpx.Error(c, apperr.BadRequest("upload.file_too_large", "File exceeds the upload size limit"))
 			return
 		}
+		if !checkUserUploadRateAndQuota(c, db, current.ID, "asset", 60, 500*1024*1024, header.Size) {
+			return
+		}
+
+		var uploadBody io.ReadSeeker = file
+		uploadSize := header.Size
+		if strings.HasPrefix(contentType, "image/") {
+			sanitized, sanitizedSize, replaced, err := sanitizeUploadedImage(file, contentType)
+			if err != nil {
+				httpx.Error(c, apperr.BadRequest("upload.invalid_image", "Invalid image payload"))
+				return
+			}
+			if replaced {
+				uploadBody = sanitized
+				uploadSize = sanitizedSize
+			}
+		}
 
 		filename := uniqueUploadFilename(header.Filename, contentType)
 		key := storage.BuildMusicUploadKey(config.keyKind, current.ID.String(), filename, time.Now())
@@ -184,7 +201,7 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 		putInput := &s3.PutObjectInput{
 			Bucket:      aws.String(bucket),
 			Key:         aws.String(key),
-			Body:        file,
+			Body:        uploadBody,
 			ContentType: aws.String(contentType),
 			ACL:         aws.String("public-read"),
 		}
@@ -203,7 +220,7 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			URL:         url,
 			Key:         key,
 			ContentType: contentType,
-			Size:        header.Size,
+			Size:        uploadSize,
 		}
 		if err := db.Create(&asset).Error; err != nil {
 			_, _ = s3Client.DeleteObject(&s3.DeleteObjectInput{

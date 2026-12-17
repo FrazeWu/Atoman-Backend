@@ -1,24 +1,33 @@
 package shortnote
 
 import (
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
 	"atoman/internal/platform/httpx"
+	"atoman/internal/platform/ratelimit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 type Handler struct {
-	service *Service
+	service       *Service
+	createLimiter *ratelimit.Limiter
+	reportLimiter *ratelimit.Limiter
 }
 
 func RegisterRoutes(group *gin.RouterGroup, service *Service) {
-	h := &Handler{service: service}
+	h := &Handler{
+		service:       service,
+		createLimiter: ratelimit.NewFromEnv(),
+		reportLimiter: ratelimit.NewFromEnv(),
+	}
 	group.GET("", h.list)
 	group.GET("/topics/trending", h.trendingTopics)
 	group.GET("/:id", h.get)
@@ -29,6 +38,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	group.DELETE("/:id/like", h.unlike)
 	group.PUT("/:id/vote", h.setVote)
 	group.DELETE("/:id/vote", h.clearVote)
+	group.POST("/:id/reports", h.report)
 }
 
 // list godoc
@@ -111,6 +121,17 @@ func (h *Handler) create(c *gin.Context) {
 	if !ok {
 		httpx.Error(c, apperr.Unauthorized("Login required"))
 		return
+	}
+	if h.createLimiter != nil {
+		if allowed, retryAfter := h.createLimiter.Allow("shortnote:create:"+user.ID.String(), 20, 10*time.Minute); !allowed {
+			seconds := int(math.Ceil(retryAfter.Seconds()))
+			if seconds < 1 {
+				seconds = 1
+			}
+			c.Header("Retry-After", strconv.Itoa(seconds))
+			httpx.Error(c, apperr.New(http.StatusTooManyRequests, "shortnote.rate_limited", "发布过于频繁，请稍后再试", nil))
+			return
+		}
 	}
 	var input noteInput
 	if err := c.ShouldBindJSON(&input); err != nil {

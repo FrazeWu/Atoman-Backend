@@ -43,7 +43,12 @@ def managed_backend_environment(original):
 
 def unit_override(kind, service, release):
     user = 'atoman' if kind == 'backend' else 'atoman-mirror'
-    binary = {'atoman-backend':'start_server','atoman-music-import-worker':'music_import_worker', 'atoman-mirror':'hubproxy'}[service]
+    binary = {
+        'atoman-backend': 'start_server',
+        'atoman-music-import-worker': 'music_import_worker',
+        'atoman-video-worker': 'video_worker',
+        'atoman-mirror': 'hubproxy',
+    }[service]
     arguments = ' --mode prod' if service == 'atoman-backend' else ''
     text = f'''[Service]
 User={user}
@@ -101,6 +106,8 @@ def release_binary_names(kind, binary_directory, mail_enabled=False):
     if kind != 'backend':
         return ['hubproxy']
     names = ['start_server', 'music_import_worker']
+    if (binary_directory / 'video_worker').is_file():
+        names.append('video_worker')
     mail_components = ['mail_outbox_worker', 'mail_maintenance_worker',
                        'mail_admin', 'mail_external_sync_worker', 'mail_followup_worker']
     missing = [name for name in mail_components if not (binary_directory/name).is_file()]
@@ -120,7 +127,9 @@ def main():
     if not re.fullmatch('[a-f0-9]{40}',a.revision):
         p.error('A full Git commit ID is required')
     user='atoman' if a.kind=='backend' else 'atoman-mirror'
-    services=['atoman-backend','atoman-music-import-worker'] if a.kind=='backend' else ['atoman-mirror']
+    services = ['atoman-backend', 'atoman-music-import-worker'] if a.kind == 'backend' else ['atoman-mirror']
+    if a.kind == 'backend' and (a.binary_directory / 'video_worker').is_file():
+        services.append('atoman-video-worker')
     # Any host with an installed mail outbox must publish all five mail
     # components atomically, even if an operator bypasses deploy-production.sh.
     mail_enabled = a.kind == 'backend' and Path('/etc/systemd/system/atoman-mail-outbox.service').is_file()

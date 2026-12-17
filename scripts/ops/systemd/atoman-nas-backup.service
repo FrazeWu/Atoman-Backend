@@ -1,0 +1,16 @@
+[Unit]
+Description=Atoman full-site incremental backup to local NAS (PostgreSQL + R2)
+After=network-online.target atoman-backup.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+EnvironmentFile=-/etc/atoman/nas-backup.env
+ExecStart=/usr/bin/flock -n /run/lock/atoman-nas-backup.lock /usr/bin/python3 /usr/local/libexec/atoman/backup-to-nas.py
+TimeoutStartSec=4h
+StandardOutput=journal
+StandardError=journal

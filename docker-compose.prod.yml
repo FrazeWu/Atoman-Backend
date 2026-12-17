@@ -1,0 +1,49 @@
+# Production infrastructure dependencies (PostgreSQL + Redis only).
+# Preserves the existing Compose project name and named volumes (`atoman-dev`)
+# so live production containers and data volumes upgrade seamlessly without data loss.
+name: atoman-dev
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.5-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: atoman
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: postgres
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/postgresql/certs/server.crt
+      - -c
+      - ssl_key_file=/etc/postgresql/certs/server.key
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - atoman-postgres-data:/var/lib/postgresql/data
+      - ./.postgres-certs:/etc/postgresql/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atoman -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - atoman-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  atoman-postgres-data:
+  atoman-redis-data:

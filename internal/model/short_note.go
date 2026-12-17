@@ -52,3 +52,17 @@ type ShortNoteTag struct {
 }
 
 func (ShortNoteTag) TableName() string { return "short_note_tags" }
+
+// ShortNoteReport 短笺举报记录表
+type ShortNoteReport struct {
+	Base
+	ShortNoteID uuid.UUID  `json:"short_note_id" gorm:"type:uuid;not null;index;uniqueIndex:uq_short_note_report_user,priority:1"`
+	ReporterID  uuid.UUID  `json:"reporter_id" gorm:"type:uuid;not null;index;uniqueIndex:uq_short_note_report_user,priority:2"`
+	Reason      string     `json:"reason" gorm:"type:varchar(64);not null"`
+	Note        string     `json:"note" gorm:"type:text;not null;default:''"`
+	Status      string     `json:"status" gorm:"type:varchar(32);not null;default:'pending';index"`
+	ReviewerID  *uuid.UUID `json:"reviewer_id,omitempty" gorm:"type:uuid"`
+	ReviewedAt  *time.Time `json:"reviewed_at,omitempty"`
+}
+
+func (ShortNoteReport) TableName() string { return "short_note_reports" }

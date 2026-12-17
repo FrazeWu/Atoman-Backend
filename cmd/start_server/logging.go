@@ -41,6 +41,14 @@ func setupLogging(cfg loggingConfig) (*serverLogs, error) {
 	if cfg.Stderr == nil {
 		cfg.Stderr = os.Stderr
 	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("LOG_TO_STDOUT_ONLY")), "true") {
+		log.SetOutput(cfg.Stdout)
+		gin.DefaultWriter = cfg.Stdout
+		gin.DefaultErrorWriter = cfg.Stderr
+		return &serverLogs{
+			FatalLogger: log.New(cfg.Stderr, "", log.Flags()),
+		}, nil
+	}
 	if cfg.Dir == "" {
 		cfg.Dir = resolveLogDir()
 	}

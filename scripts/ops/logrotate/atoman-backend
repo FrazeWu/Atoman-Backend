@@ -1,0 +1,10 @@
+/var/log/atoman/*.log /opt/atoman/backend/log/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    create 0640 atoman atoman
+}

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -90,6 +91,21 @@ func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Image must be smaller than 5 MB"})
 			return
 		}
+		if !checkUserUploadRateAndQuota(c, db, ownerID, "blog.image", 60, 500*1024*1024, header.Size) {
+			return
+		}
+
+		var uploadBody io.ReadSeeker = file
+		uploadSize := header.Size
+		sanitized, sanitizedSize, replaced, err := sanitizeUploadedImage(file, contentType)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid image payload"})
+			return
+		}
+		if replaced {
+			uploadBody = sanitized
+			uploadSize = sanitizedSize
+		}
 
 		// Derive safe extension from content type
 		ext := contentTypeToExt(contentType)
@@ -104,12 +120,12 @@ func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 				return
 			}
 			destPath := filepath.Join(localDir, filename)
-			if err := storage.SaveFileToPath(file, destPath); err != nil {
+			if err := storage.SaveFileToPath(uploadBody, destPath); err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save image"})
 				return
 			}
 			imageURL := "/uploads/blog/images/" + userID + "/" + filename
-			if err := db.Create(&model.MediaAsset{UserID: &ownerID, Purpose: "blog.image", URL: imageURL, Key: s3Key, ContentType: contentType, Size: header.Size}).Error; err != nil {
+			if err := db.Create(&model.MediaAsset{UserID: &ownerID, Purpose: "blog.image", URL: imageURL, Key: s3Key, ContentType: contentType, Size: uploadSize}).Error; err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to persist image metadata"})
 				return
 			}
@@ -124,7 +140,7 @@ func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 		_, err = s3Client.PutObject(&s3.PutObjectInput{
 			Bucket:       aws.String(os.Getenv("S3_BUCKET")),
 			Key:          aws.String(s3Key),
-			Body:         file,
+			Body:         uploadBody,
 			ContentType:  aws.String(contentType),
 			CacheControl: aws.String(storage.ImmutableCacheControl),
 			ACL:          aws.String("public-read"),
@@ -135,7 +151,7 @@ func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 		}
 
 		imageURL := strings.TrimRight(os.Getenv("S3_URL_PREFIX"), "/") + "/" + s3Key
-		if err := db.Create(&model.MediaAsset{UserID: &ownerID, Purpose: "blog.image", URL: imageURL, Key: s3Key, ContentType: contentType, Size: header.Size}).Error; err != nil {
+		if err := db.Create(&model.MediaAsset{UserID: &ownerID, Purpose: "blog.image", URL: imageURL, Key: s3Key, ContentType: contentType, Size: uploadSize}).Error; err != nil {
 			_, _ = s3Client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(s3Key)})
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to persist image metadata"})
 			return

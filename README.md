@@ -26,10 +26,10 @@ Atoman 的 Go 后端服务，负责 API、鉴权、内容数据、后台任务�
 
 ## 开发
 
-本地 PostgreSQL 和 MinIO 由根目录的 `docker-compose.dev.yml` 提供。
+本地 PostgreSQL、Redis 和 MinIO 由本仓库的 `docker-compose.dev.yml` 提供（生产主机基础设施请使用 `docker-compose.prod.yml`，仅包含 PostgreSQL 与 Redis）。
 
 ```bash
-docker compose -f ../docker-compose.dev.yml up -d
+docker compose -f docker-compose.dev.yml up -d
 cp .env.example .env.dev
 go run ./cmd/start_server --mode dev
 ```

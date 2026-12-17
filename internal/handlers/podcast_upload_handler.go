@@ -92,6 +92,11 @@ func UploadPodcastAudio(s3Client *s3.S3) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "音频文件不能超过 500 MB"})
 			return
 		}
+		if uid, parseErr := uuid.Parse(userID); parseErr == nil {
+			if !checkUserUploadRateAndQuota(c, nil, uid, "podcast.audio", 15, 0, header.Size) {
+				return
+			}
+		}
 
 		filename := uuid.New().String() + ext
 		s3Key := "podcast/audio/" + userID + "/" + filename

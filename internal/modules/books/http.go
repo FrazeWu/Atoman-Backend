@@ -13,7 +13,7 @@ import (
 
 // RegisterRoutes registers private import routes under /api/v1/books.
 func RegisterRoutes(group *gin.RouterGroup, service *Service) {
-	handler := &Handler{service: service, reportLimiter: ratelimit.New()}
+	handler := &Handler{service: service, reportLimiter: ratelimit.NewFromEnv()}
 	public := group.Group("")
 	public.Use(middleware.OptionalAuthMiddleware())
 	public.GET("/note-shares", handler.searchPublicNoteShares)

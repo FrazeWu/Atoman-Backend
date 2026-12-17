@@ -2,11 +2,14 @@ package handlers
 
 import (
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"atoman/internal/model"
+	"atoman/internal/platform/ratelimit"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/sync/singleflight"
@@ -33,7 +36,16 @@ type cachedSiteVisitEntry struct {
 var (
 	siteVisitStatsCache sync.Map
 	siteVisitStatsGroup singleflight.Group
+	siteVisitLimiterOnce sync.Once
+	siteVisitLimiter     *ratelimit.Limiter
 )
+
+func sharedSiteVisitLimiter() *ratelimit.Limiter {
+	siteVisitLimiterOnce.Do(func() {
+		siteVisitLimiter = ratelimit.NewFromEnv()
+	})
+	return siteVisitLimiter
+}
 
 func loadCachedSiteVisitStats(db *gorm.DB) (SiteVisitStats, error) {
 	today := time.Now().UTC().Format("2006-01-02")
@@ -104,6 +116,19 @@ func GetSiteVisitStats(db *gorm.DB) gin.HandlerFunc {
 // @Router /site/visits [post]
 func RecordSiteVisit(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		clientIP := c.ClientIP()
+		if clientIP == "" {
+			clientIP = "unknown"
+		}
+		if allowed, retryAfter := sharedSiteVisitLimiter().Allow("site:visit:"+clientIP, 30, time.Minute); !allowed {
+			seconds := int(math.Ceil(retryAfter.Seconds()))
+			if seconds < 1 {
+				seconds = 1
+			}
+			c.Header("Retry-After", strconv.Itoa(seconds))
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "too many requests"})
+			return
+		}
 		date := time.Now().UTC().Format("2006-01-02")
 		entry := model.SiteVisitDaily{Date: date, ViewCount: 1}
 		result := db.Clauses(clause.OnConflict{

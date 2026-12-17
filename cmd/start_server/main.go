@@ -412,6 +412,8 @@ func main() {
 	if err := r.SetTrustedProxies([]string{"127.0.0.1", "::1"}); err != nil {
 		fatalLogger.Fatal("Failed to configure trusted proxies: ", err)
 	}
+	metricsCollector := newHTTPMetricsCollector()
+	r.Use(metricsCollector.middleware())
 	r.Use(middleware.RequestIDMiddleware())
 	r.Use(middleware.AccessLogMiddleware(log.New(gin.DefaultWriter, "", log.Flags())))
 	r.Use(gin.Recovery())
@@ -419,12 +421,15 @@ func main() {
 
 	r.Use(corsMiddleware(configuredAllowedOrigins()))
 	registerHealthRoutes(r, db)
+	registerMetricsRoute(r, db, metricsCollector)
 
 	// Add global Optional Auth and Casbin Middleware
 	r.Use(middleware.OptionalAuthMiddleware())
 	r.Use(middleware.CasbinMiddleware())
 
-	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	if cfg.Env != "production" {
+		r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	}
 	if os.Getenv("STORAGE_TYPE") == "local" {
 		r.Static("/uploads", "./uploads")
 		log.Println("Static files served from ./uploads directory")

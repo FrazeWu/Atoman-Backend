@@ -4,13 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"atoman/internal/model"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/ratelimit"
 	timelinecore "atoman/internal/timeline"
 
 	"github.com/gin-gonic/gin"
@@ -18,12 +21,17 @@ import (
 	"gorm.io/gorm"
 )
 
-// Sliding-window rate limiter for Timeline wiki mutations per user.
-var timelineWriteRateLimiter = struct {
-	mu      sync.Mutex
-	buckets map[uuid.UUID][]time.Time
-}{
-	buckets: make(map[uuid.UUID][]time.Time),
+// Distributed-capable rate limiter for Timeline wiki mutations per user.
+var (
+	timelineWriteLimiterOnce sync.Once
+	timelineWriteLimiter     *ratelimit.Limiter
+)
+
+func sharedTimelineWriteLimiter() *ratelimit.Limiter {
+	timelineWriteLimiterOnce.Do(func() {
+		timelineWriteLimiter = ratelimit.NewFromEnv()
+	})
+	return timelineWriteLimiter
 }
 
 func checkTimelineWriteRateLimit(c *gin.Context, userID uuid.UUID) bool {
@@ -31,25 +39,17 @@ func checkTimelineWriteRateLimit(c *gin.Context, userID uuid.UUID) bool {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "请先登录"})
 		return false
 	}
-	now := time.Now()
-	cutoff := now.Add(-1 * time.Minute)
-	timelineWriteRateLimiter.mu.Lock()
-	defer timelineWriteRateLimiter.mu.Unlock()
-	list := timelineWriteRateLimiter.buckets[userID]
-	kept := list[:0]
-	for _, ts := range list {
-		if ts.After(cutoff) {
-			kept = append(kept, ts)
-		}
-	}
 	// Allow generous burst (120 writes/min) for batch UI operations while mitigating abuse.
-	if len(kept) >= 120 {
-		timelineWriteRateLimiter.buckets[userID] = kept
+	allowed, retryAfter := sharedTimelineWriteLimiter().Allow("timeline:write:"+userID.String(), 120, time.Minute)
+	if !allowed {
+		seconds := int(math.Ceil(retryAfter.Seconds()))
+		if seconds < 1 {
+			seconds = 1
+		}
+		c.Header("Retry-After", strconv.Itoa(seconds))
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "操作过于频繁，请稍后再试"})
 		return false
 	}
-	kept = append(kept, now)
-	timelineWriteRateLimiter.buckets[userID] = kept
 	return true
 }
 

@@ -96,6 +96,20 @@ func (g FFmpegPreviewGenerator) generateFromObjectStore(video model.Video) (Vide
 		return VideoPreviewResult{}, err
 	}
 
+	// Best-effort MP4 faststart remux so moov atom is placed at the start of the file.
+	if faststartPath, ok := g.tryRemuxFaststart(inputPath, workingDir, ext); ok {
+		if faststartFile, openErr := os.Open(faststartPath); openErr == nil {
+			_, _ = g.Store.PutObject(&s3.PutObjectInput{
+				Bucket:       aws.String(g.Bucket),
+				Key:          aws.String(key),
+				Body:         faststartFile,
+				ContentType:  aws.String("video/mp4"),
+				CacheControl: aws.String("public, max-age=31536000, immutable"),
+			})
+			_ = faststartFile.Close()
+		}
+	}
+
 	outputDir := filepath.Join(workingDir, "previews")
 	generated, err := g.generateFiles(video, inputPath, outputDir)
 	if err != nil {
@@ -179,6 +193,28 @@ type generatedPreviewAsset struct {
 type videoPreviewResultWithAssets struct {
 	VideoPreviewResult
 	assets []generatedPreviewAsset
+}
+
+func (g FFmpegPreviewGenerator) tryRemuxFaststart(inputPath, workingDir, ext string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(ext)) {
+	case ".mp4", ".m4v", ".mov":
+	default:
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	outPath := filepath.Join(workingDir, "faststart.mp4")
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-y", "-i", inputPath, "-c", "copy", "-movflags", "+faststart", outPath)
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(outPath)
+		return "", false
+	}
+	info, err := os.Stat(outPath)
+	if err != nil || info.Size() == 0 {
+		_ = os.Remove(outPath)
+		return "", false
+	}
+	return outPath, true
 }
 
 func (g FFmpegPreviewGenerator) generateFiles(video model.Video, inputPath, outputDir string) (videoPreviewResultWithAssets, error) {

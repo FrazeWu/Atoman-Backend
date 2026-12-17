@@ -8665,6 +8665,29 @@ definitions:
       url:
         type: string
     type: object
+  model.ShortNoteReport:
+    properties:
+      created_at:
+        type: string
+      id:
+        type: string
+      note:
+        type: string
+      reason:
+        type: string
+      reporter_id:
+        type: string
+      reviewed_at:
+        type: string
+      reviewer_id:
+        type: string
+      short_note_id:
+        type: string
+      status:
+        type: string
+      updated_at:
+        type: string
+    type: object
   model.Song:
     properties:
       album:
@@ -12191,6 +12214,15 @@ definitions:
         type: integer
       name:
         type: string
+    type: object
+  shortnote.shortNoteReportInput:
+    properties:
+      note:
+        type: string
+      reason:
+        type: string
+    required:
+    - reason
     type: object
   studio.AnalyticsContentMetric:
     properties:
@@ -32902,6 +32934,55 @@ paths:
       - short-notes
       - comments
       - comments
+  /api/v1/short-notes/{id}/reports:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 短笺 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 举报信息
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/shortnote.shortNoteReportInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/model.ShortNoteReport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 举报短笺
+      tags:
+      - shortnote
   /api/v1/short-notes/{id}/vote:
     put:
       responses:
