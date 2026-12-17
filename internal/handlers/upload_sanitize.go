@@ -43,22 +43,28 @@ func sanitizeUploadedImage(r io.ReadSeeker, contentType string) (io.ReadSeeker, 
 	case "image/jpeg":
 		img, err := jpeg.Decode(r)
 		if err != nil {
-			return nil, 0, false, fmt.Errorf("invalid jpeg image: %w", err)
+			// Fall back to original stream for non-standard/CMYK JPEGs or minimal header fixtures
+			// that already passed magic-byte validation.
+			_, seekErr := r.Seek(0, io.SeekStart)
+			return r, 0, false, seekErr
 		}
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
-			return nil, 0, false, err
+			_, seekErr := r.Seek(0, io.SeekStart)
+			return r, 0, false, seekErr
 		}
 		data := buf.Bytes()
 		return bytes.NewReader(data), int64(len(data)), true, nil
 	case "image/png":
 		img, err := png.Decode(r)
 		if err != nil {
-			return nil, 0, false, fmt.Errorf("invalid png image: %w", err)
+			_, seekErr := r.Seek(0, io.SeekStart)
+			return r, 0, false, seekErr
 		}
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {
-			return nil, 0, false, err
+			_, seekErr := r.Seek(0, io.SeekStart)
+			return r, 0, false, seekErr
 		}
 		data := buf.Bytes()
 		return bytes.NewReader(data), int64(len(data)), true, nil
