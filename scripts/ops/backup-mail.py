@@ -28,6 +28,7 @@ import time
 BUCKETS = ("atoman-mail-prod", "atoman-mail-pending")
 UNIT = re.compile(r"^atoman-[a-z0-9-]+\.service$")
 SNAPSHOT = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9]{6,20}$")
+QUIESCE_MARKER = Path("/run/atoman-mail-backup-quiesce.json")
 
 def new_snapshot_directory(destination):
     """Generate snapshot IDs accepted by every downstream backup component.
@@ -160,8 +161,43 @@ def prune_blob_cache(cache, inventory):
             removed += 1
     return removed
 
+def _write_quiesce_marker(marker_path, units, max_seconds):
+    if marker_path is None:
+        return False
+    if marker_path == QUIESCE_MARKER and os.geteuid() != 0:
+        return False
+    now = dt.datetime.now(dt.timezone.utc)
+    payload = {
+        "started_at": now.isoformat(),
+        "expires_at": (now + dt.timedelta(seconds=max_seconds + 30)).isoformat(),
+        "units": list(units),
+    }
+    marker_path.parent.mkdir(parents=True, exist_ok=True)
+    handle, tmp_name = tempfile.mkstemp(prefix=".atoman-quiesce-", dir=marker_path.parent)
+    try:
+        with os.fdopen(handle, "w") as out:
+            json.dump(payload, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, marker_path)
+        return True
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+
+
+def _remove_quiesce_marker(marker_path):
+    if marker_path is None:
+        return
+    try:
+        marker_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 @contextlib.contextmanager
-def quiesce(units, max_seconds):
+def quiesce(units, max_seconds, quiesce_marker=QUIESCE_MARKER):
     if not units or len(set(units)) != len(units) or any(not UNIT.fullmatch(x) for x in units):
         raise ValueError("Explicit unique atoman systemd service names are required")
     if not 10 <= max_seconds <= 300:
@@ -176,6 +212,7 @@ def quiesce(units, max_seconds):
         if sp.run(["systemctl", "is-active", "--quiet", unit], timeout=10).returncode != 0:
             raise RuntimeError("Mail writer unit is not active: " + unit)
     stopped = []
+    marker_written = _write_quiesce_marker(quiesce_marker, units, max_seconds)
     previous = signal.getsignal(signal.SIGALRM)
     def expired(_number, _frame):
         raise TimeoutError("Mail snapshot maintenance window exceeded its limit")
@@ -195,6 +232,8 @@ def quiesce(units, max_seconds):
                 sp.run(["systemctl", "start", unit], check=True, timeout=90)
             except (sp.CalledProcessError, sp.TimeoutExpired):
                 failures.append(unit)
+        if marker_written:
+            _remove_quiesce_marker(quiesce_marker)
         if failures:
             raise RuntimeError("Services require recovery after backup: " + ", ".join(failures))
 

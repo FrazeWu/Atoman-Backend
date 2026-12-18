@@ -30,6 +30,19 @@ ALLOWED_UNITS = frozenset({
     "atoman-stalwart.service",
 })
 COOLDOWN_SECONDS = 3600
+BACKUP_COOLDOWN_SECONDS = 6 * 3600
+BACKUP_UNITS = frozenset({"atoman-backup.service", "atoman-mail-backup-health.service"})
+
+
+def backup_invocation(run=subprocess.run):
+    try:
+        proc = run(["systemctl", "show", "atoman-backup.service",
+                    "--property=InvocationID", "--value"], text=True,
+                   capture_output=True, timeout=8, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    value = proc.stdout.strip()
+    return value if proc.returncode == 0 and re.fullmatch(r"[0-9a-f]{32}", value) else ""
 
 
 def failed_services(run=subprocess.run):
@@ -114,7 +127,7 @@ def save_state(path, data):
 
 
 def trigger(test=False, *, environ=None, now=None, state=STATE,
-            inspect=failed_services, send=None):
+            inspect=failed_services, send=None, invocation=None):
     environ = environ if environ is not None else os.environ
     now = now or dt.datetime.now(dt.timezone.utc)
     transport = environ.get("ATOMAN_MAIL_ALERT_TRANSPORT", "resend")
@@ -131,25 +144,35 @@ def trigger(test=False, *, environ=None, now=None, state=STATE,
         send = send_report if transport == "resend" else send_local_smtp_report
     if any("\r" in x or "\n" in x for x in (recipient, sender, key)):
         raise RuntimeError("Invalid alert mail headers")
-    failing = [] if test else inspect()
+    failing = [] if test else sorted(set(inspect()))
+    backup_only = bool(failing) and set(failing) <= BACKUP_UNITS
+    cooldown = BACKUP_COOLDOWN_SECONDS if backup_only else COOLDOWN_SECONDS
+    key_parts = failing
+    if backup_only and "atoman-backup.service" in failing and invocation is not None:
+        attempt = invocation()
+        if attempt:
+            key_parts = failing + [attempt]
     fingerprint = "test" if test else (
-        hashlib.sha256("|".join(failing).encode()).hexdigest() if failing else "unknown-trigger")
+        hashlib.sha256("|".join(key_parts).encode()).hexdigest() if failing else "unknown-trigger")
     stored = {} if test else limited_state(state)
     if not test and stored.get("fingerprint") == fingerprint:
         last = stored.get("sent_at", "")
         try:
             passed = (now - dt.datetime.fromisoformat(last)).total_seconds()
         except (TypeError, ValueError):
-            passed = COOLDOWN_SECONDS + 1
-        if 0 <= passed < COOLDOWN_SECONDS:
+            passed = cooldown + 1
+        if 0 <= passed < cooldown:
             return "deduplicated"
-    subject = "[Atoman] 邮箱运维告警测试" if test else "[Atoman] 邮箱服务异常"
+    subject = ("[Atoman] 邮箱运维告警测试" if test else
+               "[Atoman] 邮箱备份异常" if backup_only else "[Atoman] 邮箱服务异常")
+    status = ("外部通知通道测试" if test else
+              "备份或恢复验证异常（不代表实时收发中断）" if backup_only else "需要排查的服务故障")
     service_list = ", ".join(failing) if failing else "邮件服务运维触发器（具体原因请检查日志）"
     body = (
         "Atoman 邮箱运维通知\n\n"
         "此通知由现有运维监控自动生成，收件人为已配置的系统所有者。\n"
         f"时间（UTC）：{now.strftime('%Y-%m-%d %H:%M:%S')}\n"
-        f"状态：{'外部通知通道测试' if test else '需要排查的服务故障'}\n"
+        f"状态：{status}\n"
         f"相关系统服务：{service_list if not test else '测试模式（未触发真实故障）'}\n\n"
         "登录服务器后检查：systemctl --failed，以及 "
         "journalctl -u atoman-backup -u atoman-mail-backup-health "
@@ -168,7 +191,7 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        result = trigger(args.test)
+        result = trigger(args.test, invocation=backup_invocation)
     except Exception as error:
         print("MAIL_OPERATOR_ALERT_FAILED: " + str(error), file=sys.stderr)
         return 1

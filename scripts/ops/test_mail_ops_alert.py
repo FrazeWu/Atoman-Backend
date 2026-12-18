@@ -238,6 +238,63 @@ class WatchdogTests(unittest.TestCase):
                 "ok",
             )
 
+    def test_quiesce_marker_suppresses_false_alarm_only_while_backup_active_and_unexpired(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "health.json"
+            self.fixture(p)
+            marker = Path(tmp) / "quiesce.json"
+            marker.write_text(json.dumps({
+                "started_at": (NOW - dt.timedelta(seconds=30)).isoformat(),
+                "expires_at": (NOW + dt.timedelta(seconds=90)).isoformat(),
+                "units": list(watchdog.SERVICES),
+            }))
+
+            def backup_active_other_stopped(args, **kwargs):
+                if args[:3] == ["systemctl", "show", "-p"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="activating\n")
+                return subprocess.CompletedProcess(args, 1)
+
+            def refuse(*args, **kwargs):
+                raise ConnectionRefusedError()
+
+            self.assertEqual(
+                watchdog.check(
+                    now=NOW, path=p, run=backup_active_other_stopped,
+                    open_url=lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not probe HTTP during quiesce")),
+                    connect=refuse, quiesce_marker=marker,
+                ),
+                "quiesced",
+            )
+
+            # Fail closed once backup expires or stops activating.
+            marker.write_text(json.dumps({
+                "started_at": (NOW - dt.timedelta(seconds=300)).isoformat(),
+                "expires_at": (NOW - dt.timedelta(seconds=5)).isoformat(),
+                "units": list(watchdog.SERVICES),
+            }))
+            with self.assertRaisesRegex(RuntimeError, "inactive"):
+                watchdog.check(
+                    now=NOW, path=p, run=backup_active_other_stopped,
+                    open_url=lambda *a, **k: Response(200),
+                    connect=LoopbackSocket, quiesce_marker=marker,
+                )
+
+            marker.write_text(json.dumps({
+                "started_at": (NOW - dt.timedelta(seconds=30)).isoformat(),
+                "expires_at": (NOW + dt.timedelta(seconds=90)).isoformat(),
+                "units": list(watchdog.SERVICES),
+            }))
+            def backup_inactive(args, **kwargs):
+                if args[:3] == ["systemctl", "show", "-p"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="inactive\n")
+                return subprocess.CompletedProcess(args, 1)
+            with self.assertRaisesRegex(RuntimeError, "inactive"):
+                watchdog.check(
+                    now=NOW, path=p, run=backup_inactive,
+                    open_url=lambda *a, **k: Response(200),
+                    connect=LoopbackSocket, quiesce_marker=marker,
+                )
+
 
 if __name__=="__main__":
     unittest.main()

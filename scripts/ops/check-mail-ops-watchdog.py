@@ -12,6 +12,8 @@ import urllib.request
 
 HEALTH_FILE = Path("/var/lib/atoman/mail-backup-health.json")
 METRICS_STATE_FILE = Path(os.environ.get("WATCHDOG_METRICS_STATE_FILE", "/var/lib/atoman/api-metrics-state.json"))
+QUIESCE_MARKER = Path(os.environ.get("WATCHDOG_QUIESCE_MARKER", "/run/atoman-mail-backup-quiesce.json"))
+MAX_QUIESCE_WINDOW = dt.timedelta(seconds=360)
 SERVICES = ("atoman-backend.service", "atoman-mail-outbox.service", "atoman-stalwart.service")
 OPTIONAL_WORKER_SERVICES = ("atoman-music-import-worker.service", "atoman-video-worker.service")
 CHECK_AGE_LIMIT = dt.timedelta(minutes=95)
@@ -93,38 +95,68 @@ def check_disk_usage(paths=("/", "/var/backups"), max_pct=DISK_MAX_PCT, disk_usa
                 raise RuntimeError(f"Disk usage high on {p}: {pct:.1f}% >= {max_pct:.1f}%")
 
 
-def check(now=None, path=HEALTH_FILE, run=subprocess.run, open_url=urllib.request.urlopen, connect=socket.create_connection, disk_usage=shutil.disk_usage, metrics_state_path=METRICS_STATE_FILE, max_5xx_delta=METRICS_5XX_MAX_DELTA):
+def is_backup_quiesced(now, run=subprocess.run, quiesce_marker=QUIESCE_MARKER):
+    if quiesce_marker is None or quiesce_marker.is_symlink() or not quiesce_marker.is_file():
+        return False
+    try:
+        if quiesce_marker.stat().st_size > 8192:
+            return False
+        data = json.loads(quiesce_marker.read_text())
+        started = dt.datetime.fromisoformat(str(data["started_at"]).replace("Z", "+00:00"))
+        expires = dt.datetime.fromisoformat(str(data["expires_at"]).replace("Z", "+00:00"))
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+    if started.tzinfo is None or expires.tzinfo is None:
+        return False
+    if not dt.timedelta(0) < (expires - started) <= MAX_QUIESCE_WINDOW:
+        return False
+    if not (started - dt.timedelta(seconds=5) <= now <= expires):
+        return False
+    if not set(SERVICES) <= set(data.get("units") or []):
+        return False
+    proc = run(
+        ["systemctl", "show", "-p", "ActiveState", "--value", "atoman-backup.service"],
+        capture_output=True, text=True, timeout=8, check=False,
+    )
+    if proc.returncode:
+        return False
+    return proc.stdout.strip() in {"activating", "active"}
+
+
+def check(now=None, path=HEALTH_FILE, run=subprocess.run, open_url=urllib.request.urlopen, connect=socket.create_connection, disk_usage=shutil.disk_usage, metrics_state_path=METRICS_STATE_FILE, max_5xx_delta=METRICS_5XX_MAX_DELTA, quiesce_marker=QUIESCE_MARKER):
     now = now or dt.datetime.now(dt.timezone.utc)
     check_disk_usage(disk_usage=disk_usage)
-    for service in SERVICES:
-        proc = run(["systemctl", "is-active", "--quiet", service], timeout=8, check=False)
-        if proc.returncode:
-            raise RuntimeError("Required service inactive: " + service)
-    for worker in OPTIONAL_WORKER_SERVICES:
-        if Path("/etc/systemd/system") .joinpath(worker).is_file():
-            proc = run(["systemctl", "is-active", "--quiet", worker], timeout=8, check=False)
+    quiesced = is_backup_quiesced(now, run=run, quiesce_marker=quiesce_marker)
+    if not quiesced:
+        for service in SERVICES:
+            proc = run(["systemctl", "is-active", "--quiet", service], timeout=8, check=False)
             if proc.returncode:
-                raise RuntimeError("Installed worker service inactive: " + worker)
-    # Use the private JMAP listener, not the Docker control socket. Hardened
-    # systemd services cannot necessarily inspect Docker under sandboxing.
-    try:
-        with connect(("127.0.0.1", 18580), timeout=5):
-            pass
-    except OSError:
-        raise RuntimeError("Stalwart private JMAP endpoint not reachable") from None
-    with open_url("http://127.0.0.1:8080/readyz", timeout=6) as response:
-        if response.status != 200:
-            raise RuntimeError("Backend readiness failed")
-    with open_url("http://127.0.0.1:8080/metrics", timeout=6) as response:
-        if response.status != 200:
-            raise RuntimeError("Backend metrics endpoint failed")
-        read_fn = getattr(response, "read", None)
-        if callable(read_fn):
-            raw_metrics = read_fn()
-            if isinstance(raw_metrics, bytes):
-                raw_metrics = raw_metrics.decode("utf-8", errors="ignore")
-            if isinstance(raw_metrics, str) and raw_metrics:
-                check_metrics_5xx_delta(raw_metrics, state_path=metrics_state_path, max_delta=max_5xx_delta)
+                raise RuntimeError("Required service inactive: " + service)
+        for worker in OPTIONAL_WORKER_SERVICES:
+            if Path("/etc/systemd/system").joinpath(worker).is_file():
+                proc = run(["systemctl", "is-active", "--quiet", worker], timeout=8, check=False)
+                if proc.returncode:
+                    raise RuntimeError("Installed worker service inactive: " + worker)
+        # Use the private JMAP listener, not the Docker control socket. Hardened
+        # systemd services cannot necessarily inspect Docker under sandboxing.
+        try:
+            with connect(("127.0.0.1", 18580), timeout=5):
+                pass
+        except OSError:
+            raise RuntimeError("Stalwart private JMAP endpoint not reachable") from None
+        with open_url("http://127.0.0.1:8080/readyz", timeout=6) as response:
+            if response.status != 200:
+                raise RuntimeError("Backend readiness failed")
+        with open_url("http://127.0.0.1:8080/metrics", timeout=6) as response:
+            if response.status != 200:
+                raise RuntimeError("Backend metrics endpoint failed")
+            read_fn = getattr(response, "read", None)
+            if callable(read_fn):
+                raw_metrics = read_fn()
+                if isinstance(raw_metrics, bytes):
+                    raw_metrics = raw_metrics.decode("utf-8", errors="ignore")
+                if isinstance(raw_metrics, str) and raw_metrics:
+                    check_metrics_5xx_delta(raw_metrics, state_path=metrics_state_path, max_delta=max_5xx_delta)
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024 * 1024:
         raise RuntimeError("Backup health record missing or unsafe")
     data = json.loads(path.read_text())
@@ -137,16 +169,16 @@ def check(now=None, path=HEALTH_FILE, run=subprocess.run, open_url=urllib.reques
         raise RuntimeError("Latest paired mail backup is stale")
     # NAS full-site transfer is a separate recovery gate; this watchdog does NOT
     # claim it passed and does not alarm repeatedly on that already known backlog.
-    return "ok"
+    return "quiesced" if quiesced else "ok"
 
 
 def main():
     try:
-        check()
+        status = check()
     except Exception as error:
         print("MAIL_WATCHDOG_FAILURE: " + str(error), file=sys.stderr)
         return 1
-    print("MAIL_WATCHDOG_OK")
+    print("MAIL_WATCHDOG_QUIESCED" if status == "quiesced" else "MAIL_WATCHDOG_OK")
     return 0
 
 

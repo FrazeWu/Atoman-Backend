@@ -141,6 +141,22 @@ class MailBackupTests(unittest.TestCase):
         self.assertEqual([a[2] for a in actions if a[1] == "start"], list(reversed(units)))
         self.assertEqual(signal.getsignal(signal.SIGALRM), previous)
 
+    def test_quiesce_writes_bounded_marker_and_cleans_after_failure(self):
+        units = ["atoman-backend.service", "atoman-mail-outbox.service", "atoman-stalwart.service"]
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "quiesce.json"
+            observed_inside = {}
+            def run(command, **kwargs):
+                return subprocess.CompletedProcess(command, 0, stdout="loaded\n")
+            with mock.patch.object(mail.sp, "run", side_effect=run):
+                with self.assertRaisesRegex(RuntimeError, "snapshot boom"):
+                    with mail.quiesce(units, 60, quiesce_marker=marker):
+                        observed_inside.update(json.loads(marker.read_text()))
+                        raise RuntimeError("snapshot boom")
+            self.assertEqual(observed_inside["units"], units)
+            self.assertIn("expires_at", observed_inside)
+            self.assertFalse(marker.exists())
+
     def test_unknown_writer_fails_before_stopping_any_service(self):
         with mock.patch.object(mail.sp, "run", return_value=subprocess.CompletedProcess([], 0, stdout="not-found\n")) as run:
             with self.assertRaisesRegex(RuntimeError, "not loaded"):

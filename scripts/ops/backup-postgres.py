@@ -85,11 +85,18 @@ def verify(image, target, records, data_only_databases=()):
         '-e','POSTGRES_HOST_AUTH_METHOD=trust','-v',str(target)+':/backup:ro',image,'-c','maintenance_work_mem=128MB'], text=True).strip()
     try:
         for _ in range(60):
-            if sp.run(['docker','exec',cid,'pg_isready','-U','atoman_restore'],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode == 0:
+            # The image starts a socket-only server during initdb, then stops it.
+            # A loopback TCP query can succeed only on the final server.
+            probe = sp.run(['docker', 'exec', '-e', 'PGCONNECT_TIMEOUT=2', cid,
+                            'psql', '-X', '-qAt', '-w', '-h', '127.0.0.1',
+                            '-U', 'atoman_restore', '-d', 'postgres',
+                            '-v', 'ON_ERROR_STOP=1', '-c', 'SELECT 1'],
+                           stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+            if probe.returncode == 0:
                 break
             time.sleep(1)
         else:
-            raise RuntimeError('Isolated restore PostgreSQL did not become ready')
+            raise RuntimeError('Isolated restore PostgreSQL did not become ready over loopback TCP')
         for record in records:
             database = record['database']
             sql(cid,'atoman_restore','postgres','CREATE DATABASE ' + quote_ident(database))
