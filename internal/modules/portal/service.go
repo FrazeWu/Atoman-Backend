@@ -13,6 +13,7 @@ import (
 	contentmodule "atoman/internal/modules/content"
 	"atoman/internal/platform/cachex"
 	"atoman/internal/platform/redisx"
+	"atoman/internal/service"
 
 	"github.com/google/uuid"
 	redis "github.com/redis/go-redis/v9"
@@ -42,7 +43,7 @@ type hotCachePayload struct {
 
 func newServiceWithHotCache(db *gorm.DB, sharedCache hotCacheStore) *Service {
 	return &Service{db: db,
-		publicHot: cachex.New[hotCachePayload](sharedCache, "atoman:portal:hot:v2", hotCacheTTL, time.Hour)}
+		publicHot: cachex.New[hotCachePayload](sharedCache, "atoman:portal:hot:v3", hotCacheTTL, time.Hour)}
 }
 
 func (s *Service) InvalidateHotContent() { s.publicHot.Invalidate() }
@@ -474,19 +475,42 @@ func (s *Service) hotPodcastEpisodes(limit int) ([]HotItem, error) {
 }
 
 func (s *Service) hotFeedItems(limit int) ([]HotItem, error) {
+	if limit <= 0 {
+		return []HotItem{}, nil
+	}
+	fetchLimit := limit * 6
+	if fetchLimit < 60 {
+		fetchLimit = 60
+	}
+	if fetchLimit > 120 {
+		fetchLimit = 120
+	}
 	var items []model.FeedItem
 	err := s.db.Preload("FeedSource").
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ?", false).
 		Order("feed_items.published_at DESC").
-		Limit(limit).
+		Limit(fetchLimit).
 		Find(&items).Error
 	if err != nil {
 		return nil, err
 	}
 
-	result := make([]HotItem, 0, len(items))
+	service.AnnotateDuplicateFeedItems(items)
+
+	result := make([]HotItem, 0, limit)
+	seenSourceTitles := make(map[string]struct{}, len(items))
 	for _, item := range items {
+		if item.IsDuplicate {
+			continue
+		}
 		sourceName, sourceImageURL := feedSourceIdentity(item)
+		if normalizedTitle := service.NormalizeFeedItemTitle(item.Title); normalizedTitle != "" {
+			key := sourceName + "\x00" + normalizedTitle
+			if _, seen := seenSourceTitles[key]; seen {
+				continue
+			}
+			seenSourceTitles[key] = struct{}{}
+		}
 		result = append(result, HotItem{
 			ID:             item.ID.String(),
 			Module:         "feed",
@@ -501,6 +525,9 @@ func (s *Service) hotFeedItems(limit int) ([]HotItem, error) {
 			ScoreLabel:     "近期热门",
 			PublishedAt:    timePtr(item.PublishedAt),
 		})
+		if len(result) >= limit {
+			break
+		}
 	}
 	return result, nil
 }

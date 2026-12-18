@@ -709,3 +709,86 @@ func assertContainsPath(t *testing.T, paths []string, expected string) {
 	}
 	t.Fatalf("expected path %q in %v", expected, paths)
 }
+
+func TestHotContentDeduplicatesFeedItems(t *testing.T) {
+	db := testdb.Open(t)
+	testdb.Migrate(t, db, &model.FeedSource{}, &model.FeedItem{})
+
+	primarySource := model.FeedSource{Title: "机核", Hash: "portal-dedup-gcores"}
+	mirrorSource := model.FeedSource{Title: "游戏镜像", Hash: "portal-dedup-mirror"}
+	blogSource := model.FeedSource{Title: "Wenson的隨筆網站", Hash: "portal-dedup-blog"}
+	for _, source := range []*model.FeedSource{&primarySource, &mirrorSource, &blogSource} {
+		if err := db.Create(source).Error; err != nil {
+			t.Fatalf("create feed source: %v", err)
+		}
+	}
+
+	base := time.Now().UTC()
+	items := []model.FeedItem{
+		{
+			FeedSourceID: primarySource.ID,
+			GUID:         "dup-title-new",
+			Title:        "模拟游戏发行商 astragon 参与冬季特卖",
+			Link:         "https://www.gcores.com/articles/1001",
+			PublishedAt:  base,
+			FetchedAt:    base,
+		},
+		{
+			FeedSourceID: mirrorSource.ID,
+			GUID:         "dup-title-old",
+			Title:        "模拟游戏发行商 astragon 参与冬季特卖",
+			Link:         "https://mirror.example.com/articles/1001",
+			PublishedAt:  base.Add(-2 * time.Hour),
+			FetchedAt:    base,
+		},
+		{
+			FeedSourceID: primarySource.ID,
+			GUID:         "dup-url-old",
+			Title:        "冬季特卖折扣清单汇总",
+			Link:         "https://gcores.com/articles/1001?utm_source=rss",
+			PublishedAt:  base.Add(-3 * time.Hour),
+			FetchedAt:    base,
+		},
+		{
+			FeedSourceID: blogSource.ID,
+			GUID:         "same-source-new",
+			Title:        "公知公知，知多少",
+			Link:         "https://wenson.example.com/posts/10",
+			PublishedAt:  base.Add(-4 * time.Hour),
+			FetchedAt:    base,
+		},
+		{
+			FeedSourceID: blogSource.ID,
+			GUID:         "same-source-stale",
+			Title:        "公知公知，知多少",
+			Link:         "https://wenson.example.com/archives/10",
+			PublishedAt:  base.Add(-120 * time.Hour),
+			FetchedAt:    base,
+		},
+		{
+			FeedSourceID: blogSource.ID,
+			GUID:         "distinct-item-3",
+			Title:        "獨立獨立，獨立思考",
+			Link:         "https://wenson.example.com/posts/11",
+			PublishedAt:  base.Add(-121 * time.Hour),
+			FetchedAt:    base,
+		},
+	}
+	if err := db.Create(&items).Error; err != nil {
+		t.Fatalf("create feed items: %v", err)
+	}
+
+	got, err := NewService(db).hotFeedItems(3)
+	if err != nil {
+		t.Fatalf("hotFeedItems returned error: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 deduplicated items, got %d: %#v", len(got), got)
+	}
+	wantIDs := []string{items[0].ID.String(), items[3].ID.String(), items[5].ID.String()}
+	for i, wantID := range wantIDs {
+		if got[i].ID != wantID {
+			t.Fatalf("item %d: expected ID %s (%s), got %s (%s)", i, wantID, items[i].Title, got[i].ID, got[i].Title)
+		}
+	}
+}
