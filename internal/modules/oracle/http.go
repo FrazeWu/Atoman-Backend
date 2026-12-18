@@ -92,7 +92,7 @@ func RegisterRoutes(g *gin.RouterGroup, s *Service) {
 	for _, name := range []string{"image", "context"} {
 		whole := name == "context"
 		g.GET("/"+name, func(c *gin.Context) {
-			payload, w, h, e := s.Image(c.Request.Context(), c.Query("id"), number(c, "n", 0), c.DefaultQuery("kind", "preview"), c.DefaultQuery("size", "thumb"), whole)
+			payload, w, h, crop, e := s.ImageDetailed(c.Request.Context(), c.Query("id"), number(c, "n", 0), c.DefaultQuery("kind", "preview"), c.DefaultQuery("size", "thumb"), whole)
 			if e != nil {
 				httpx.Error(c, e)
 				return
@@ -100,6 +100,12 @@ func RegisterRoutes(g *gin.RouterGroup, s *Service) {
 			c.Header("Cache-Control", "public,max-age=86400")
 			c.Header("X-Original-Width", strconv.Itoa(w))
 			c.Header("X-Original-Height", strconv.Itoa(h))
+			if !crop.Empty() {
+				c.Header("X-Crop-X", strconv.Itoa(crop.Min.X))
+				c.Header("X-Crop-Y", strconv.Itoa(crop.Min.Y))
+				c.Header("X-Crop-Width", strconv.Itoa(crop.Dx()))
+				c.Header("X-Crop-Height", strconv.Itoa(crop.Dy()))
+			}
 			c.Data(200, "image/jpeg", payload)
 		})
 	}

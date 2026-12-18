@@ -248,6 +248,8 @@ type Token struct {
 	ReferenceJSON string   `json:"-"`
 	References    []string `json:"reference_candidates" gorm:"-"`
 	Selected      bool     `json:"selected" gorm:"-"`
+	EntryID       string   `json:"entry_id,omitempty" gorm:"-"`
+	SampleOrdinal int      `json:"sample_ordinal" gorm:"-"`
 }
 
 func (s *Service) Inscription(ctx context.Context, id string, n int) (map[string]any, error) {
@@ -268,13 +270,53 @@ func (s *Service) Inscription(ctx context.Context, id string, n int) (map[string
 		return nil, err
 	}
 	tokens := []Token{}
-	err = s.db.WithContext(ctx).Table("oracle_tokens").Where("sentence_id=?", sample.SentenceID).Order("order_number,token_index").Limit(100).Find(&tokens).Error
+	if err = s.db.WithContext(ctx).Table("oracle_tokens").Where("sentence_id=?", sample.SentenceID).Order("order_number,token_index").Limit(100).Find(&tokens).Error; err != nil {
+		return nil, err
+	}
+	tokenIDs := make([]string, 0, len(tokens))
+	for _, t := range tokens {
+		if t.TokenID != "" {
+			tokenIDs = append(tokenIDs, t.TokenID)
+		}
+	}
+	type tokenSampleLink struct {
+		TokenID string
+		EntryID string
+		Ordinal int
+	}
+	linkByToken := make(map[string]tokenSampleLink, len(tokenIDs))
+	if len(tokenIDs) > 0 {
+		var links []tokenSampleLink
+		_ = s.db.WithContext(ctx).Table("oracle_samples").Select("token_id, entry_id, ordinal").Where("token_id IN ?", tokenIDs).Order("ordinal ASC").Find(&links).Error
+		for _, l := range links {
+			if _, exists := linkByToken[l.TokenID]; !exists {
+				linkByToken[l.TokenID] = l
+			}
+		}
+	}
 	for i := range tokens {
 		tokens[i].References = []string{}
 		_ = json.Unmarshal([]byte(tokens[i].ReferenceJSON), &tokens[i].References)
 		tokens[i].Selected = tokens[i].TokenID == sample.TokenID
+		if tokens[i].Selected {
+			tokens[i].EntryID = sample.EntryID
+			tokens[i].SampleOrdinal = sample.Ordinal
+		} else if l, ok := linkByToken[tokens[i].TokenID]; ok {
+			tokens[i].EntryID = l.EntryID
+			tokens[i].SampleOrdinal = l.Ordinal
+		}
 	}
-	return map[string]any{"sentence_id": sent.SentenceID, "document_id": sent.DocumentID, "group_category": sent.GroupCategory, "token_count": sent.TokenCount, "tokens": tokens, "status": "unverified_reference_annotations"}, err
+	docW, docH := s.documentDimensions(ctx, sent.DocumentID)
+	return map[string]any{
+		"sentence_id":     sent.SentenceID,
+		"document_id":     sent.DocumentID,
+		"document_width":  docW,
+		"document_height": docH,
+		"group_category":  sent.GroupCategory,
+		"token_count":     sent.TokenCount,
+		"tokens":          tokens,
+		"status":          "unverified_reference_annotations",
+	}, err
 }
 func (s *Service) Research(ctx context.Context) ([]json.RawMessage, error) {
 	var rows []struct{ Payload string }

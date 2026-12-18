@@ -94,7 +94,7 @@ func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
 		}
 		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With, X-Request-ID, Idempotency-Key, Range, If-None-Match")
 		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, HEAD, PUT, DELETE, PATCH")
-		c.Writer.Header().Set("Access-Control-Expose-Headers", "X-Request-ID, ETag, Content-Disposition, Retry-After, Location, Accept-Ranges, Content-Range")
+		c.Writer.Header().Set("Access-Control-Expose-Headers", "X-Request-ID, ETag, Content-Disposition, Retry-After, Location, Accept-Ranges, Content-Range, X-Original-Width, X-Original-Height, X-Crop-X, X-Crop-Y, X-Crop-Width, X-Crop-Height")
 		c.Writer.Header().Set("Access-Control-Max-Age", "600")
 
 		if c.Request.Method == "OPTIONS" {
