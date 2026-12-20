@@ -22,6 +22,7 @@ func TestRegisterV1RoutesMountsUnifiedSearchWithoutSwitchingLegacySearch(t *test
 	db := testdb.Open(t)
 	testdb.Migrate(t, db, &model.SiteSetting{}, &model.User{}, &model.UserSettings{}, &model.Revision{}, &model.BookWork{}, &model.BookEdition{}, &model.BookPerson{}, &model.BookContribution{}, &model.BookRating{}, &model.BookList{}, &model.FeedSource{}, &model.FeedItem{})
 	require.NoError(t, migrations.RunFeedShortSearchIndexes(db))
+	require.NoError(t, migrations.RunOracleMigration(db))
 	testdb.Migrate(t, db, &model.Song{}, &model.Album{}, &model.Artist{}, &model.ArtistAlias{}, &model.SongArtist{}, &model.AlbumArtist{}, &model.MusicSongLyric{}, &model.Playlist{}, &model.PlaylistSong{}, &model.PlaylistBookmark{})
 	testdb.Migrate(t, db, &model.Channel{}, &model.ContentEntry{}, &model.ContentBlogExtension{}, &model.ContentBlogTag{}, &model.ContentBlogUserTag{}, &model.ContentCollection{}, &model.ContentCollectionMembership{}, &model.ShortNote{})
 	testdb.Migrate(t, db, &model.ForumCategory{}, &model.ForumTopic{}, &model.ForumUserTrust{}, &model.ForumCategoryPermission{}, &model.ForumGroup{}, &model.ForumGroupMember{}, &model.DiscussionTarget{}, &model.CommentEntry{}, &model.Video{}, &model.PodcastEpisode{}, &model.Debate{}, &model.TimelinePerson{}, &model.TimelineEvent{})
@@ -44,7 +45,7 @@ func TestRegisterV1RoutesMountsUnifiedSearchWithoutSwitchingLegacySearch(t *test
 			var envelope search.SearchEnvelope
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
 			require.False(t, envelope.Data.Partial, response.Body.String())
-			require.Len(t, envelope.Data.Groups, 21)
+			require.Len(t, envelope.Data.Groups, 22)
 		}
 	}
 }

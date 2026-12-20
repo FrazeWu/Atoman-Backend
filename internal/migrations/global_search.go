@@ -27,6 +27,32 @@ func RunGlobalSearchIndexes(db *gorm.DB) error {
 	return RunFeedShortSearchIndexes(db)
 }
 
+// RunOracleSearchIndexes adds trigram and exact display indexes for unified
+// oracle entry search once oracle_entries has been created.
+func RunOracleSearchIndexes(db *gorm.DB) error {
+	if db.Dialector.Name() != "postgres" && db.Dialector.Name() != "pgx" {
+		return nil
+	}
+	if !db.Migrator().HasTable("oracle_entries") {
+		return nil
+	}
+	operatorClass, err := pgTrgmOperatorClass(db)
+	if err != nil {
+		return err
+	}
+	statements := []string{
+		`CREATE INDEX IF NOT EXISTS idx_oracle_entries_display ON oracle_entries(display)`,
+		fmt.Sprintf(`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_oracle_entries_search_blob_trgm
+			ON oracle_entries USING GIN (LOWER(search_blob) %s)`, operatorClass),
+	}
+	for _, statement := range statements {
+		if err := db.Exec(statement).Error; err != nil {
+			return fmt.Errorf("create oracle search index: %w", err)
+		}
+	}
+	return nil
+}
+
 func globalSearchIndexStatements(operatorClass ...string) []string {
 	trigramOperatorClass := "gin_trgm_ops"
 	if len(operatorClass) > 0 {

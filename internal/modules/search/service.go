@@ -45,8 +45,12 @@ func (s *Service) Search(ctx context.Context, viewer Viewer, req SearchRequest) 
 		return SearchResponse{}, err
 	}
 	response := SearchResponse{View: req.View, Scope: req.Scope, Query: req.Query, Groups: []SearchGroup{}, Items: []SearchHit{}}
-	// 搜索首页和不足两字符的快捷搜索不调用任何内容 Provider。
-	if (req.Query == "" && (req.Module == "" || len(req.Types) == 0)) || (req.View == ViewPreview && utf8.RuneCountInString(req.Query) < 2) {
+	// 搜索首页和不足两字符的快捷搜索不调用任何内容 Provider（甲骨文单字检索除外）。
+	minPreviewRunes := 2
+	if req.Module == "oracle" {
+		minPreviewRunes = 1
+	}
+	if (req.Query == "" && (req.Module == "" || len(req.Types) == 0)) || (req.View == ViewPreview && utf8.RuneCountInString(req.Query) < minPreviewRunes) {
 		return response, nil
 	}
 	if len(tasks) == 0 {

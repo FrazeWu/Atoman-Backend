@@ -111,14 +111,12 @@ func (p *PublicProvider) Search(ctx context.Context, _ search.Viewer, req search
 				for i := range args {
 					args[i] = pattern
 				}
-				if key == "feed:article" && utf8.RuneCountInString(term) >= 2 {
+				if key == "feed:article" && utf8.RuneCountInString(term) == 2 {
+					// 仅对两字词使用双字 GIN 索引；三字及以上走 pg_trgm 三列索引，
+					// 避免“人工智能”等高频长词因双字假阳性与逐行函数重算超时。
 					q = q.Where(`public.atoman_feed_search_bigrams_v1(i.title, i.summary, i.author)
 						@> public.atoman_feed_search_bigrams_v1(?, '', '')`, term)
-					if utf8.RuneCountInString(term) == 2 {
-						q = q.Where("(CHAR_LENGTH(LOWER(?)) = 2 OR "+fields+")", append([]any{term}, args...)...)
-					} else {
-						q = q.Where(fields, args...)
-					}
+					q = q.Where("(CHAR_LENGTH(LOWER(?)) = 2 OR "+fields+")", append([]any{term}, args...)...)
 				} else {
 					q = q.Where(fields, args...)
 				}

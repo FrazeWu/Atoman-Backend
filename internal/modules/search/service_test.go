@@ -327,3 +327,18 @@ func TestSearchGroupedRanksGroupsByBestHitRelevance(t *testing.T) {
 	require.Equal(t, "artist", result.Groups[0].Type)
 	require.Equal(t, "song", result.Groups[1].Type)
 }
+
+func TestSearchPreviewAllowsSingleRuneOnlyForOracle(t *testing.T) {
+	p := &mockProvider{module: "oracle", types: []TypeCapability{testType("entry")}}
+	p.search = func(_ context.Context, _ Viewer, req ProviderSearchRequest) (ProviderSearchResult, error) {
+		return ProviderSearchResult{Items: []SearchHit{
+			{Module: "oracle", Type: "entry", ID: "o:sun", Title: "日", Href: "/oracle/entry?id=o%3Asun&n=0"},
+		}}, nil
+	}
+	res, err := NewService(testRegistry(t, p)).SearchPreview(context.Background(), Viewer{}, SearchRequest{
+		Query: "日", View: ViewPreview, Module: "oracle",
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Groups, 1)
+	require.Equal(t, "日", res.Groups[0].Items[0].Title)
+}
