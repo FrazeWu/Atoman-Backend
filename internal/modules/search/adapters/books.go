@@ -9,6 +9,7 @@ import (
 	"atoman/internal/modules/books"
 	"atoman/internal/modules/search"
 	"atoman/internal/platform/apperr"
+	"atoman/internal/platform/searchtext"
 
 	"github.com/google/uuid"
 )
@@ -164,36 +165,9 @@ func mapBookListHit(item books.PublicBookListSearchItem, query ...string) search
 }
 
 func searchSnippet(value string, query ...string) string {
-	cleaned := strings.Join(strings.Fields(value), " ")
-	runes := []rune(cleaned)
-	if len(runes) <= 240 {
-		return string(runes)
-	}
 	var q string
 	if len(query) > 0 {
-		q = strings.TrimSpace(query[0])
+		q = query[0]
 	}
-	if q == "" {
-		return string(runes[:240]) + "…"
-	}
-	lowerVal := strings.ToLower(cleaned)
-	lowerQ := strings.ToLower(q)
-	byteIdx := strings.Index(lowerVal, lowerQ)
-	if byteIdx == -1 {
-		return string(runes[:240]) + "…"
-	}
-	matchRuneIdx := len([]rune(cleaned[:byteIdx]))
-	start := matchRuneIdx - 40
-	prefix := "…"
-	if start <= 0 {
-		start = 0
-		prefix = ""
-	}
-	end := start + 240
-	suffix := "…"
-	if end >= len(runes) {
-		end = len(runes)
-		suffix = ""
-	}
-	return prefix + string(runes[start:end]) + suffix
+	return searchtext.ExtractSnippet(value, q, 240, "…")
 }

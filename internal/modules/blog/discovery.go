@@ -5,10 +5,10 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"atoman/internal/model"
 	"atoman/internal/platform/apperr"
+	"atoman/internal/platform/searchtext"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -110,53 +110,73 @@ func (s *Service) SearchPublishedBlogContentsPage(ctx context.Context, input Blo
 	if err != nil {
 		return nil, 0, err
 	}
-	newQuery := func() *gorm.DB {
-		query := canonicalBlogPostsQuery(db).
-			Where("posts.status = ? AND (posts.visibility = ? OR posts.visibility = ?)", "published", "", "public")
-		if input.AuthorID != nil {
-			query = query.Where("posts.author_id = ?", *input.AuthorID)
+	run := func(terms []string) ([]canonicalBlogPostRow, int64, error) {
+		newQuery := func() *gorm.DB {
+			query := canonicalBlogPostsQuery(db).
+				Where("posts.status = ? AND (posts.visibility = ? OR posts.visibility = ?)", "published", "", "public")
+			if input.AuthorID != nil {
+				query = query.Where("posts.author_id = ?", *input.AuthorID)
+			}
+			if input.ChannelID != nil {
+				query = query.Where("posts.channel_id = ?", *input.ChannelID)
+			}
+			if input.CollectionID != nil {
+				query = query.Where("memberships.collection_id = ?", *input.CollectionID)
+			}
+			if len(input.AuthorIDs) > 0 {
+				query = query.Where("posts.author_id IN ?", input.AuthorIDs)
+			}
+			if len(input.ChannelIDs) > 0 {
+				query = query.Where("posts.channel_id IN ?", input.ChannelIDs)
+			}
+			if len(input.CollectionIDs) > 0 {
+				query = query.Where("EXISTS (SELECT 1 FROM content_collection_memberships cm WHERE cm.content_id = posts.id AND cm.collection_id IN ?)", input.CollectionIDs)
+			}
+			if len(input.Tags) > 0 {
+				query = query.Where("EXISTS (SELECT 1 FROM content_blog_tags bt WHERE bt.content_id = posts.id AND bt.name IN ?)", input.Tags)
+			}
+			if tag != "" {
+				query = query.Where("EXISTS (SELECT 1 FROM content_blog_tags WHERE content_blog_tags.content_id = posts.id AND content_blog_tags.name = ?)", tag)
+			}
+			if len(terms) > 0 {
+				query = applyBlogSearchFilterTerms(query, terms)
+			}
+			return query
 		}
-		if input.ChannelID != nil {
-			query = query.Where("posts.channel_id = ?", *input.ChannelID)
-		}
-		if input.CollectionID != nil {
-			query = query.Where("memberships.collection_id = ?", *input.CollectionID)
-		}
-		if len(input.AuthorIDs) > 0 {
-			query = query.Where("posts.author_id IN ?", input.AuthorIDs)
-		}
-		if len(input.ChannelIDs) > 0 {
-			query = query.Where("posts.channel_id IN ?", input.ChannelIDs)
-		}
-		if len(input.CollectionIDs) > 0 {
-			query = query.Where("EXISTS (SELECT 1 FROM content_collection_memberships cm WHERE cm.content_id = posts.id AND cm.collection_id IN ?)", input.CollectionIDs)
-		}
-		if len(input.Tags) > 0 {
-			query = query.Where("EXISTS (SELECT 1 FROM content_blog_tags bt WHERE bt.content_id = posts.id AND bt.name IN ?)", input.Tags)
-		}
-		if tag != "" {
-			query = query.Where("EXISTS (SELECT 1 FROM content_blog_tags WHERE content_blog_tags.content_id = posts.id AND content_blog_tags.name = ?)", tag)
-		}
-		if text != "" {
-			query = applyBlogSearchFilter(query, text)
-		}
-		return query
-	}
 
-	var total int64
-	if exactTotal {
-		if err := newQuery().Count(&total).Error; err != nil {
+		var count int64
+		if exactTotal {
+			if err := newQuery().Count(&count).Error; err != nil {
+				return nil, 0, err
+			}
+			if count == 0 {
+				return []canonicalBlogPostRow{}, 0, nil
+			}
+		}
+
+		var found []canonicalBlogPostRow
+		query := blogSearchOrderTerms(newQuery(), text, terms, sortMode)
+		if err := query.Offset(offset).Limit(limit).Find(&found).Error; err != nil {
 			return nil, 0, err
 		}
-		if total == 0 {
-			return []BlogSearchResultDTO{}, 0, nil
-		}
+		return found, count, nil
 	}
 
-	var rows []canonicalBlogPostRow
-	query := blogSearchOrder(newQuery(), text, sortMode)
-	if err := query.Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+	terms := searchtext.Terms(text)
+	rows, total, err := run(terms)
+	if err != nil {
 		return nil, 0, err
+	}
+	if len(rows) == 0 && total == 0 && offset == 0 && text != "" {
+		if fallback := searchtext.CJKFallbackTerms(text); len(fallback) >= 2 {
+			rows, total, err = run(fallback)
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return []BlogSearchResultDTO{}, total, nil
 	}
 	contents, err := hydrateCanonicalBlogContents(db, rows)
 	if err != nil {
@@ -210,21 +230,31 @@ func normalizeBlogSearchPage(page, pageSize int) (int, int) {
 }
 
 func applyBlogSearchFilter(query *gorm.DB, text string) *gorm.DB {
-	pattern := "%" + escapeBlogSearchLike(text) + "%"
-	if query.Dialector.Name() == "postgres" || query.Dialector.Name() == "pgx" {
-		return query.Where(`(
-			(`+blogSearchEntryVector+`) @@ websearch_to_tsquery('simple', ?) OR
-			(`+blogSearchContentVector+`) @@ websearch_to_tsquery('simple', ?) OR
-			LOWER(posts.title) LIKE LOWER(?) ESCAPE '\' OR
-			LOWER(posts.summary) LIKE LOWER(?) ESCAPE '\' OR
-			LOWER(blog_extensions.content) LIKE LOWER(?) ESCAPE '\'
-		)`, text, text, pattern, pattern, pattern)
+	return applyBlogSearchFilterTerms(query, searchtext.Terms(text))
+}
+
+func applyBlogSearchFilterTerms(query *gorm.DB, terms []string) *gorm.DB {
+	isPG := query.Dialector.Name() == "postgres" || query.Dialector.Name() == "pgx"
+	for _, term := range terms {
+		pattern := "%" + escapeBlogSearchLike(term) + "%"
+		if isPG {
+			query = query.Where(`(
+				(`+blogSearchEntryVector+`) @@ websearch_to_tsquery('simple', ?) OR
+				(`+blogSearchContentVector+`) @@ websearch_to_tsquery('simple', ?) OR
+				LOWER(posts.title) LIKE LOWER(?) ESCAPE '\' OR
+				LOWER(posts.summary) LIKE LOWER(?) ESCAPE '\' OR
+				LOWER(blog_extensions.content) LIKE LOWER(?) ESCAPE '\'
+			)`, term, term, pattern, pattern, pattern)
+		} else {
+			lowerPattern := strings.ToLower(pattern)
+			query = query.Where(`(
+				LOWER(posts.title) LIKE ? ESCAPE '\' OR
+				LOWER(posts.summary) LIKE ? ESCAPE '\' OR
+				LOWER(blog_extensions.content) LIKE ? ESCAPE '\'
+			)`, lowerPattern, lowerPattern, lowerPattern)
+		}
 	}
-	return query.Where(`(
-		LOWER(posts.title) LIKE ? ESCAPE '\' OR
-		LOWER(posts.summary) LIKE ? ESCAPE '\' OR
-		LOWER(blog_extensions.content) LIKE ? ESCAPE '\'
-	)`, strings.ToLower(pattern), strings.ToLower(pattern), strings.ToLower(pattern))
+	return query
 }
 
 const blogSearchEntryVector = `
@@ -236,32 +266,54 @@ const blogSearchContentVector = `
 `
 
 func blogSearchOrder(query *gorm.DB, text, sortMode string) *gorm.DB {
+	return blogSearchOrderTerms(query, text, searchtext.Terms(text), sortMode)
+}
+
+func blogSearchOrderTerms(query *gorm.DB, text string, terms []string, sortMode string) *gorm.DB {
 	if sortMode == blogSearchSortRecent {
 		return query.Order("COALESCE(posts.published_at, posts.created_at) DESC, posts.id DESC")
 	}
 	pattern := "%" + escapeBlogSearchLike(text) + "%"
 	prefix := escapeBlogSearchLike(text) + "%"
+	allTitleSQL := "FALSE"
+	var allTitleVars []any
+	if len(terms) > 1 {
+		parts := make([]string, len(terms))
+		for i, term := range terms {
+			parts[i] = `LOWER(posts.title) LIKE LOWER(?) ESCAPE '\'`
+			allTitleVars = append(allTitleVars, "%"+escapeBlogSearchLike(term)+"%")
+		}
+		allTitleSQL = "(" + strings.Join(parts, " AND ") + ")"
+	}
 	if query.Dialector.Name() == "postgres" || query.Dialector.Name() == "pgx" {
+		vars := []any{text, text, text, prefix}
+		vars = append(vars, allTitleVars...)
+		vars = append(vars, pattern, pattern)
 		return query.Order(clause.OrderBy{Expression: clause.Expr{
 			SQL: `(
 				ts_rank((` + blogSearchEntryVector + `), websearch_to_tsquery('simple', ?)) +
 				ts_rank((` + blogSearchContentVector + `), websearch_to_tsquery('simple', ?)) +
 				CASE WHEN LOWER(posts.title) = LOWER(?) THEN 4.0 ELSE 0 END +
 				CASE WHEN LOWER(posts.title) LIKE LOWER(?) ESCAPE '\' THEN 2.0 ELSE 0 END +
+				CASE WHEN ` + allTitleSQL + ` THEN 1.5 ELSE 0 END +
 				CASE WHEN LOWER(posts.summary) LIKE LOWER(?) ESCAPE '\' THEN 1.0 ELSE 0 END +
 				CASE WHEN LOWER(blog_extensions.content) LIKE LOWER(?) ESCAPE '\' THEN 0.5 ELSE 0 END
 			) DESC, COALESCE(posts.published_at, posts.created_at) DESC, posts.id DESC`,
-			Vars: []any{text, text, text, prefix, pattern, pattern}, WithoutParentheses: true,
+			Vars: vars, WithoutParentheses: true,
 		}})
 	}
+	vars := []any{text, prefix}
+	vars = append(vars, allTitleVars...)
+	vars = append(vars, pattern)
 	return query.Order(clause.OrderBy{Expression: clause.Expr{
 		SQL: `CASE
 			WHEN LOWER(posts.title) = LOWER(?) THEN 0
 			WHEN LOWER(posts.title) LIKE LOWER(?) ESCAPE '\' THEN 1
-			WHEN LOWER(posts.summary) LIKE LOWER(?) ESCAPE '\' THEN 2
-			ELSE 3
+			WHEN ` + allTitleSQL + ` THEN 2
+			WHEN LOWER(posts.summary) LIKE LOWER(?) ESCAPE '\' THEN 3
+			ELSE 4
 		END, COALESCE(posts.published_at, posts.created_at) DESC, posts.id DESC`,
-		Vars: []any{text, prefix, pattern}, WithoutParentheses: true,
+		Vars: vars, WithoutParentheses: true,
 	}})
 }
 
@@ -272,7 +324,24 @@ func escapeBlogSearchLike(value string) string {
 }
 
 func blogSearchSnippet(content BlogContent, query string) (string, string) {
-	needle := strings.ToLower(strings.TrimSpace(query))
+	terms := searchtext.Terms(query)
+	fallback := searchtext.CJKFallbackTerms(query)
+	containsAny := func(lowerPlain string) bool {
+		if needle := strings.ToLower(strings.TrimSpace(query)); needle != "" && strings.Contains(lowerPlain, needle) {
+			return true
+		}
+		for _, t := range terms {
+			if strings.Contains(lowerPlain, strings.ToLower(t)) {
+				return true
+			}
+		}
+		for _, t := range fallback {
+			if strings.Contains(lowerPlain, strings.ToLower(t)) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, candidate := range []struct {
 		name  string
 		value string
@@ -285,54 +354,18 @@ func blogSearchSnippet(content BlogContent, query string) (string, string) {
 		if plain == "" {
 			continue
 		}
-		if strings.Contains(strings.ToLower(plain), needle) {
-			return excerptBlogSearchText(plain, needle), candidate.name
+		if containsAny(strings.ToLower(plain)) {
+			return searchtext.ExtractSnippet(plain, query, 96, "..."), candidate.name
 		}
 	}
 	if summary := compactBlogSearchText(content.Summary); summary != "" {
-		return excerptBlogSearchText(summary, ""), "summary"
+		return searchtext.ExtractSnippet(summary, "", 96, "..."), "summary"
 	}
-	return excerptBlogSearchText(compactBlogSearchText(content.Content), ""), "content"
+	return searchtext.ExtractSnippet(compactBlogSearchText(content.Content), "", 96, "..."), "content"
 }
 
 func compactBlogSearchText(value string) string {
 	return strings.Join(strings.Fields(value), " ")
-}
-
-func excerptBlogSearchText(value, needle string) string {
-	const radius = 96
-	if value == "" {
-		return ""
-	}
-	runes := []rune(value)
-	start, end := 0, len(runes)
-	if needle != "" {
-		if byteIndex := strings.Index(strings.ToLower(value), needle); byteIndex >= 0 {
-			matchRune := utf8.RuneCountInString(value[:byteIndex])
-			start = matchRune - radius/2
-			if start < 0 {
-				start = 0
-			}
-			end = start + radius
-		}
-	}
-	if end > len(runes) {
-		end = len(runes)
-	}
-	if end-start > radius {
-		end = start + radius
-	}
-	result := string(runes[start:end])
-	var builder strings.Builder
-	builder.Grow(len(result) + 6)
-	if start > 0 {
-		builder.WriteString("...")
-	}
-	builder.WriteString(result)
-	if end < len(runes) {
-		builder.WriteString("...")
-	}
-	return builder.String()
 }
 
 func (s *Service) HideBlogRecommendation(userID, contentID uuid.UUID) error {

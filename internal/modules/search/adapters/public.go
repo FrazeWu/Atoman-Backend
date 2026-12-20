@@ -10,6 +10,7 @@ import (
 	contentmodule "atoman/internal/modules/content"
 	"atoman/internal/modules/search"
 	"atoman/internal/platform/apperr"
+	"atoman/internal/platform/searchtext"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -98,75 +99,120 @@ func (p *PublicProvider) Search(ctx context.Context, _ search.Viewer, req search
 	default:
 		return search.ProviderSearchResult{}, apperr.BadRequest("search.invalid_type", fmt.Sprintf("Unknown %s search type", p.module))
 	}
-	if query != "" {
-		pattern := "%" + escapePublicSearchQuery(query) + "%"
-		fields := map[string]string{
-			"feed:source": "(f.title ILIKE ? OR f.rss_url ILIKE ? OR f.site_url ILIKE ?)",
-			// 与 RSS 的 LOWER(...) 三元组索引保持一致，三个 OR 分支都必须可用索引。
-			"feed:article":    "(LOWER(i.title) LIKE LOWER(?) OR LOWER(i.summary) LIKE LOWER(?) OR LOWER(i.author) LIKE LOWER(?))",
-			"video:video":     "(v.title ILIKE ? OR v.summary ILIKE ?)",
-			"podcast:show":    "(c.name ILIKE ? OR c.description ILIKE ?)",
-			"podcast:episode": "(e.title ILIKE ? OR e.shownotes ILIKE ?)",
-			"debate:debate":   "(d.title ILIKE ? OR d.description ILIKE ? OR d.content ILIKE ?)",
-			"timeline:person": "(t.name ILIKE ? OR t.bio ILIKE ?)",
-			"timeline:event":  "(t.title ILIKE ? OR t.description ILIKE ? OR t.content ILIKE ? OR t.location ILIKE ?)",
-			"movies:work":     "(m.title ILIKE ? OR m.original_title ILIKE ? OR m.description ILIKE ? OR EXISTS (SELECT 1 FROM movie_aliases a WHERE a.work_id = m.id AND a.deleted_at IS NULL AND a.title ILIKE ?) OR m.id IN (SELECT work_id FROM movie_zhwiki_titles WHERE display_title ILIKE ? OR article_title ILIKE ?) OR m.id IN (SELECT work_id FROM movie_bangumi_matches WHERE match_status = 'work_match' AND chinese_title <> '' AND chinese_title ILIKE ?))",
-			"movies:person":   "(m.name ILIKE ? OR m.original_name ILIKE ?)",
-			"movies:list":     "(m.title ILIKE ? OR m.description ILIKE ?)",
-			"movies:review":   "(m.title ILIKE ? OR m.summary ILIKE ?)",
-			"users:user":      "(u.username ILIKE ? OR u.display_name ILIKE ? OR u.bio ILIKE ?)",
-		}[p.module+":"+req.Type]
-		n := strings.Count(fields, "?")
-		args := make([]any, n)
-		for i := range args {
-			args[i] = pattern
+	key := p.module + ":" + req.Type
+	buildQuery := func(terms []string) *gorm.DB {
+		q := base.Session(&gorm.Session{})
+		if len(terms) > 0 {
+			fields := publicSearchFields(key)
+			for _, term := range terms {
+				pattern := "%" + escapePublicSearchQuery(term) + "%"
+				n := strings.Count(fields, "?")
+				args := make([]any, n)
+				for i := range args {
+					args[i] = pattern
+				}
+				if key == "feed:article" && utf8.RuneCountInString(term) >= 2 {
+					q = q.Where(`public.atoman_feed_search_bigrams_v1(i.title, i.summary, i.author)
+						@> public.atoman_feed_search_bigrams_v1(?, '', '')`, term)
+					if utf8.RuneCountInString(term) == 2 {
+						q = q.Where("(CHAR_LENGTH(LOWER(?)) = 2 OR "+fields+")", append([]any{term}, args...)...)
+					} else {
+						q = q.Where(fields, args...)
+					}
+				} else {
+					q = q.Where(fields, args...)
+				}
+			}
 		}
-		if p.module == "feed" && req.Type == "article" && utf8.RuneCountInString(query) == 2 {
-			// 小写后仍为两字时，一个双字词的包含判断就等价于原子串匹配。
-			// 避免重复扫描摘要，以及规划器误选三元组索引；特殊大小写长度变化仍校验 LIKE。
-			base = base.Where(`public.atoman_feed_search_bigrams_v1(i.title, i.summary, i.author)
-				@> public.atoman_feed_search_bigrams_v1(?, '', '')`, query)
-			base = base.Where("(CHAR_LENGTH(LOWER(?)) = 2 OR "+fields+")", append([]any{query}, args...)...)
-		} else {
-			base = base.Where(fields, args...)
-		}
+		return q
 	}
-	var total int64
-	if req.ExactTotal {
-		if err := base.Count(&total).Error; err != nil {
-			return search.ProviderSearchResult{}, err
+
+	execute := func(terms []string) (*gorm.DB, int64, []publicRow, error) {
+		filtered := buildQuery(terms)
+		var count int64
+		if req.ExactTotal {
+			if err := filtered.Session(&gorm.Session{}).Count(&count).Error; err != nil {
+				return nil, 0, nil, err
+			}
 		}
-	}
-	order := "created_at DESC, id DESC"
-	if req.Sort == "relevance" && query != "" {
-		// 在投影后的字段上排序，避免 SQL 同层引用 title 别名；
-		// Order(gorm.Expr(...)) 不会生成 ORDER BY，必须使用 clause.OrderBy。
-		base = p.db.WithContext(ctx).Table("(?) AS hits", base)
-		primary := "title"
-		if p.module == "users" {
-			primary = "substring(subtitle from 2)"
-		}
-		base = base.Clauses(clause.OrderBy{Expression: clause.Expr{SQL: fmt.Sprintf(`CASE
+		ordered := filtered
+		order := "created_at DESC, id DESC"
+		if req.Sort == "relevance" && query != "" {
+			ordered = p.db.WithContext(ctx).Table("(?) AS hits", filtered)
+			primary := "title"
+			if p.module == "users" {
+				primary = "substring(subtitle from 2)"
+			}
+			allTermsTitleSQL := "FALSE"
+			rankVars := []any{query, escapePublicSearchQuery(query) + "%", query, escapePublicSearchQuery(query) + "%", "%" + escapePublicSearchQuery(query) + "%"}
+			if len(terms) > 1 {
+				clauses := make([]string, len(terms))
+				for i, term := range terms {
+					clauses[i] = "title ILIKE ?"
+					rankVars = append(rankVars, "%"+escapePublicSearchQuery(term)+"%")
+				}
+				allTermsTitleSQL = "(" + strings.Join(clauses, " AND ") + ")"
+			}
+			ordered = ordered.Clauses(clause.OrderBy{Expression: clause.Expr{SQL: fmt.Sprintf(`CASE
  WHEN LOWER(%s) = LOWER(?) THEN 0
  WHEN %s ILIKE ? THEN 1
  WHEN LOWER(title) = LOWER(?) THEN 2
  WHEN title ILIKE ? THEN 3
- WHEN title ILIKE ? THEN 4 ELSE 5 END, created_at DESC NULLS LAST, id ASC`, primary, primary),
-			Vars: []any{query, escapePublicSearchQuery(query) + "%", query, escapePublicSearchQuery(query) + "%", "%" + escapePublicSearchQuery(query) + "%"}}})
-	} else {
-		base = base.Order(order)
+ WHEN title ILIKE ? THEN 4
+ WHEN %s THEN 5 ELSE 6 END, created_at DESC NULLS LAST, id ASC`, primary, primary, allTermsTitleSQL),
+				Vars: rankVars}})
+		} else {
+			ordered = ordered.Order(order)
+		}
+		var found []publicRow
+		if err := ordered.Limit(req.Limit).Offset(req.Offset).Scan(&found).Error; err != nil {
+			return nil, 0, nil, err
+		}
+		return filtered, count, found, nil
 	}
-	if err := base.Limit(req.Limit).Offset(req.Offset).Scan(&rows).Error; err != nil {
+
+	terms := searchtext.Terms(query)
+	var total int64
+	var err error
+	_, total, rows, err = execute(terms)
+	if err != nil {
 		return search.ProviderSearchResult{}, err
+	}
+	if len(rows) == 0 && total == 0 && req.Offset == 0 {
+		if fallback := searchtext.CJKFallbackTerms(query); len(fallback) >= 2 {
+			_, total, rows, err = execute(fallback)
+			if err != nil {
+				return search.ProviderSearchResult{}, err
+			}
+		}
 	}
 	out := search.ProviderSearchResult{Items: make([]search.SearchHit, 0, len(rows))}
 	if req.ExactTotal {
 		out.Total = &total
 	}
 	for _, row := range rows {
-		out.Items = append(out.Items, search.SearchHit{Module: p.module, Type: req.Type, ID: row.ID, Title: row.Title, Subtitle: row.Subtitle, Snippet: searchSnippet(row.Snippet), CoverURL: row.CoverURL, Href: row.Href, MatchedFields: []string{row.MatchField}})
+		out.Items = append(out.Items, search.SearchHit{Module: p.module, Type: req.Type, ID: row.ID, Title: row.Title, Subtitle: row.Subtitle, Snippet: searchSnippet(row.Snippet, query), CoverURL: row.CoverURL, Href: row.Href, MatchedFields: []string{row.MatchField}})
 	}
 	return out, nil
+}
+
+func publicSearchFields(key string) string {
+	return map[string]string{
+		"feed:source": "(f.title ILIKE ? OR f.rss_url ILIKE ? OR f.site_url ILIKE ?)",
+		// 与 RSS 的 LOWER(...) 三元组索引保持一致，三个 OR 分支都必须可用索引。
+		"feed:article":    "(LOWER(i.title) LIKE LOWER(?) OR LOWER(i.summary) LIKE LOWER(?) OR LOWER(i.author) LIKE LOWER(?))",
+		"video:video":     "(v.title ILIKE ? OR v.summary ILIKE ?)",
+		"podcast:show":    "(c.name ILIKE ? OR c.description ILIKE ?)",
+		"podcast:episode": "(e.title ILIKE ? OR e.shownotes ILIKE ?)",
+		"debate:debate":   "(d.title ILIKE ? OR d.description ILIKE ? OR d.content ILIKE ?)",
+		"timeline:person": "(t.name ILIKE ? OR t.bio ILIKE ?)",
+		"timeline:event":  "(t.title ILIKE ? OR t.description ILIKE ? OR t.content ILIKE ? OR t.location ILIKE ?)",
+		"movies:work":     "(m.title ILIKE ? OR m.original_title ILIKE ? OR m.description ILIKE ? OR EXISTS (SELECT 1 FROM movie_aliases a WHERE a.work_id = m.id AND a.deleted_at IS NULL AND a.title ILIKE ?) OR m.id IN (SELECT work_id FROM movie_zhwiki_titles WHERE display_title ILIKE ? OR article_title ILIKE ?) OR m.id IN (SELECT work_id FROM movie_bangumi_matches WHERE match_status = 'work_match' AND chinese_title <> '' AND chinese_title ILIKE ?))",
+		"movies:person":   "(m.name ILIKE ? OR m.original_name ILIKE ?)",
+		"movies:list":     "(m.title ILIKE ? OR m.description ILIKE ?)",
+		"movies:review":   "(m.title ILIKE ? OR m.summary ILIKE ?)",
+		"users:user":      "(u.username ILIKE ? OR u.display_name ILIKE ? OR u.bio ILIKE ?)",
+	}[key]
 }
 
 func escapePublicSearchQuery(query string) string {

@@ -306,3 +306,24 @@ func TestSearchRespectsConcurrencyLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchGroupedRanksGroupsByBestHitRelevance(t *testing.T) {
+	p := &mockProvider{module: "music", types: []TypeCapability{testType("song"), testType("artist")}}
+	p.search = func(_ context.Context, _ Viewer, req ProviderSearchRequest) (ProviderSearchResult, error) {
+		if req.Type == "song" {
+			return ProviderSearchResult{Items: []SearchHit{
+				{Module: "music", Type: "song", ID: "s1", Title: "黄人至上", Subtitle: "周乘宇", Href: "/music/song/s1"},
+			}}, nil
+		}
+		return ProviderSearchResult{Items: []SearchHit{
+			{Module: "music", Type: "artist", ID: "a1", Title: "周乘宇", Href: "/music/artist/a1"},
+		}}, nil
+	}
+	req := testRequest()
+	req.Query = "周乘宇"
+	result, err := NewService(testRegistry(t, p)).SearchGrouped(context.Background(), Viewer{}, req)
+	require.NoError(t, err)
+	require.Len(t, result.Groups, 2)
+	require.Equal(t, "artist", result.Groups[0].Type)
+	require.Equal(t, "song", result.Groups[1].Type)
+}

@@ -13,6 +13,7 @@ import (
 
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/searchlimit"
+	"atoman/internal/platform/searchtext"
 )
 
 const searchWorkerCount = 2
@@ -70,9 +71,38 @@ func (s *Service) Search(ctx context.Context, viewer Viewer, req SearchRequest) 
 		response.Module, response.Type, response.Items = group.Module, group.Type, group.Items
 		response.Pagination = &Pagination{Page: req.Page, PageSize: req.PageSize, Total: *group.Total, HasMore: group.HasMore}
 	} else {
+		if req.Query != "" && (req.Sort == "" || req.Sort == "relevance") {
+			rankGroupsByRelevance(groups, req.Query)
+		}
 		response.Groups = groups
 	}
 	return response, nil
+}
+
+func rankGroupsByRelevance(groups []SearchGroup, query string) {
+	scores := make(map[string]int, len(groups))
+	for _, group := range groups {
+		key := group.Module + ":" + group.Type
+		best := -1
+		if group.Error == nil {
+			for _, item := range group.Items {
+				if score := searchtext.ScoreHit(query, item.Title, item.Subtitle, item.Snippet); score > best {
+					best = score
+				}
+			}
+		}
+		scores[key] = best
+	}
+	slices.SortStableFunc(groups, func(a, b SearchGroup) int {
+		sa, sb := scores[a.Module+":"+a.Type], scores[b.Module+":"+b.Type]
+		if sa > sb {
+			return -1
+		}
+		if sa < sb {
+			return 1
+		}
+		return 0
+	})
 }
 
 func (s *Service) SearchPreview(ctx context.Context, viewer Viewer, req SearchRequest) (SearchResponse, error) {

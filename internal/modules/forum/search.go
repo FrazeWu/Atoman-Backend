@@ -7,6 +7,7 @@ import (
 
 	"atoman/internal/model"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/searchtext"
 	"github.com/google/uuid"
 
 	"gorm.io/gorm"
@@ -54,34 +55,55 @@ func (r *Repo) searchTopicsPage(ctx context.Context, user authctx.CurrentUser, o
 		}
 		db = db.Where("("+strings.Join(conditions, " OR ")+")", args...)
 	}
-	switch r.db.Dialector.Name() {
-	case "postgres", "pgx":
-		db = applyPostgresTopicSearch(db, search)
-	default:
-		db = applySQLiteTopicSearch(db, search)
+	run := func(terms []string) ([]model.ForumTopic, int64, error) {
+		query := db.Session(&gorm.Session{})
+		switch r.db.Dialector.Name() {
+		case "postgres", "pgx":
+			query = applyPostgresTopicSearchTerms(query, search, terms)
+		default:
+			query = applySQLiteTopicSearchTerms(query, terms)
+		}
+		var total int64
+		if opts.ExactTotal {
+			if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+				return nil, 0, err
+			}
+			if total == 0 {
+				return []model.ForumTopic{}, 0, nil
+			}
+		}
+		if opts.Sort == "recent" {
+			query = query.Order(clause.OrderByColumn{Column: clause.Column{Name: "forum_topics.created_at"}, Desc: true, Reorder: true}).Order("forum_topics.id DESC")
+		}
+		var found []model.ForumTopic
+		err := query.Preload("User.ForumTrust").Preload("Category").
+			Offset(opts.Offset).
+			Limit(opts.Limit).
+			Find(&found).Error
+		return found, total, err
 	}
 
-	var total int64
-	if opts.ExactTotal {
-		if err := db.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-			return nil, 0, err
+	topics, total, err := run(searchtext.Terms(search))
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(topics) == 0 && total == 0 && opts.Offset == 0 {
+		if fallback := searchtext.CJKFallbackTerms(search); len(fallback) >= 2 {
+			topics, total, err = run(fallback)
+			if err != nil {
+				return nil, 0, err
+			}
 		}
 	}
-	if opts.Sort == "recent" {
-		db = db.Order(clause.OrderByColumn{Column: clause.Column{Name: "forum_topics.created_at"}, Desc: true, Reorder: true}).Order("forum_topics.id DESC")
-	}
-
-	var topics []model.ForumTopic
-	err := db.Preload("User.ForumTrust").Preload("Category").
-		Offset(opts.Offset).
-		Limit(opts.Limit).
-		Find(&topics).Error
 	attachTopicTrustLevels(topics)
-	return topics, total, err
+	return topics, total, nil
 }
 
 func applySQLiteTopicSearch(db *gorm.DB, search string) *gorm.DB {
-	pattern := "%" + escapeLike(strings.ToLower(search)) + "%"
+	return applySQLiteTopicSearchTerms(db, searchtext.Terms(search))
+}
+
+func applySQLiteTopicSearchTerms(db *gorm.DB, terms []string) *gorm.DB {
 	const predicate = `(
 		LOWER(forum_topics.title) LIKE ? ESCAPE '\' OR
 		LOWER(forum_topics.content) LIKE ? ESCAPE '\' OR
@@ -104,12 +126,18 @@ func applySQLiteTopicSearch(db *gorm.DB, search string) *gorm.DB {
 				AND (LOWER(ce.content) LIKE ? ESCAPE '\' OR LOWER(COALESCE(comment_user.username, '') || ' ' || COALESCE(comment_user.display_name, '')) LIKE ? ESCAPE '\')
 		)
 	)`
-
-	return db.Where(predicate, pattern, pattern, pattern, pattern, pattern, pattern, pattern).
-		Order(forumLastCommentAtExpr + " DESC, forum_topics.created_at DESC, forum_topics.id DESC")
+	for _, term := range terms {
+		pattern := "%" + escapeLike(strings.ToLower(term)) + "%"
+		db = db.Where(predicate, pattern, pattern, pattern, pattern, pattern, pattern, pattern)
+	}
+	return db.Order(forumLastCommentAtExpr + " DESC, forum_topics.created_at DESC, forum_topics.id DESC")
 }
 
 func applyPostgresTopicSearch(db *gorm.DB, search string) *gorm.DB {
+	return applyPostgresTopicSearchTerms(db, search, searchtext.Terms(search))
+}
+
+func applyPostgresTopicSearchTerms(db *gorm.DB, search string, terms []string) *gorm.DB {
 	pattern := "%" + escapeLike(search) + "%"
 	const topicVector = `(
 		setweight(to_tsvector('simple', COALESCE(forum_topics.title, '')), 'A') ||
@@ -191,13 +219,15 @@ func applyPostgresTopicSearch(db *gorm.DB, search string) *gorm.DB {
 		)
 	)`
 
-	return db.
-		Select("forum_topics.*, "+rank+" AS search_rank",
-			search, pattern, pattern, pattern, pattern, pattern, search, pattern, pattern,
-		).
-		Where(predicate,
-			search, search, search, search, search, search,
-			pattern, pattern, pattern, pattern, pattern, pattern, pattern,
-		).
-		Order("search_rank DESC, " + forumLastCommentAtExpr + " DESC, forum_topics.created_at DESC, forum_topics.id DESC")
+	db = db.Select("forum_topics.*, "+rank+" AS search_rank",
+		search, pattern, pattern, pattern, pattern, pattern, search, pattern, pattern,
+	)
+	for _, term := range terms {
+		termPattern := "%" + escapeLike(term) + "%"
+		db = db.Where(predicate,
+			term, term, term, term, term, term,
+			termPattern, termPattern, termPattern, termPattern, termPattern, termPattern, termPattern,
+		)
+	}
+	return db.Order("search_rank DESC, " + forumLastCommentAtExpr + " DESC, forum_topics.created_at DESC, forum_topics.id DESC")
 }

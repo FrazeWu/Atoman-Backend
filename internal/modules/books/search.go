@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"atoman/internal/model"
+	"atoman/internal/platform/searchtext"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -83,9 +84,13 @@ func applyWorkSearchFilters(db *gorm.DB, opts WorkSearchOptions) *gorm.DB {
 }
 
 func buildWorkSearchQuery(db *gorm.DB, opts WorkSearchOptions) *gorm.DB {
+	return buildWorkSearchQueryTerms(db, opts, searchtext.Terms(opts.Query))
+}
+
+func buildWorkSearchQueryTerms(db *gorm.DB, opts WorkSearchOptions, terms []string) *gorm.DB {
 	base := applyWorkSearchFilters(publicSearchWorks(db), opts)
-	if opts.Query != "" {
-		pattern := "%" + escapeBookCatalogQuery(opts.Query) + "%"
+	for _, term := range terms {
+		pattern := "%" + escapeBookCatalogQuery(term) + "%"
 		base = base.Where(`(book_works.title ILIKE ? ESCAPE '\' OR book_works.original_title ILIKE ? ESCAPE '\'
  OR book_works.subtitle ILIKE ? ESCAPE '\' OR EXISTS (
  SELECT 1 FROM book_contributions bc JOIN book_people bp ON bp.id = bc.person_id
@@ -122,26 +127,39 @@ func (s *Service) SearchWorksAdvanced(ctx context.Context, opts WorkSearchOption
 	opts.Limit, opts.Offset = normalizeCatalogPagination(opts.Limit, opts.Offset)
 	result := WorkSearchResult{Items: []BookWorkSearchItem{}}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		base := buildWorkSearchQuery(tx, opts)
-		// 只有评分排序需要全体候选的聚合；普通搜索仅聚合本页作品。
-		if opts.Sort == "rating_desc" {
-			base = base.Joins("JOIN (?) AS ratings ON ratings.work_id = book_works.id", bookWeightedRatingQuery(tx)).
-				Where("ratings.rating_count >= ? AND ratings.weighted_rating_score IS NOT NULL", bookMinimumRatingCount)
-		}
-		if opts.ExactTotal {
-			var total int64
-			if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-				return err
+		run := func(terms []string) error {
+			base := buildWorkSearchQueryTerms(tx, opts, terms)
+			// 只有评分排序需要全体候选的聚合；普通搜索仅聚合本页作品。
+			if opts.Sort == "rating_desc" {
+				base = base.Joins("JOIN (?) AS ratings ON ratings.work_id = book_works.id", bookWeightedRatingQuery(tx)).
+					Where("ratings.rating_count >= ? AND ratings.weighted_rating_score IS NOT NULL", bookMinimumRatingCount)
 			}
-			result.Total = &total
-		}
-		query := applyWorkSearchRanking(base, opts).Select(`book_works.id, book_works.id AS work_id, book_works.title,
+			if opts.ExactTotal {
+				var total int64
+				if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+					return err
+				}
+				result.Total = &total
+				if total == 0 {
+					return nil
+				}
+			}
+			query := applyWorkSearchRanking(base, opts).Select(`book_works.id, book_works.id AS work_id, book_works.title,
  book_works.subtitle, book_works.original_title, book_works.description, book_works.language,
  COALESCE((SELECT cover_url FROM book_editions e WHERE e.work_id = book_works.id
  AND e.deleted_at IS NULL AND e.lifecycle_status = 'active' AND e.edit_status <> 'closed' AND e.cover_url <> ''
  ORDER BY e.published_date ASC NULLS LAST, e.id ASC LIMIT 1), '') AS cover_url`)
-		if err := query.Limit(opts.Limit).Offset(opts.Offset).Scan(&result.Items).Error; err != nil {
+			return query.Limit(opts.Limit).Offset(opts.Offset).Scan(&result.Items).Error
+		}
+		if err := run(searchtext.Terms(opts.Query)); err != nil {
 			return err
+		}
+		if len(result.Items) == 0 && (result.Total == nil || *result.Total == 0) && opts.Offset == 0 {
+			if fallback := searchtext.CJKFallbackTerms(opts.Query); len(fallback) >= 2 {
+				if err := run(fallback); err != nil {
+					return err
+				}
+			}
 		}
 		if len(result.Items) == 0 {
 			return nil
