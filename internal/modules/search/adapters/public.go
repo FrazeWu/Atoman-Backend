@@ -100,6 +100,15 @@ func (p *PublicProvider) Search(ctx context.Context, _ search.Viewer, req search
 		return search.ProviderSearchResult{}, apperr.BadRequest("search.invalid_type", fmt.Sprintf("Unknown %s search type", p.module))
 	}
 	key := p.module + ":" + req.Type
+	if key == "feed:article" && query != "" && utf8.RuneCountInString(query) == 1 {
+		// 单字在 50 万+ 条 feed_items 上无法命中双字或三元组索引，跳过扫描避免跨模块超时。
+		var zero int64
+		out := search.ProviderSearchResult{Items: []search.SearchHit{}}
+		if req.ExactTotal {
+			out.Total = &zero
+		}
+		return out, nil
+	}
 	buildQuery := func(terms []string) *gorm.DB {
 		q := base.Session(&gorm.Session{})
 		if len(terms) > 0 {

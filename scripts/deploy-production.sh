@@ -62,6 +62,7 @@ EOF
 cleanup() {
   [[ -z "$TEMP_BINARY" ]] || rm -f "$TEMP_BINARY"
   [[ -z "$TEMP_WORKER_BINARY" ]] || rm -f "$TEMP_WORKER_BINARY"
+  [[ -z "$TEMP_VIDEO_WORKER_BINARY" ]] || rm -f "$TEMP_VIDEO_WORKER_BINARY"
   [[ -z "$TEMP_MIGRATE_BINARY" ]] || rm -f "$TEMP_MIGRATE_BINARY"
   [[ -z "$TEMP_MAIL_BIN_DIR" ]] || rm -rf -- "$TEMP_MAIL_BIN_DIR"
 }

@@ -55,6 +55,14 @@ func TestMultiTermAndFallbackChineseSearch(t *testing.T) {
 	require.EqualValues(t, 1, *feedRes.Total)
 	require.Equal(t, feedMatch.ID.String(), feedRes.Items[0].ID)
 
+	// Single-rune feed:article queries skip unindexed scans to avoid cross-module timeouts.
+	singleRes, err := feedProvider.Search(context.Background(), search.Viewer{}, search.ProviderSearchRequest{
+		Scope: search.ScopePublic, Type: "article", Query: "中", Sort: "relevance", Limit: 10, ExactTotal: true,
+	})
+	require.NoError(t, err)
+	require.Zero(t, *singleRes.Total)
+	require.Empty(t, singleRes.Items)
+
 	// Unspaced CJK fallback on timeline:event ("孔子和鲁国" -> "孔子生于鲁国昌平乡").
 	ev := model.TimelineEvent{UserID: user.UUID, Title: "孔子生于鲁国昌平乡", EventDate: now, IsPublic: true}
 	require.NoError(t, db.Create(&ev).Error)

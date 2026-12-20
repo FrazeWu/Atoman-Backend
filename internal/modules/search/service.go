@@ -19,12 +19,13 @@ import (
 const searchWorkerCount = 2
 
 type Service struct {
-	registry        *Registry
-	providerTimeout time.Duration
+	registry            *Registry
+	providerTimeout     time.Duration
+	listProviderTimeout time.Duration
 }
 
 func NewService(registry *Registry) *Service {
-	return &Service{registry: registry, providerTimeout: 2 * time.Second}
+	return &Service{registry: registry, providerTimeout: 2 * time.Second, listProviderTimeout: 4 * time.Second}
 }
 
 func (s *Service) Search(ctx context.Context, viewer Viewer, req SearchRequest) (SearchResponse, error) {
@@ -193,7 +194,11 @@ func (s *Service) executeProviderTask(parent context.Context, viewer Viewer, req
 		slog.Log(parent, level, "search_provider", "module", task.Module, "type", task.Type.Key, "status", status, "duration_ms", time.Since(started).Milliseconds(), "queue_wait_ms", queueWait.Milliseconds(), "result_count", len(group.Items))
 	}()
 	group = SearchGroup{Module: task.Module, Type: task.Type.Key, Label: task.Type.Label, Items: []SearchHit{}}
-	ctx, cancel := context.WithTimeout(parent, s.providerTimeout)
+	timeout := s.providerTimeout
+	if req.View == ViewList && s.listProviderTimeout > timeout {
+		timeout = s.listProviderTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	if err := searchlimit.Acquire(ctx); err != nil {
 		group.Error = providerError(err)

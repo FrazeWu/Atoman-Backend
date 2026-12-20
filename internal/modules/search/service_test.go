@@ -342,3 +342,25 @@ func TestSearchPreviewAllowsSingleRuneOnlyForOracle(t *testing.T) {
 	require.Len(t, res.Groups, 1)
 	require.Equal(t, "日", res.Groups[0].Items[0].Title)
 }
+
+func TestSearchListUsesLongerProviderTimeout(t *testing.T) {
+	p := &mockProvider{module: "feed", types: []TypeCapability{testType("article")}}
+	p.search = func(ctx context.Context, _ Viewer, _ ProviderSearchRequest) (ProviderSearchResult, error) {
+		select {
+		case <-time.After(35 * time.Millisecond):
+			var total int64 = 1
+			return ProviderSearchResult{Items: testHits("feed", "article", 1), Total: &total}, nil
+		case <-ctx.Done():
+			return ProviderSearchResult{}, ctx.Err()
+		}
+	}
+	s := NewService(testRegistry(t, p))
+	require.Equal(t, 4*time.Second, s.listProviderTimeout)
+	s.providerTimeout = 10 * time.Millisecond
+	s.listProviderTimeout = 200 * time.Millisecond
+	req := testRequest()
+	req.Module, req.Types, req.Page, req.PageSize = "feed", []string{"article"}, 1, 10
+	res, err := s.SearchList(context.Background(), Viewer{}, req)
+	require.NoError(t, err)
+	require.Len(t, res.Items, 1)
+}
