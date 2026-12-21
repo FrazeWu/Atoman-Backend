@@ -83,6 +83,10 @@ TimeoutStopSec=90
 EnvironmentFile=/etc/atoman/backend.env
 Environment="LOG_DIR=/var/log/atoman" "HTTP_HOST=127.0.0.1" "RUN_MIGRATIONS_ON_START=false" "TMPDIR=/var/lib/atoman/tmp"
 '''
+        if service == 'atoman-video-worker':
+            text += '''Nice=10
+IOSchedulingClass=idle
+'''
     else:
         text += '''LoadCredential=mirror-config:/etc/hubproxy/config.toml
 Environment="CONFIG_PATH=%d/mirror-config" "SERVER_HOST=127.0.0.1" "SERVER_PORT=50001"

@@ -22,6 +22,10 @@ class OperationsContracts(unittest.TestCase):
             for directive in ['User=atoman\n','NoNewPrivileges=true','ProtectHome=true','ProtectSystem=strict','CapabilityBoundingSet=','RUN_MIGRATIONS_ON_START=false','HTTP_HOST=127.0.0.1']:
                 self.assertIn(directive,unit)
             self.assertNotIn('/root/',unit)
+            self.assertNotIn('IOSchedulingClass=idle',unit)
+        video_unit=deploy.unit_override('backend','atoman-video-worker',Path('/opt/atoman/backend/releases/test'))
+        self.assertIn('Nice=10\n',video_unit)
+        self.assertIn('IOSchedulingClass=idle\n',video_unit)
     def test_timeout_unwinds_cleanup_with_failure_status(self):
         with self.assertRaises(SystemExit) as raised:
             module('backup-postgres').terminate_on_signal(15, None)
