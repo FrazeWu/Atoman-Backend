@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"atoman/internal/model"
+	"atoman/internal/musicmedia"
 	"atoman/internal/service"
 
 	"github.com/google/uuid"
@@ -371,12 +370,11 @@ func existingSongSourceTitle(song model.Song, artist string) string {
 }
 
 func probeExistingSongDuration(ctx context.Context, audioURL string) float64 {
-	output, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audioURL).Output()
-	if err != nil {
+	duration, err := musicmedia.ProbeDuration(ctx, audioURL)
+	if err != nil || duration <= 0 {
 		return 0
 	}
-	duration, _ := strconv.ParseFloat(strings.TrimSpace(string(output)), 64)
-	return duration
+	return float64(duration)
 }
 
 func appendCatalogMetadataSource(sources []model.MusicSource, sourceURL, sourceTitle string) []model.MusicSource {

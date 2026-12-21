@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"atoman/internal/model"
+	"atoman/internal/musicmedia"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -17,9 +18,11 @@ import (
 )
 
 const (
-	importWorkerRetryBase = time.Minute
-	importWorkerRetryMax  = time.Hour
-	importWorkerRetention = 30 * 24 * time.Hour
+	importWorkerRetryBase       = time.Minute
+	importWorkerRetryMax        = time.Hour
+	importWorkerRetention       = 30 * 24 * time.Hour
+	durationBackfillBatchSize   = 5
+	durationBackfillRetryWindow = 24 * time.Hour
 )
 
 // MusicImportObjectStore is the narrow storage contract required by the worker.
@@ -55,10 +58,16 @@ type ImportWorker struct {
 	beforeCleanupSession func(uuid.UUID)
 	completionFinalizer  func(context.Context, uuid.UUID) error
 	mediaService         *Service
+	durationProber       func(context.Context, string) (int, error)
 }
 
 func NewImportWorker(db *gorm.DB, store MusicImportObjectStore, workerID string) *ImportWorker {
-	return &ImportWorker{db: db, store: store, workerID: strings.TrimSpace(workerID), now: func() time.Time { return time.Now().UTC() }, heartbeatInterval: 30 * time.Second, leaseTimeout: 5 * time.Minute}
+	return &ImportWorker{db: db, store: store, workerID: strings.TrimSpace(workerID), now: func() time.Time { return time.Now().UTC() }, heartbeatInterval: 30 * time.Second, leaseTimeout: 5 * time.Minute, durationProber: musicmedia.ProbeDuration}
+}
+
+func (w *ImportWorker) WithDurationProber(prober func(context.Context, string) (int, error)) *ImportWorker {
+	w.durationProber = prober
+	return w
 }
 
 func (w *ImportWorker) WithCompletionFinalizer(finalizer func(context.Context, uuid.UUID) error) *ImportWorker {
@@ -487,6 +496,9 @@ func (w *ImportWorker) RunOnce(ctx context.Context, processor ImportProcessor) (
 	if _, err := w.CleanupCommitted(ctx); err != nil {
 		return false, err
 	}
+	if _, err := w.BackfillMissingSongDurationsOnce(ctx, durationBackfillBatchSize); err != nil {
+		log.Printf("WARN: music import worker duration backfill failed: %v", err)
+	}
 
 	if processor == nil {
 		return false, nil
@@ -511,6 +523,55 @@ func (w *ImportWorker) RunOnce(ctx context.Context, processor ImportProcessor) (
 		}
 	}
 	return true, nil
+}
+
+func (w *ImportWorker) BackfillMissingSongDurationsOnce(ctx context.Context, limit int) (int, error) {
+	if w.db == nil || w.durationProber == nil || !w.db.Migrator().HasTable(&model.Song{}) {
+		return 0, nil
+	}
+	if limit <= 0 {
+		limit = durationBackfillBatchSize
+	}
+	now := w.now()
+	retryBefore := now.Add(-durationBackfillRetryWindow)
+	var songs []model.Song
+	err := w.db.WithContext(ctx).
+		Select("id", "title", "audio_url").
+		Where("deleted_at IS NULL AND audio_status = ? AND NULLIF(TRIM(COALESCE(audio_url, '')), '') IS NOT NULL AND (duration_sec IS NULL OR duration_sec <= 0) AND (audio_checked_at IS NULL OR audio_checked_at < ?)", "ready", retryBefore).
+		Order("CASE WHEN audio_checked_at IS NULL THEN 0 ELSE 1 END ASC, audio_checked_at ASC, created_at ASC").
+		Limit(limit).
+		Find(&songs).Error
+	if err != nil {
+		return 0, err
+	}
+	updated := 0
+	for _, song := range songs {
+		dur, probeErr := w.durationProber(ctx, song.AudioURL)
+		checkedAt := w.now()
+		if probeErr != nil || dur <= 0 {
+			if probeErr != nil {
+				log.Printf("WARN: duration probe failed for song %s (%q): %v", song.ID, song.Title, probeErr)
+			}
+			_ = w.db.WithContext(ctx).Model(&model.Song{}).
+				Where("id = ? AND (duration_sec IS NULL OR duration_sec <= 0)", song.ID).
+				Update("audio_checked_at", &checkedAt).Error
+			continue
+		}
+		res := w.db.WithContext(ctx).Model(&model.Song{}).
+			Where("id = ? AND (duration_sec IS NULL OR duration_sec <= 0)", song.ID).
+			Updates(map[string]any{
+				"duration_sec":     dur,
+				"audio_checked_at": &checkedAt,
+			})
+		if res.Error != nil {
+			log.Printf("WARN: persist probed duration for song %s failed: %v", song.ID, res.Error)
+			continue
+		}
+		if res.RowsAffected > 0 {
+			updated++
+		}
+	}
+	return updated, nil
 }
 
 func (w *ImportWorker) CleanupCommitted(ctx context.Context) (bool, error) {

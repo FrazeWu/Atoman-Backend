@@ -503,12 +503,17 @@ func CreateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			}
 		}
 
+		audioStatus := "missing"
+		if strings.TrimSpace(audioURL) != "" {
+			audioStatus = "ready"
+		}
 		song := model.Song{
 			Title:           input.Title,
 			ReleaseDate:     releaseDate,
 			TrackNumber:     input.TrackNumber,
 			Lyrics:          input.Lyrics,
 			AudioURL:        audioURL,
+			AudioStatus:     audioStatus,
 			AudioSource:     audioSource,
 			CoverURL:        coverURL,
 			CoverSource:     coverSource,

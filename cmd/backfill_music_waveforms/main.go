@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"log"
-	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -15,6 +13,7 @@ import (
 	"atoman/internal/config"
 	"atoman/internal/model"
 	"atoman/internal/modules/music"
+	"atoman/internal/musicmedia"
 
 	"github.com/joho/godotenv"
 )
@@ -58,22 +57,14 @@ func main() {
 		if audioURL == "" {
 			continue
 		}
-		// If URL is on localhost, ensure it is accessible
-		parsedURL, err := url.Parse(audioURL)
-		if err != nil {
-			log.Printf("skip song %s: invalid audio URL %s", song.ID, audioURL)
-			continue
-		}
-
 		// 1. Probe duration with ffprobe if duration_sec == 0
 		durationSec := song.DurationSec
 		if durationSec <= 0 {
-			probeRaw, probeErr := runner.Run(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", parsedURL.String())
-			if probeErr == nil {
-				var seconds float64
-				if _, scanErr := fmt.Sscanf(strings.TrimSpace(string(probeRaw)), "%f", &seconds); scanErr == nil && seconds > 0 {
-					durationSec = int(seconds + 0.5)
-				}
+			probed, probeErr := musicmedia.ProbeDuration(ctx, audioURL)
+			if probeErr != nil {
+				log.Printf("warn: duration probe failed for song %s (%s): %v", song.ID, song.Title, probeErr)
+			} else if probed > 0 {
+				durationSec = probed
 			}
 		}
 
@@ -82,7 +73,7 @@ func main() {
 		var existingPeaks []int
 		_ = json.Unmarshal(waveformJSON, &existingPeaks)
 		if len(existingPeaks) != music.WaveformPeakCount {
-			peaks, waveErr := music.GenerateWaveformPeaks(ctx, runner, parsedURL.String())
+			peaks, waveErr := music.GenerateWaveformPeaks(ctx, runner, audioURL)
 			if waveErr != nil {
 				log.Printf("warn: waveform generation failed for song %s (%s): %v", song.ID, song.Title, waveErr)
 			} else if len(peaks) == music.WaveformPeakCount {

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log"
 	"path"
+	"strings"
 	"time"
 
 	"atoman/internal/model"
+	"atoman/internal/musicmedia"
 	"atoman/internal/service"
 	"atoman/internal/storage"
 
@@ -64,8 +66,17 @@ func runSongAudioReplacementOnce(ctx context.Context, db *gorm.DB, workerID stri
 			oldObjectKey, newObjectKey = asset.SourceKey, asset.DestinationKey
 		}
 	}
+	probedDurationSec := 0
+	if strings.TrimSpace(candidate.AudioURL) != "" {
+		dur, probeErr := musicmedia.ProbeDuration(ctx, candidate.AudioURL)
+		if probeErr != nil {
+			log.Printf("WARN: probe song audio replacement %s duration failed: %v", candidate.ID, probeErr)
+		} else if dur > 0 {
+			probedDurationSec = dur
+		}
+	}
 	// 发布 URL 与音频切换一同提交；重新领取的 Worker 不会误用旧 Worker 待清理的文件。
-	if err := service.NewRevisionService(db.WithContext(ctx)).ApplySongAudioReplacement(candidate.ID, leaseToken, candidate.AudioURL); err != nil {
+	if err := service.NewRevisionService(db.WithContext(ctx)).ApplySongAudioReplacementWithDuration(candidate.ID, leaseToken, candidate.AudioURL, probedDurationSec); err != nil {
 		if mediaService != nil {
 			storage.DeleteMusicObjects(mediaService.s3, []string{newObjectKey})
 		}

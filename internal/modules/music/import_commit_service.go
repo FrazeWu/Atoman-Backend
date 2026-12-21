@@ -454,7 +454,10 @@ func (s *Service) CommitAlbumImportSession(user authctx.CurrentUser, id uuid.UUI
 				audioURL = strings.TrimSpace(asset.URL)
 				seenAudioAssetIDs[asset.ID] = true
 			}
-			metadata := songAudioMetadataFromImportFile(importFilesByID[derived.FileID])
+			metadata := songAudioMetadata{}
+			if uploadedAudioAsset == nil {
+				metadata = songAudioMetadataFromImportFile(importFilesByID[derived.FileID])
+			}
 			if !isRepair && metadata.audioHash != "" {
 				artistKey := ""
 				if len(resolvedArtists) > 0 && resolvedArtists[0].Artist != nil {
@@ -501,9 +504,10 @@ func (s *Service) CommitAlbumImportSession(user authctx.CurrentUser, id uuid.UUI
 				song.ReleaseDate = album.ReleaseDate
 				song.ReleaseDatePrecision = album.ReleaseDatePrecision
 				song.MetadataManualOverride = song.MetadataManualOverride || matchManualOverride
+				oldAudioURL := song.AudioURL
 				song.AudioStatus = "ready"
 				audioCheckedAt := time.Now().UTC()
-				song.AudioCheckedAt = &audioCheckedAt
+				audioChanged := false
 				// 即使地址未变，旧数据中的会话音频也必须先转存，不能随会话清理。
 				sourceKey, ownedAsset := musicAlbumImportSourceKey(audioURL)
 				if strings.TrimSpace(audioURL) != "" && (audioURL != song.AudioURL || ownedAsset && isPromotableAlbumImportKey(sourceKey, id)) {
@@ -521,6 +525,7 @@ func (s *Service) CommitAlbumImportSession(user authctx.CurrentUser, id uuid.UUI
 					if newAudioKey != "" || uploadedAudioAsset != nil {
 						song.AudioURL = promotedAudioURL
 						song.AudioSource = coverSourceFromURL(promotedAudioURL)
+						audioChanged = song.AudioURL != oldAudioURL || uploadedAudioAsset != nil
 						if newAudioKey != "" {
 							oldObjectKeys = append(oldObjectKeys, oldAudioKey)
 							newObjectKeys = append(newObjectKeys, newAudioKey)
@@ -530,7 +535,16 @@ func (s *Service) CommitAlbumImportSession(user authctx.CurrentUser, id uuid.UUI
 				if uploadedAudioAsset != nil {
 					consumedAudioAssetIDs = append(consumedAudioAssetIDs, uploadedAudioAsset.ID)
 				}
+				if audioChanged && metadata.durationSec <= 0 {
+					song.DurationSec = 0
+					song.WaveformPeaks = json.RawMessage("[]")
+				}
 				applySongAudioMetadata(&song, metadata)
+				if song.DurationSec > 0 {
+					song.AudioCheckedAt = &audioCheckedAt
+				} else {
+					song.AudioCheckedAt = nil
+				}
 				if err := tx.Unscoped().Save(&song).Error; err != nil {
 					return err
 				}
@@ -568,8 +582,12 @@ func (s *Service) CommitAlbumImportSession(user authctx.CurrentUser, id uuid.UUI
 				UploadedBy:             &user.ID,
 			}
 			audioCheckedAt := time.Now().UTC()
-			song.AudioCheckedAt = &audioCheckedAt
 			applySongAudioMetadata(&song, metadata)
+			if song.DurationSec > 0 {
+				song.AudioCheckedAt = &audioCheckedAt
+			} else {
+				song.AudioCheckedAt = nil
+			}
 			if err := tx.Create(&song).Error; err != nil {
 				return err
 			}
@@ -818,16 +836,26 @@ func (s *Service) commitStandaloneSongImport(
 	song.SourcesJSON = sourcesJSON
 	song.Sources = sources
 	song.AlbumID = nil
+	audioChanged := strings.TrimSpace(promotedAudioURL) != strings.TrimSpace(song.AudioURL)
 	song.AudioURL = promotedAudioURL
 	song.AudioSource = coverSourceFromURL(promotedAudioURL)
 	song.AudioStatus = "ready"
 	audioCheckedAt := time.Now().UTC()
-	song.AudioCheckedAt = &audioCheckedAt
 	song.MetadataManualOverride = song.MetadataManualOverride || matchManualOverride
 	song.Status = "open"
 	song.LifecycleStatus = model.MusicLifecycleActive
 	song.EditStatus = model.MusicEditDevelopment
-	applySongAudioMetadata(&song, songAudioMetadataFromImportFile(importFile))
+	metadata := songAudioMetadataFromImportFile(importFile)
+	if isRepair && audioChanged && metadata.durationSec <= 0 {
+		song.DurationSec = 0
+		song.WaveformPeaks = json.RawMessage("[]")
+	}
+	applySongAudioMetadata(&song, metadata)
+	if song.DurationSec > 0 {
+		song.AudioCheckedAt = &audioCheckedAt
+	} else {
+		song.AudioCheckedAt = nil
+	}
 	if isRepair {
 		if err := tx.Save(&song).Error; err != nil {
 			return model.AlbumImportSession{}, oldObjectKeys, newObjectKeys, err

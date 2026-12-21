@@ -1207,6 +1207,10 @@ func (s *RevisionService) RevertToRevision(
 }
 
 func (s *RevisionService) ApplySongAudioReplacement(jobID uuid.UUID, leaseToken, preparedAudioURL string) error {
+	return s.ApplySongAudioReplacementWithDuration(jobID, leaseToken, preparedAudioURL, 0)
+}
+
+func (s *RevisionService) ApplySongAudioReplacementWithDuration(jobID uuid.UUID, leaseToken, preparedAudioURL string, durationSec int) error {
 	if strings.TrimSpace(leaseToken) == "" {
 		return errors.New("audio replacement lease token is required")
 	}
@@ -1264,7 +1268,7 @@ func (s *RevisionService) ApplySongAudioReplacement(jobID uuid.UUID, leaseToken,
 		if err := tx.Create(&revision).Error; err != nil {
 			return err
 		}
-		if err := applySongRevisionSnapshot(tx, job.SongID, job.RequestedBy, raw); err != nil {
+		if err := applySongRevisionSnapshotWithDuration(tx, job.SongID, job.RequestedBy, raw, durationSec); err != nil {
 			return err
 		}
 		if err := HandleMusicRevisionApplied(tx, &revision); err != nil {
@@ -1409,6 +1413,10 @@ func applyArtistRevisionSnapshot(tx *gorm.DB, artistID uuid.UUID, content map[st
 }
 
 func applySongRevisionSnapshot(tx *gorm.DB, songID, actorID uuid.UUID, raw []byte) error {
+	return applySongRevisionSnapshotWithDuration(tx, songID, actorID, raw, 0)
+}
+
+func applySongRevisionSnapshotWithDuration(tx *gorm.DB, songID, actorID uuid.UUID, raw []byte, probedDurationSec int) error {
 	var snapshot songRevisionSnapshot
 	if err := json.Unmarshal(raw, &snapshot); err != nil {
 		return err
@@ -1417,7 +1425,7 @@ func applySongRevisionSnapshot(tx *gorm.DB, songID, actorID uuid.UUID, raw []byt
 		return errors.New("song title is required")
 	}
 	var current model.Song
-	if err := tx.Select("id", "album_id").First(&current, "id = ?", songID).Error; err != nil {
+	if err := tx.Select("id", "album_id", "audio_url").First(&current, "id = ?", songID).Error; err != nil {
 		return err
 	}
 	releaseTypeValue := strings.ToLower(strings.TrimSpace(snapshot.ReleaseType))
@@ -1443,23 +1451,40 @@ func applySongRevisionSnapshot(tx *gorm.DB, songID, actorID uuid.UUID, raw []byt
 	if err != nil {
 		return fmt.Errorf("failed to encode song sources: %w", err)
 	}
+	newAudioURL := strings.TrimSpace(snapshot.AudioURL)
+	audioChanged := newAudioURL != strings.TrimSpace(current.AudioURL)
 	updates := map[string]interface{}{
 		"title": strings.TrimSpace(snapshot.Title), "description": strings.TrimSpace(snapshot.Description),
 		"release_type": releaseType, "release_date": storedReleaseDate, "release_date_precision": releaseDatePrecision,
 		"sources_json": string(sourcesJSON), "track_number": snapshot.TrackNumber,
 		"disc_number": snapshot.DiscNumber, "lyrics": snapshot.Lyrics,
-		"audio_url": strings.TrimSpace(snapshot.AudioURL), "cover_url": strings.TrimSpace(snapshot.CoverURL),
+		"audio_url": newAudioURL, "cover_url": strings.TrimSpace(snapshot.CoverURL),
 		"metadata_manual_override": true,
 	}
-	if strings.TrimSpace(snapshot.AudioURL) != "" {
+	checkedAt := time.Now().UTC()
+	if newAudioURL != "" {
 		updates["audio_status"] = "ready"
+		updates["audio_source"] = coverSourceForRevision(newAudioURL)
+		if audioChanged {
+			updates["waveform_peaks"] = "[]"
+			if probedDurationSec > 0 {
+				updates["duration_sec"] = probedDurationSec
+				updates["audio_checked_at"] = &checkedAt
+			} else {
+				updates["duration_sec"] = 0
+				updates["audio_checked_at"] = nil
+			}
+		} else if probedDurationSec > 0 {
+			updates["duration_sec"] = probedDurationSec
+			updates["audio_checked_at"] = &checkedAt
+		}
 	} else {
 		updates["audio_status"] = "missing"
-	}
-	checkedAt := time.Now().UTC()
-	updates["audio_checked_at"] = &checkedAt
-	if strings.TrimSpace(snapshot.AudioURL) != "" {
-		updates["audio_source"] = coverSourceForRevision(snapshot.AudioURL)
+		updates["audio_checked_at"] = &checkedAt
+		if audioChanged {
+			updates["duration_sec"] = 0
+			updates["waveform_peaks"] = "[]"
+		}
 	}
 	if strings.TrimSpace(snapshot.CoverURL) != "" {
 		updates["cover_source"] = coverSourceForRevision(snapshot.CoverURL)
@@ -1663,14 +1688,24 @@ func (s *RevisionService) applyAlbumRevisionSnapshot(tx *gorm.DB, albumID, actor
 				existingSong.TrackNumber = songSnap.TrackNumber
 				existingSong.DiscNumber = songSnap.DiscNumber
 				existingSong.Lyrics = lyrics
+				audioChanged := strings.TrimSpace(audioURL) != strings.TrimSpace(existingSong.AudioURL)
 				existingSong.AudioURL = audioURL
+				checkedAt := time.Now().UTC()
 				if audioURL != "" {
 					existingSong.AudioStatus = "ready"
+					if audioChanged {
+						existingSong.DurationSec = 0
+						existingSong.WaveformPeaks = json.RawMessage("[]")
+						existingSong.AudioCheckedAt = nil
+					}
 				} else {
 					existingSong.AudioStatus = "missing"
+					existingSong.AudioCheckedAt = &checkedAt
+					if audioChanged {
+						existingSong.DurationSec = 0
+						existingSong.WaveformPeaks = json.RawMessage("[]")
+					}
 				}
-				checkedAt := time.Now().UTC()
-				existingSong.AudioCheckedAt = &checkedAt
 				existingSong.CoverURL = songSnap.CoverURL
 				existingSong.AudioSource = coverSourceForRevision(audioURL)
 				existingSong.Status = status
@@ -1714,11 +1749,12 @@ func (s *RevisionService) applyAlbumRevisionSnapshot(tx *gorm.DB, albumID, actor
 			}
 			if audioURL != "" {
 				newSong.AudioStatus = "ready"
+				newSong.AudioCheckedAt = nil
 			} else {
 				newSong.AudioStatus = "missing"
+				checkedAt := time.Now().UTC()
+				newSong.AudioCheckedAt = &checkedAt
 			}
-			checkedAt := time.Now().UTC()
-			newSong.AudioCheckedAt = &checkedAt
 			if err := tx.Create(&newSong).Error; err != nil {
 				return err
 			}
@@ -1749,11 +1785,12 @@ func (s *RevisionService) applyAlbumRevisionSnapshot(tx *gorm.DB, albumID, actor
 		}
 		if audioURL != "" {
 			newSong.AudioStatus = "ready"
+			newSong.AudioCheckedAt = nil
 		} else {
 			newSong.AudioStatus = "missing"
+			checkedAt := time.Now().UTC()
+			newSong.AudioCheckedAt = &checkedAt
 		}
-		checkedAt := time.Now().UTC()
-		newSong.AudioCheckedAt = &checkedAt
 		if err := tx.Create(&newSong).Error; err != nil {
 			return err
 		}
