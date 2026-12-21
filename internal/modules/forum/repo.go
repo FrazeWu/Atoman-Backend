@@ -33,15 +33,56 @@ func NewRepo(db *gorm.DB) *Repo { return &Repo{db: db} }
 func (r *Repo) ListCategories(user authctx.CurrentUser) ([]model.ForumCategory, error) {
 	var categories []model.ForumCategory
 	db := r.visibleCategories(r.db.Model(&model.ForumCategory{}), user, "forum_categories.id")
-	err := db.Order("name ASC").Find(&categories).Error
-	return categories, err
+	if err := db.Order("name ASC").Find(&categories).Error; err != nil {
+		return nil, err
+	}
+	if err := r.populateCategoryTopicCounts(categories); err != nil {
+		return nil, err
+	}
+	return categories, nil
 }
 
 func (r *Repo) GetCategory(user authctx.CurrentUser, id uuid.UUID) (model.ForumCategory, error) {
 	var category model.ForumCategory
 	db := r.visibleCategories(r.db.Model(&model.ForumCategory{}), user, "forum_categories.id")
-	err := db.First(&category, "forum_categories.id = ?", id).Error
-	return category, err
+	if err := db.First(&category, "forum_categories.id = ?", id).Error; err != nil {
+		return category, err
+	}
+	categories := []model.ForumCategory{category}
+	if err := r.populateCategoryTopicCounts(categories); err != nil {
+		return category, err
+	}
+	return categories[0], nil
+}
+
+func (r *Repo) populateCategoryTopicCounts(categories []model.ForumCategory) error {
+	if len(categories) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(categories))
+	for _, cat := range categories {
+		ids = append(ids, cat.ID)
+	}
+	type categoryCount struct {
+		CategoryID uuid.UUID
+		Count      int
+	}
+	var rows []categoryCount
+	if err := r.db.Model(&model.ForumTopic{}).
+		Select("category_id, COUNT(*) AS count").
+		Where("category_id IN ?", ids).
+		Group("category_id").
+		Scan(&rows).Error; err != nil {
+		return err
+	}
+	counts := make(map[uuid.UUID]int, len(rows))
+	for _, row := range rows {
+		counts[row.CategoryID] = row.Count
+	}
+	for i := range categories {
+		categories[i].TopicCount = counts[categories[i].ID]
+	}
+	return nil
 }
 
 func (r *Repo) CreateTopic(topic *model.ForumTopic) error { return r.db.Create(topic).Error }

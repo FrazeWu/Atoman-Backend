@@ -253,6 +253,50 @@ func TestUpdateAndDeleteTopicReplaceThenRemoveReferences(t *testing.T) {
 	}
 }
 
+func TestListAndGetCategoryPopulateTopicCount(t *testing.T) {
+	router, db, user, category := newForumHTTPTestRouter(t)
+	emptyCat := model.ForumCategory{Name: "Empty Category", Color: "#475569"}
+	if err := db.Create(&emptyCat).Error; err != nil {
+		t.Fatalf("create empty category: %v", err)
+	}
+	activeTopic := model.ForumTopic{UserID: user.UUID, CategoryID: category.ID, Title: "Active", Content: "body"}
+	deletedTopic := model.ForumTopic{UserID: user.UUID, CategoryID: category.ID, Title: "Deleted", Content: "body"}
+	if err := db.Create(&activeTopic).Error; err != nil {
+		t.Fatalf("create active topic: %v", err)
+	}
+	if err := db.Create(&deletedTopic).Error; err != nil {
+		t.Fatalf("create deleted topic: %v", err)
+	}
+	if err := db.Delete(&deletedTopic).Error; err != nil {
+		t.Fatalf("soft-delete topic: %v", err)
+	}
+
+	listResp := performForumRequest(t, router, http.MethodGet, "/api/v1/forum/categories", nil)
+	if listResp.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", listResp.Code, listResp.Body.String())
+	}
+	categories, _ := decodeForumData[[]model.ForumCategory](t, listResp)
+	got := map[uuid.UUID]int{}
+	for _, cat := range categories {
+		got[cat.ID] = cat.TopicCount
+	}
+	if got[category.ID] != 1 {
+		t.Fatalf("expected active topic_count=1 for %s, got %d", category.ID, got[category.ID])
+	}
+	if got[emptyCat.ID] != 0 {
+		t.Fatalf("expected topic_count=0 for empty category, got %d", got[emptyCat.ID])
+	}
+
+	getResp := performForumRequest(t, router, http.MethodGet, "/api/v1/forum/categories/"+category.ID.String(), nil)
+	if getResp.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", getResp.Code, getResp.Body.String())
+	}
+	detail, _ := decodeForumData[model.ForumCategory](t, getResp)
+	if detail.TopicCount != 1 {
+		t.Fatalf("expected detail topic_count=1, got %d", detail.TopicCount)
+	}
+}
+
 func TestDeleteTopicRemovesUnifiedCommentsAndTopicRelations(t *testing.T) {
 	router, db, user, category := newForumHTTPTestRouter(t)
 	created := performForumRequest(t, router, http.MethodPost, "/api/v1/forum/topics", map[string]any{
