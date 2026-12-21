@@ -48888,6 +48888,21 @@ const docTemplate = `{
                 "duration_sec": {
                     "type": "integer"
                 },
+                "hls_error": {
+                    "type": "string"
+                },
+                "hls_master_url": {
+                    "type": "string"
+                },
+                "hls_status": {
+                    "type": "string"
+                },
+                "hls_variants": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
                 "id": {
                     "type": "string"
                 },
@@ -57367,6 +57382,21 @@ const docTemplate = `{
                 },
                 "duration_sec": {
                     "type": "integer"
+                },
+                "hls_error": {
+                    "type": "string"
+                },
+                "hls_master_url": {
+                    "type": "string"
+                },
+                "hls_status": {
+                    "type": "string"
+                },
+                "hls_variants": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
                 },
                 "id": {
                     "type": "string"

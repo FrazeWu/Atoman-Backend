@@ -157,6 +157,10 @@ type ContentVideoExtension struct {
 	ProcessingStatus   string          `json:"processing_status" gorm:"not null;default:'none'"`
 	ProcessingError    string          `json:"processing_error" gorm:"type:text"`
 	PreviewThumbnails  json.RawMessage `json:"preview_thumbnails" gorm:"type:jsonb" swaggertype:"array,object"`
+	HLSStatus          string          `json:"hls_status" gorm:"column:hls_status;not null;default:'none'"`
+	HLSMasterURL       string          `json:"hls_master_url" gorm:"column:hls_master_url;type:text;not null;default:''"`
+	HLSVariants        json.RawMessage `json:"hls_variants" gorm:"column:hls_variants;type:jsonb" swaggertype:"array,object"`
+	HLSError           string          `json:"hls_error" gorm:"column:hls_error;type:text;not null;default:''"`
 	ViewCount          int             `json:"view_count" gorm:"not null;default:0"`
 	CollectionConflict bool            `json:"collection_conflict" gorm:"not null;default:false;index"`
 }

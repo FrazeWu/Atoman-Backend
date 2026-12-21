@@ -16,6 +16,7 @@ type MediaSchemaCapabilities struct {
 	ContentBlogExtensionTable        bool
 	ContentVideoExtensionTable       bool
 	ContentVideoExtensionMedia       bool
+	ContentVideoExtensionHLS         bool
 	ContentEpisodeExtensionTable     bool
 	ContentEpisodeExtensionData      bool
 	ContentEpisodeExtensionLegacyID  bool
@@ -54,6 +55,7 @@ func detectMediaSchema(db *gorm.DB) MediaSchemaCapabilities {
 		ContentBlogExtensionTable:        db.Migrator().HasTable(&model.ContentBlogExtension{}),
 		ContentVideoExtensionTable:       videoExtensionTable,
 		ContentVideoExtensionMedia:       videoExtensionTable && db.Migrator().HasColumn(&model.ContentVideoExtension{}, "StorageType"),
+		ContentVideoExtensionHLS:         videoExtensionTable && db.Migrator().HasColumn(&model.ContentVideoExtension{}, "hls_status"),
 		ContentEpisodeExtensionTable:     episodeExtensionTable,
 		ContentEpisodeExtensionData:      episodeExtensionTable && db.Migrator().HasColumn(&model.ContentEpisodeExtension{}, "Shownotes"),
 		ContentEpisodeExtensionLegacyID:  episodeExtensionTable && db.Migrator().HasColumn(&model.ContentEpisodeExtension{}, "LegacyPostID"),

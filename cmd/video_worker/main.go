@@ -69,6 +69,12 @@ func main() {
 			Bucket:     os.Getenv("S3_BUCKET"),
 			Store:      objectStore,
 		},
+		HLSGenerator: service.FFmpegHLSGenerator{
+			PublicBase: os.Getenv("S3_URL_PREFIX"),
+			Bucket:     os.Getenv("S3_BUCKET"),
+			Store:      objectStore,
+			Threads:    2,
+		},
 		MaxAttempts: 3,
 	}
 

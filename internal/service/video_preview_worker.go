@@ -23,10 +23,12 @@ type VideoPreviewGenerator interface {
 }
 
 type VideoPreviewWorker struct {
-	DB          *gorm.DB
-	Generator   VideoPreviewGenerator
-	MaxAttempts int
-	beforeClaim func(job model.VideoProcessingJob)
+	DB                *gorm.DB
+	Generator         VideoPreviewGenerator
+	HLSGenerator      VideoHLSGenerator
+	MaxAttempts       int
+	StaleLockDuration time.Duration
+	beforeClaim       func(job model.VideoProcessingJob)
 }
 
 func (w VideoPreviewWorker) ProcessNext() (bool, error) {
@@ -34,16 +36,31 @@ func (w VideoPreviewWorker) ProcessNext() (bool, error) {
 	if maxAttempts <= 0 {
 		maxAttempts = 3
 	}
+	staleAfter := w.StaleLockDuration
+	if staleAfter <= 0 {
+		staleAfter = 30 * time.Minute
+	}
+	_ = w.reclaimStaleLocks(staleAfter)
 
-	job, err := w.claimNext()
+	// Prioritize fast thumbnail_preview jobs ahead of slower hls_transcode jobs.
+	job, err := w.claimNextOfType(VideoJobTypePreview)
 	if err == gorm.ErrRecordNotFound {
 		if err := EnqueueMissingVideoPreviewJobs(w.DB, 20); err != nil {
 			return false, err
 		}
-		job, err = w.claimNext()
+		job, err = w.claimNextOfType(VideoJobTypePreview)
+	}
+	if err == gorm.ErrRecordNotFound && w.HLSGenerator != nil {
+		job, err = w.claimNextOfType(VideoJobTypeHLS)
 		if err == gorm.ErrRecordNotFound {
-			return false, nil
+			if err := EnqueueMissingVideoHLSJobs(w.DB, 5); err != nil {
+				return false, err
+			}
+			job, err = w.claimNextOfType(VideoJobTypeHLS)
 		}
+	}
+	if err == gorm.ErrRecordNotFound {
+		return false, nil
 	}
 	if err != nil {
 		return false, err
@@ -52,6 +69,10 @@ func (w VideoPreviewWorker) ProcessNext() (bool, error) {
 	video, err := contentmodule.LoadVideo(w.DB, contentmodule.VideoQuery(w.DB).Where("videos.video_id = ?", job.VideoID))
 	if err != nil {
 		return true, w.failJob(job, maxAttempts, err)
+	}
+
+	if job.JobType == VideoJobTypeHLS {
+		return true, w.processHLSJob(job, video, maxAttempts)
 	}
 
 	result := VideoPreviewResult{}
@@ -104,10 +125,54 @@ func (w VideoPreviewWorker) ProcessNext() (bool, error) {
 	})
 }
 
-func (w VideoPreviewWorker) claimNext() (model.VideoProcessingJob, error) {
+func (w VideoPreviewWorker) processHLSJob(job model.VideoProcessingJob, video model.Video, maxAttempts int) error {
+	if w.HLSGenerator == nil {
+		return w.failJob(job, maxAttempts, gorm.ErrUnsupportedDriver)
+	}
+	result, err := w.HLSGenerator.GenerateHLS(video)
+	if err != nil {
+		return w.failJob(job, maxAttempts, err)
+	}
+	variantsJSON, err := json.Marshal(result.Variants)
+	if err != nil {
+		return w.failJob(job, maxAttempts, err)
+	}
+	finishedAt := time.Now()
+	return w.DB.Transaction(func(tx *gorm.DB) error {
+		contentID, err := contentmodule.VideoContentID(tx, video.ID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&model.ContentVideoExtension{}).Where("content_id = ?", contentID).Updates(map[string]interface{}{
+			"hls_status":     "ready",
+			"hls_master_url": result.MasterURL,
+			"hls_variants":   json.RawMessage(variantsJSON),
+			"hls_error":      "",
+		}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&job).Updates(map[string]interface{}{
+			"status":      "ready",
+			"finished_at": &finishedAt,
+			"last_error":  "",
+		}).Error
+	})
+}
+
+func (w VideoPreviewWorker) reclaimStaleLocks(staleAfter time.Duration) error {
+	cutoff := time.Now().Add(-staleAfter)
+	return w.DB.Model(&model.VideoProcessingJob{}).
+		Where("status = ? AND locked_at IS NOT NULL AND locked_at < ?", "processing", cutoff).
+		Updates(map[string]interface{}{
+			"status":    "pending",
+			"locked_at": nil,
+		}).Error
+}
+
+func (w VideoPreviewWorker) claimNextOfType(jobType string) (model.VideoProcessingJob, error) {
 	for {
 		var job model.VideoProcessingJob
-		if err := w.DB.Where("status = ? AND job_type = ?", "pending", "thumbnail_preview").
+		if err := w.DB.Where("status = ? AND job_type = ?", "pending", jobType).
 			Order("created_at ASC").
 			First(&job).Error; err != nil {
 			return model.VideoProcessingJob{}, err
@@ -159,6 +224,12 @@ func (w VideoPreviewWorker) failJob(job model.VideoProcessingJob, maxAttempts in
 		contentID, err := contentmodule.VideoContentID(tx, job.VideoID)
 		if err != nil {
 			return err
+		}
+		if job.JobType == VideoJobTypeHLS {
+			return tx.Model(&model.ContentVideoExtension{}).Where("content_id = ?", contentID).Updates(map[string]interface{}{
+				"hls_status": videoStatus,
+				"hls_error":  cause.Error(),
+			}).Error
 		}
 		return tx.Model(&model.ContentVideoExtension{}).Where("content_id = ?", contentID).Updates(map[string]interface{}{
 			"processing_status": videoStatus,

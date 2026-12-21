@@ -72,6 +72,9 @@ func ReprocessVideo(db *gorm.DB) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to reprocess video"})
 			return
 		}
+		if video.HLSStatus != "ready" {
+			_ = service.EnsureVideoHLSJob(db, &video)
+		}
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	}
 }
@@ -226,6 +229,9 @@ func createVideoRecord(db *gorm.DB, userID uuid.UUID, input videoCreateParams) (
 		}
 		if err := service.EnsureVideoPreviewJob(tx, &video); err != nil {
 			return fmt.Errorf("processing job failed: %w", err)
+		}
+		if err := service.EnsureVideoHLSJob(tx, &video); err != nil {
+			return fmt.Errorf("hls job failed: %w", err)
 		}
 		if len(input.Tags) > 0 {
 			if err := attachVideoTags(tx, &video, input.Tags); err != nil {

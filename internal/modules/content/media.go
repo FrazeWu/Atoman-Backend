@@ -59,6 +59,10 @@ type videoRow struct {
 	ProcessingStatus   string     `gorm:"column:processing_status"`
 	ProcessingError    string     `gorm:"column:processing_error"`
 	PreviewThumbnails  []byte     `gorm:"column:preview_thumbnails"`
+	HLSStatus          string     `gorm:"column:hls_status"`
+	HLSMasterURL       string     `gorm:"column:hls_master_url"`
+	HLSVariants        []byte     `gorm:"column:hls_variants"`
+	HLSError           string     `gorm:"column:hls_error"`
 	ViewCount          int        `gorm:"column:view_count"`
 	CollectionConflict bool       `gorm:"column:collection_conflict"`
 }
@@ -146,6 +150,10 @@ func VideoQuery(db *gorm.DB) *gorm.DB {
 		query = query.Joins("LEFT JOIN videos AS legacy_videos ON legacy_videos.id = videos.video_id")
 		authorColumn = "legacy_videos.user_id"
 	}
+	hlsSelect := `'none' AS hls_status, '' AS hls_master_url, NULL AS hls_variants, '' AS hls_error`
+	if capabilities.ContentVideoExtensionHLS {
+		hlsSelect = `videos.hls_status, videos.hls_master_url, videos.hls_variants, videos.hls_error`
+	}
 	return query.
 		Select(`posts.id AS content_id, videos.video_id, `+authorColumn+` AS author_id, posts.channel_id,
 			posts.created_at AS entry_created_at, posts.updated_at AS entry_updated_at,
@@ -153,7 +161,7 @@ func VideoQuery(db *gorm.DB) *gorm.DB {
 			posts.title, posts.summary, posts.status, posts.visibility,
 			posts.published_at, posts.scheduled_at, videos.storage_type, videos.video_url,
 			videos.thumbnail_url, videos.subtitle_url, videos.chapters, videos.duration_sec, videos.processing_status,
-			videos.processing_error, videos.preview_thumbnails, videos.view_count,
+			videos.processing_error, videos.preview_thumbnails, `+hlsSelect+`, videos.view_count,
 			videos.collection_conflict`).
 		Where("posts.kind = ? AND posts.deleted_at IS NULL", "video")
 }
@@ -387,6 +395,7 @@ func hydrateVideos(db *gorm.DB, rows []videoRow) ([]model.Video, error) {
 			Title: row.Title, Description: row.Summary, StorageType: row.StorageType, VideoURL: row.VideoURL,
 			ThumbnailURL: row.ThumbnailURL, SubtitleURL: row.SubtitleURL, Chapters: row.Chapters, DurationSec: row.DurationSec, ProcessingStatus: row.ProcessingStatus,
 			ProcessingError: row.ProcessingError, PreviewThumbnails: row.PreviewThumbnails,
+			HLSStatus: row.HLSStatus, HLSMasterURL: row.HLSMasterURL, HLSVariants: row.HLSVariants, HLSError: row.HLSError,
 			Visibility: row.Visibility, Status: row.Status, ScheduledAt: timePtr(row.ScheduledAt),
 			PublishedAt: timePtr(row.PublishedAt), ViewCount: row.ViewCount,
 			CollectionConflict: row.CollectionConflict, CollectionPosition: positions[row.ContentID],

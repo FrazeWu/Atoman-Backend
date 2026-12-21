@@ -3651,6 +3651,16 @@ definitions:
         type: string
       duration_sec:
         type: integer
+      hls_error:
+        type: string
+      hls_master_url:
+        type: string
+      hls_status:
+        type: string
+      hls_variants:
+        items:
+          type: object
+        type: array
       id:
         type: string
       like_count:
@@ -9325,6 +9335,16 @@ definitions:
         type: string
       duration_sec:
         type: integer
+      hls_error:
+        type: string
+      hls_master_url:
+        type: string
+      hls_status:
+        type: string
+      hls_variants:
+        items:
+          type: object
+        type: array
       id:
         type: string
       like_count:
