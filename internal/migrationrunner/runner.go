@@ -518,7 +518,7 @@ func MigrateSchema(db *gorm.DB) error {
 		&model.FeedSubscriptionRule{}, &model.FeedPreference{}, &model.SubscriptionGroup{}, &model.SubscriptionHubGroup{}, &model.SubscriptionHubMembership{}, &model.FeedItem{}, &model.FeedItemRating{},
 		&model.FeedSourceDiagnostic{}, &model.FeedContentFeedback{},
 		&model.FeedItemRead{}, &model.FeedStarGroup{}, &model.FeedItemStar{}, &model.ReadingListItem{},
-		&model.SourceReadEvent{}, &model.Notification{}, &model.NotificationPreference{}, &model.NotificationMute{}, &model.Revision{}, &model.EditConflict{},
+		&model.SourceReadEvent{}, &model.Notification{}, &model.NotificationPreference{}, &model.NotificationMute{}, &model.PushSubscription{}, &model.NotificationDigestPreference{}, &model.NotificationDigestRun{}, &model.Revision{}, &model.EditConflict{},
 		&model.ContentProtection{}, &model.ForumCategory{}, &model.ForumTopic{}, &model.ForumLike{},
 		&model.ForumBookmark{}, &model.ForumFollow{}, &model.ForumReport{}, &model.ForumUserModerationAction{},
 		&model.ForumUserTrust{}, &model.CategoryRequest{}, &model.ForumModeratorAssignment{},

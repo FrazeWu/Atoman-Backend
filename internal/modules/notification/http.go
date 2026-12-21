@@ -26,6 +26,12 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	group.GET("/notifications/preferences", h.listPreferences)
 	group.PUT("/notifications/preferences", h.savePreferences)
 	group.POST("/notifications/mutes", h.createMute)
+	group.GET("/notifications/push/config", h.getPushConfig)
+	group.POST("/notifications/push/subscriptions", h.savePushSubscription)
+	group.DELETE("/notifications/push/subscriptions", h.deletePushSubscription)
+	group.POST("/notifications/push/test", h.sendTestPush)
+	group.GET("/notifications/digest-preference", h.getDigestPreference)
+	group.PUT("/notifications/digest-preference", h.saveDigestPreference)
 }
 
 func RegisterAdminRoutes(group *gin.RouterGroup, service *Service) {
@@ -340,4 +346,167 @@ func normalizedPageFromQuery(c *gin.Context) int {
 func normalizedPageSizeFromQuery(c *gin.Context) int {
 	_, pageSize := httpx.PageParams(c)
 	return pageSize
+}
+
+// getPushConfig godoc
+// @Summary 获取浏览器推送配置
+// @Tags notifications
+// @Produce json
+// @Success 200 {object} PushConfigDTO
+// @Failure 401 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/notifications/push/config [get]
+func (h *Handler) getPushConfig(c *gin.Context) {
+	user, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	cfg, err := h.service.PushConfig(user)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, cfg)
+}
+
+// savePushSubscription godoc
+// @Summary 保存浏览器推送订阅
+// @Tags notifications
+// @Accept json
+// @Produce json
+// @Param payload body PushSubscriptionInput true "Web Push 订阅"
+// @Success 201 {object} PushSubscriptionDTO
+// @Failure 400 {object} handlers.ErrorResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/notifications/push/subscriptions [post]
+func (h *Handler) savePushSubscription(c *gin.Context) {
+	var input PushSubscriptionInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httpx.Error(c, apperr.BadRequest("notification.invalid_push_subscription", "推送订阅信息无效"))
+		return
+	}
+	user, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	sub, err := h.service.SavePushSubscription(user, input, c.Request.UserAgent())
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusCreated, sub)
+}
+
+// deletePushSubscription godoc
+// @Summary 移除浏览器推送订阅
+// @Tags notifications
+// @Accept json
+// @Produce json
+// @Param payload body DeletePushSubscriptionInput true "订阅地址"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} handlers.ErrorResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/notifications/push/subscriptions [delete]
+func (h *Handler) deletePushSubscription(c *gin.Context) {
+	var input DeletePushSubscriptionInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httpx.Error(c, apperr.BadRequest("validation.invalid_request", "endpoint is required"))
+		return
+	}
+	user, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	if err := h.service.DeletePushSubscription(user, input.Endpoint); err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, gin.H{"ok": true})
+}
+
+// sendTestPush godoc
+// @Summary 发送测试推送通知
+// @Tags notifications
+// @Produce json
+// @Success 200 {object} PushTestResultDTO
+// @Failure 400 {object} handlers.ErrorResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Failure 429 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/notifications/push/test [post]
+func (h *Handler) sendTestPush(c *gin.Context) {
+	user, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	res, err := h.service.SendTestPush(c.Request.Context(), user)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, res)
+}
+
+// getDigestPreference godoc
+// @Summary 获取邮件摘要频率
+// @Tags notifications
+// @Produce json
+// @Success 200 {object} DigestPreferenceDTO
+// @Failure 401 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/notifications/digest-preference [get]
+func (h *Handler) getDigestPreference(c *gin.Context) {
+	user, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	pref, err := h.service.GetDigestPreference(user)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, pref)
+}
+
+// saveDigestPreference godoc
+// @Summary 保存邮件摘要频率
+// @Tags notifications
+// @Accept json
+// @Produce json
+// @Param payload body SaveDigestPreferenceInput true "摘要频率（off / daily / weekly）"
+// @Success 200 {object} DigestPreferenceDTO
+// @Failure 400 {object} handlers.ErrorResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/notifications/digest-preference [put]
+func (h *Handler) saveDigestPreference(c *gin.Context) {
+	var input SaveDigestPreferenceInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		httpx.Error(c, apperr.BadRequest("notification.invalid_digest_frequency", "请选择有效的摘要频率"))
+		return
+	}
+	user, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	pref, err := h.service.SaveDigestPreference(user, input)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, pref)
 }

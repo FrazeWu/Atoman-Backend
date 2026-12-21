@@ -86,3 +86,46 @@ type ActorDTO struct {
 	DisplayName string `json:"display_name"`
 	AvatarURL   string `json:"avatar_url"`
 }
+
+type PushConfigDTO struct {
+	Enabled           bool   `json:"enabled"`
+	PublicKey         string `json:"public_key,omitempty"`
+	SubscriptionCount int64  `json:"subscription_count"`
+}
+
+type PushKeysInput struct {
+	P256DH string `json:"p256dh" binding:"required"`
+	Auth   string `json:"auth" binding:"required"`
+}
+
+type PushSubscriptionInput struct {
+	Endpoint  string        `json:"endpoint" binding:"required"`
+	Keys      PushKeysInput `json:"keys" binding:"required"`
+	UserAgent string        `json:"user_agent"`
+}
+
+type DeletePushSubscriptionInput struct {
+	Endpoint string `json:"endpoint" binding:"required"`
+}
+
+type PushSubscriptionDTO struct {
+	ID        string    `json:"id"`
+	Endpoint  string    `json:"endpoint"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type PushTestResultDTO struct {
+	Sent    int `json:"sent"`
+	Failed  int `json:"failed"`
+	Expired int `json:"expired"`
+}
+
+type DigestPreferenceDTO struct {
+	Frequency       string `json:"frequency"`
+	EmailConfigured bool   `json:"email_configured"`
+}
+
+type SaveDigestPreferenceInput struct {
+	Frequency string `json:"frequency" binding:"required"`
+}

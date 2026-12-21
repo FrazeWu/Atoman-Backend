@@ -3,21 +3,28 @@ package notification
 import (
 	"context"
 	"log"
+	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"atoman/internal/model"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/webpush"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 type Service struct {
-	db        *gorm.DB
-	repo      *Repo
-	publisher NotificationPublisher
+	db              *gorm.DB
+	repo            *Repo
+	publisher       NotificationPublisher
+	pushDispatcher  *PushDispatcher
+	emailConfigured bool
+	testPushMu      sync.Mutex
+	testPushLast    map[uuid.UUID]time.Time
 }
 
 type NotificationPublisher func(uuid.UUID, *model.Notification)
@@ -67,6 +74,14 @@ func NewService(db *gorm.DB) *Service { return &Service{db: db, repo: NewRepo(db
 
 func (s *Service) SetNotificationPublisher(publisher NotificationPublisher) {
 	s.publisher = publisher
+}
+
+func (s *Service) SetPushDispatcher(dispatcher *PushDispatcher) {
+	s.pushDispatcher = dispatcher
+}
+
+func (s *Service) SetEmailConfigured(configured bool) {
+	s.emailConfigured = configured
 }
 
 // Each DB batch is bounded; a site with millions of users must not load
@@ -393,4 +408,128 @@ func ToDTO(notification model.Notification) NotificationDTO {
 		}
 	}
 	return dto
+}
+
+func (s *Service) PushConfig(user authctx.CurrentUser) (PushConfigDTO, error) {
+	if user.ID == uuid.Nil {
+		return PushConfigDTO{}, apperr.Unauthorized("Login required")
+	}
+	count, err := s.repo.CountPushSubscriptions(user.ID)
+	if err != nil {
+		return PushConfigDTO{}, err
+	}
+	return PushConfigDTO{
+		Enabled:           s.pushDispatcher != nil && s.pushDispatcher.Enabled(),
+		PublicKey:         s.pushDispatcher.PublicKey(),
+		SubscriptionCount: count,
+	}, nil
+}
+
+func (s *Service) SavePushSubscription(user authctx.CurrentUser, input PushSubscriptionInput, userAgent string) (PushSubscriptionDTO, error) {
+	if user.ID == uuid.Nil {
+		return PushSubscriptionDTO{}, apperr.Unauthorized("Login required")
+	}
+	if s.pushDispatcher == nil || !s.pushDispatcher.Enabled() {
+		return PushSubscriptionDTO{}, apperr.BadRequest("notification.push_disabled", "浏览器推送当前不可用")
+	}
+	endpoint := strings.TrimSpace(input.Endpoint)
+	p256dh := strings.TrimSpace(input.Keys.P256DH)
+	auth := strings.TrimSpace(input.Keys.Auth)
+	if err := webpush.ValidateSubscription(webpush.Subscription{Endpoint: endpoint, P256DH: p256dh, Auth: auth}); err != nil {
+		return PushSubscriptionDTO{}, apperr.BadRequest("notification.invalid_push_subscription", "推送订阅信息无效")
+	}
+	ua := strings.TrimSpace(input.UserAgent)
+	if ua == "" {
+		ua = strings.TrimSpace(userAgent)
+	}
+	if len([]rune(ua)) > 250 {
+		ua = string([]rune(ua)[:250])
+	}
+	sub := model.PushSubscription{
+		UserID:    user.ID,
+		Endpoint:  endpoint,
+		P256DH:    p256dh,
+		Auth:      auth,
+		UserAgent: ua,
+	}
+	if err := s.repo.UpsertPushSubscription(&sub, maxPushSubscriptionsPerUser); err != nil {
+		return PushSubscriptionDTO{}, err
+	}
+	return PushSubscriptionDTO{
+		ID:        sub.ID.String(),
+		Endpoint:  sub.Endpoint,
+		UserAgent: sub.UserAgent,
+		CreatedAt: sub.CreatedAt,
+	}, nil
+}
+
+func (s *Service) DeletePushSubscription(user authctx.CurrentUser, endpoint string) error {
+	if user.ID == uuid.Nil {
+		return apperr.Unauthorized("Login required")
+	}
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return apperr.BadRequest("validation.invalid_request", "endpoint is required")
+	}
+	if _, err := s.repo.DeletePushSubscription(user.ID, endpoint); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) SendTestPush(ctx context.Context, user authctx.CurrentUser) (PushTestResultDTO, error) {
+	if user.ID == uuid.Nil {
+		return PushTestResultDTO{}, apperr.Unauthorized("Login required")
+	}
+	if s.pushDispatcher == nil || !s.pushDispatcher.Enabled() {
+		return PushTestResultDTO{}, apperr.BadRequest("notification.push_disabled", "浏览器推送当前不可用")
+	}
+	s.testPushMu.Lock()
+	if s.testPushLast == nil {
+		s.testPushLast = make(map[uuid.UUID]time.Time)
+	}
+	if last, ok := s.testPushLast[user.ID]; ok && time.Since(last) < 30*time.Second {
+		s.testPushMu.Unlock()
+		return PushTestResultDTO{}, apperr.New(http.StatusTooManyRequests, "notification.push_test_rate_limited", "操作过于频繁，请稍后再试", nil)
+	}
+	s.testPushLast[user.ID] = time.Now()
+	s.testPushMu.Unlock()
+
+	sent, failed, expired, err := s.pushDispatcher.SendTest(ctx, user.ID)
+	if err != nil {
+		return PushTestResultDTO{}, err
+	}
+	return PushTestResultDTO{Sent: sent, Failed: failed, Expired: expired}, nil
+}
+
+func (s *Service) GetDigestPreference(user authctx.CurrentUser) (DigestPreferenceDTO, error) {
+	if user.ID == uuid.Nil {
+		return DigestPreferenceDTO{}, apperr.Unauthorized("Login required")
+	}
+	pref, err := s.repo.GetDigestPreference(user.ID)
+	if err != nil {
+		return DigestPreferenceDTO{}, err
+	}
+	return DigestPreferenceDTO{
+		Frequency:       pref.Frequency,
+		EmailConfigured: s.emailConfigured,
+	}, nil
+}
+
+func (s *Service) SaveDigestPreference(user authctx.CurrentUser, input SaveDigestPreferenceInput) (DigestPreferenceDTO, error) {
+	if user.ID == uuid.Nil {
+		return DigestPreferenceDTO{}, apperr.Unauthorized("Login required")
+	}
+	freq := strings.ToLower(strings.TrimSpace(input.Frequency))
+	if freq != model.DigestFrequencyOff && freq != model.DigestFrequencyDaily && freq != model.DigestFrequencyWeekly {
+		return DigestPreferenceDTO{}, apperr.BadRequest("notification.invalid_digest_frequency", "请选择有效的摘要频率")
+	}
+	pref, err := s.repo.SaveDigestPreference(user.ID, freq)
+	if err != nil {
+		return DigestPreferenceDTO{}, err
+	}
+	return DigestPreferenceDTO{
+		Frequency:       pref.Frequency,
+		EmailConfigured: s.emailConfigured,
+	}, nil
 }

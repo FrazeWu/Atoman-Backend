@@ -31,8 +31,10 @@ import (
 	"atoman/internal/middleware"
 	"atoman/internal/migrationrunner"
 	"atoman/internal/model"
+	"atoman/internal/modules/blog"
 	"atoman/internal/modules/books"
 	"atoman/internal/modules/lifecycle"
+	"atoman/internal/modules/notification"
 	"atoman/internal/modules/papers"
 	"atoman/internal/modules/reputation"
 	"atoman/internal/platform/apperr"
@@ -40,6 +42,7 @@ import (
 	"atoman/internal/platform/indexnow"
 	"atoman/internal/platform/papersruntime"
 	"atoman/internal/platform/redisx"
+	"atoman/internal/platform/webpush"
 	"atoman/internal/service"
 	"atoman/internal/storage"
 )
@@ -396,6 +399,36 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	paperApprovalMailDone := papers.StartApprovalMailWorker(ctx, db, emailService)
+	pushSender, pushErr := webpush.NewSenderFromEnv()
+	if pushErr != nil {
+		log.Printf("WARN: Web Push disabled due to invalid configuration: %v", pushErr)
+		pushSender = nil
+	} else if pushSender != nil {
+		log.Println("Web Push sender initialized")
+	}
+	pushDispatcher := notification.NewPushDispatcher(ctx, db, pushSender)
+	blogDigestSvc := blog.NewService(db)
+	digestDone := notification.StartDigestWorker(
+		ctx,
+		db,
+		emailService,
+		func(userID uuid.UUID, period string) (notification.DigestArticlesSummary, error) {
+			digest, err := blogDigestSvc.BlogDigest(userID, period)
+			if err != nil {
+				return notification.DigestArticlesSummary{}, err
+			}
+			items := make([]notification.DigestArticleItem, 0, len(digest.Items))
+			for _, it := range digest.Items {
+				items = append(items, notification.DigestArticleItem{
+					Title:      it.Title,
+					Summary:    it.Summary,
+					TargetPath: it.TargetPath,
+				})
+			}
+			return notification.DigestArticlesSummary{Total: digest.Total, Items: items}, nil
+		},
+		os.Getenv("FRONTEND_URL"),
+	)
 	rssCronDone := service.StartRSSCron(ctx, db)
 	fullTextWorkerDone := service.StartFullTextWorker(ctx, db)
 	indexNowWorkerDone := indexnow.StartWorker(ctx, db)
@@ -443,7 +476,10 @@ func main() {
 		// Never print credential/configuration values or provider responses.
 		log.Println("WARN: Papers compilation remains disabled: production startup verification failed")
 	}
-	app.RegisterV1Routes(r, db, emailService, s3Client, userHub, collabHub, paperService)
+	app.RegisterV1RoutesWithNotifications(r, db, emailService, s3Client, userHub, collabHub, paperService, app.NotificationOptions{
+		PushDispatcher:  pushDispatcher,
+		EmailConfigured: emailService != nil && emailService.IsConfigured(),
+	})
 
 	// 404 handler - must be last
 	r.NoRoute(func(c *gin.Context) {
@@ -458,7 +494,7 @@ func main() {
 	if err := handlers.FlushSiteVisits(); err != nil {
 		log.Printf("WARN: failed to flush buffered site visits on shutdown: %v", err)
 	}
-	if err := waitForWorkers(shutdownTimeout, paperQueueDone, paperApprovalMailDone, rssCronDone, fullTextWorkerDone, lifecycleWorkerDone, reputationWorkerDone, indexNowWorkerDone, bookProcessingWorkerDone, musicCleanupWorkerDone); err != nil {
+	if err := waitForWorkers(shutdownTimeout, paperQueueDone, paperApprovalMailDone, pushDispatcher.Done(), digestDone, rssCronDone, fullTextWorkerDone, lifecycleWorkerDone, reputationWorkerDone, indexNowWorkerDone, bookProcessingWorkerDone, musicCleanupWorkerDone); err != nil {
 		log.Printf("WARN: timed out waiting for background workers to stop: %v", err)
 	}
 	log.Println("Server stopped")

@@ -255,3 +255,72 @@ func normalizedPageSize(pageSize int) int {
 	}
 	return pageSize
 }
+
+func (r *Repo) CountPushSubscriptions(userID uuid.UUID) (int64, error) {
+	var count int64
+	err := r.db.Model(&model.PushSubscription{}).Where("user_id = ?", userID).Count(&count).Error
+	return count, err
+}
+
+func (r *Repo) UpsertPushSubscription(sub *model.PushSubscription, maxPerUser int) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var existing model.PushSubscription
+		err := tx.Where("endpoint = ?", sub.Endpoint).First(&existing).Error
+		if err == nil {
+			existing.UserID = sub.UserID
+			existing.P256DH = sub.P256DH
+			existing.Auth = sub.Auth
+			existing.UserAgent = sub.UserAgent
+			existing.FailureCount = 0
+			if err := tx.Save(&existing).Error; err != nil {
+				return err
+			}
+			*sub = existing
+			return nil
+		}
+		if err != gorm.ErrRecordNotFound {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&model.PushSubscription{}).Where("user_id = ?", sub.UserID).Count(&count).Error; err != nil {
+			return err
+		}
+		if int(count) >= maxPerUser {
+			var oldest model.PushSubscription
+			if err := tx.Where("user_id = ?", sub.UserID).Order("updated_at ASC, created_at ASC").First(&oldest).Error; err == nil {
+				_ = tx.Delete(&model.PushSubscription{}, "id = ?", oldest.ID).Error
+			}
+		}
+		return tx.Create(sub).Error
+	})
+}
+
+func (r *Repo) DeletePushSubscription(userID uuid.UUID, endpoint string) (bool, error) {
+	res := r.db.Where("user_id = ? AND endpoint = ?", userID, endpoint).Delete(&model.PushSubscription{})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
+}
+
+func (r *Repo) GetDigestPreference(userID uuid.UUID) (model.NotificationDigestPreference, error) {
+	var pref model.NotificationDigestPreference
+	err := r.db.Where("user_id = ?", userID).First(&pref).Error
+	if err == gorm.ErrRecordNotFound {
+		return model.NotificationDigestPreference{UserID: userID, Frequency: model.DigestFrequencyOff}, nil
+	}
+	return pref, err
+}
+
+func (r *Repo) SaveDigestPreference(userID uuid.UUID, frequency string) (model.NotificationDigestPreference, error) {
+	pref := model.NotificationDigestPreference{
+		UserID:    userID,
+		Frequency: frequency,
+		UpdatedAt: time.Now().UTC(),
+	}
+	err := r.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"frequency", "updated_at"}),
+	}).Create(&pref).Error
+	return pref, err
+}

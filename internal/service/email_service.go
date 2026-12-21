@@ -381,3 +381,48 @@ func (s *EmailService) SendPapersApproval(ctx context.Context, to, idempotencyKe
 	}
 	return nil
 }
+
+// IsConfigured reports whether outbound Resend email transport is configured.
+func (s *EmailService) IsConfigured() bool {
+	return s != nil && strings.TrimSpace(s.resendAPIKey) != "" && strings.TrimSpace(s.fromEmail) != ""
+}
+
+// SendEmailWithIdempotency sends a transactional HTML email with an Idempotency-Key header.
+func (s *EmailService) SendEmailWithIdempotency(ctx context.Context, to, subject, htmlBody, idempotencyKey string) error {
+	to = strings.TrimSpace(to)
+	subject = strings.TrimSpace(subject)
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if !s.IsConfigured() {
+		return fmt.Errorf("email transport is not configured")
+	}
+	if to == "" || strings.ContainsAny(to, "\r\n") || subject == "" || strings.ContainsAny(subject, "\r\n") || htmlBody == "" || idempotencyKey == "" {
+		return fmt.Errorf("invalid email payload")
+	}
+	payload, err := json.Marshal(map[string]interface{}{
+		"from":    s.fromEmail,
+		"to":      []string{to},
+		"subject": subject,
+		"html":    htmlBody,
+	})
+	if err != nil {
+		return err
+	}
+	bounded, cancel := context.WithTimeout(ctx, emailRequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(bounded, http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.resendAPIKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", idempotencyKey)
+	resp, err := emailHTTPClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("email provider transport failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("email provider returned %d", resp.StatusCode)
+	}
+	return nil
+}

@@ -11278,6 +11278,20 @@ definitions:
     - source_id
     - source_type
     type: object
+  notification.DeletePushSubscriptionInput:
+    properties:
+      endpoint:
+        type: string
+    required:
+    - endpoint
+    type: object
+  notification.DigestPreferenceDTO:
+    properties:
+      email_configured:
+        type: boolean
+      frequency:
+        type: string
+    type: object
   notification.NotificationDTO:
     properties:
       actor:
@@ -11327,6 +11341,64 @@ definitions:
     properties:
       delivered:
         type: integer
+    type: object
+  notification.PushConfigDTO:
+    properties:
+      enabled:
+        type: boolean
+      public_key:
+        type: string
+      subscription_count:
+        type: integer
+    type: object
+  notification.PushKeysInput:
+    properties:
+      auth:
+        type: string
+      p256dh:
+        type: string
+    required:
+    - auth
+    - p256dh
+    type: object
+  notification.PushSubscriptionDTO:
+    properties:
+      created_at:
+        type: string
+      endpoint:
+        type: string
+      id:
+        type: string
+      user_agent:
+        type: string
+    type: object
+  notification.PushSubscriptionInput:
+    properties:
+      endpoint:
+        type: string
+      keys:
+        $ref: '#/definitions/notification.PushKeysInput'
+      user_agent:
+        type: string
+    required:
+    - endpoint
+    - keys
+    type: object
+  notification.PushTestResultDTO:
+    properties:
+      expired:
+        type: integer
+      failed:
+        type: integer
+      sent:
+        type: integer
+    type: object
+  notification.SaveDigestPreferenceInput:
+    properties:
+      frequency:
+        type: string
+    required:
+    - frequency
     type: object
   notification.SavePreferencesInput:
     properties:
@@ -30496,6 +30568,56 @@ paths:
       tags:
       - notifications
       - notifications
+  /api/v1/notifications/digest-preference:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notification.DigestPreferenceDTO'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取邮件摘要频率
+      tags:
+      - notifications
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 摘要频率（off / daily / weekly）
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/notification.SaveDigestPreferenceInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notification.DigestPreferenceDTO'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 保存邮件摘要频率
+      tags:
+      - notifications
   /api/v1/notifications/mutes:
     post:
       consumes:
@@ -30580,6 +30702,116 @@ paths:
       - BearerAuth: []
       - CookieAuth: []
       summary: 保存通知偏好
+      tags:
+      - notifications
+  /api/v1/notifications/push/config:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notification.PushConfigDTO'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取浏览器推送配置
+      tags:
+      - notifications
+  /api/v1/notifications/push/subscriptions:
+    delete:
+      consumes:
+      - application/json
+      parameters:
+      - description: 订阅地址
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/notification.DeletePushSubscriptionInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 移除浏览器推送订阅
+      tags:
+      - notifications
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Web Push 订阅
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/notification.PushSubscriptionInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/notification.PushSubscriptionDTO'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 保存浏览器推送订阅
+      tags:
+      - notifications
+  /api/v1/notifications/push/test:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notification.PushTestResultDTO'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 发送测试推送通知
       tags:
       - notifications
   /api/v1/notifications/read-all:

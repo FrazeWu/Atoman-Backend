@@ -39,8 +39,17 @@ import (
 
 	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"atoman/internal/model"
 )
+
+// NotificationOptions configures optional Web Push and email digest status for v1 routes.
+type NotificationOptions struct {
+	PushDispatcher  *notification.PushDispatcher
+	EmailConfigured bool
+}
 
 func RegisterV1Routes(
 	r *gin.Engine,
@@ -51,6 +60,32 @@ func RegisterV1Routes(
 	collabHub *collab.Hub,
 	paperServices ...*papers.Service,
 ) {
+	var paperService *papers.Service
+	if len(paperServices) > 0 {
+		paperService = paperServices[0]
+	}
+	RegisterV1RoutesWithNotifications(r, db, emailService, s3Client, userHub, collabHub, paperService, NotificationOptions{
+		EmailConfigured: emailService != nil && emailService.IsConfigured(),
+	})
+}
+
+func RegisterV1RoutesWithNotifications(
+	r *gin.Engine,
+	db *gorm.DB,
+	emailService *service.EmailService,
+	s3Client *s3.S3,
+	userHub *collab.UserHub,
+	collabHub *collab.Hub,
+	passedPaperService *papers.Service,
+	notifOpts NotificationOptions,
+) {
+	wsPublish := handlers.WsPushNotif(userHub)
+	combinedPublish := func(recipientID uuid.UUID, n *model.Notification) {
+		wsPublish(recipientID, n)
+		if notifOpts.PushDispatcher != nil {
+			notifOpts.PushDispatcher.Enqueue(recipientID, n)
+		}
+	}
 	portalService := portal.NewService(db)
 	bookService := books.NewService(db).WithS3(s3Client)
 	feedService := feed.NewService(db)
@@ -68,7 +103,7 @@ func RegisterV1Routes(
 	group := r.Group("/api/v1")
 	registerSearchRoutes(group, db)
 	commentService := comment.NewService(db, comment.NewTargetRegistry(db))
-	commentService.SetNotificationPublisher(handlers.WsPushNotif(userHub))
+	commentService.SetNotificationPublisher(combinedPublish)
 	forumService := forum.NewServiceWithComments(db, commentService)
 	commentService.SetForumPolicy(forumService)
 	comment.RegisterRoutes(group, commentService)
@@ -113,7 +148,9 @@ func RegisterV1Routes(
 	feed.RegisterRoutes(group.Group("/feed"), feedService)
 	feed.RegisterPublicRSSRoutes(group.Group("/rss"), db)
 	notificationService := notification.NewService(db)
-	notificationService.SetNotificationPublisher(handlers.WsPushNotif(userHub))
+	notificationService.SetNotificationPublisher(combinedPublish)
+	notificationService.SetPushDispatcher(notifOpts.PushDispatcher)
+	notificationService.SetEmailConfigured(notifOpts.EmailConfigured)
 	notification.RegisterRoutes(group, notificationService)
 	notification.RegisterAdminRoutes(group, notificationService)
 	dm.RegisterRoutes(group, dm.NewService(dm.NewRepo(db), dm.NewImageStoreFromEnv(s3Client), dm.UserHubPublisher{Hub: userHub}, notificationService))
@@ -163,9 +200,9 @@ func RegisterV1Routes(
 	reputation.RegisterRoutes(group.Group("/reputation"), reputation.NewService(db))
 	portal.RegisterRoutes(group.Group("/portal"), portalService)
 	studio.RegisterRoutes(group.Group("/studio"), studio.NewService(db))
-	paperService := papers.NewService(db)
-	if len(paperServices) == 1 && paperServices[0] != nil {
-		paperService = paperServices[0]
+	paperService := passedPaperService
+	if paperService == nil {
+		paperService = papers.NewService(db)
 	}
 	papers.RegisterRoutes(group.Group("/papers"), paperService)
 	lifecycle.RegisterRoutes(group.Group("/content"), lifecycle.NewService(db))
