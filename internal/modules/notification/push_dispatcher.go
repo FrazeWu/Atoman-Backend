@@ -161,7 +161,7 @@ func (d *PushDispatcher) SendTest(ctx context.Context, userID uuid.UUID) (sent, 
 	msg := webpush.Message{
 		Title: "Atoman 测试通知",
 		Body:  "浏览器推送已正常工作。",
-		URL:   "/settings#notification",
+		URL:   "/inbox",
 		Tag:   "atoman-push-test",
 	}
 	for _, sub := range subs {

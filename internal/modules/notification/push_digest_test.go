@@ -177,6 +177,9 @@ func TestDigestWorkerSendsOncePerWindowAndSkipsEmpty(t *testing.T) {
 	if mailer.calls[0].to != "digest@example.test" || !strings.Contains(mailer.calls[0].html, "&lt;script&gt;") {
 		t.Fatalf("unexpected digest email: %+v", mailer.calls[0])
 	}
+	if !strings.Contains(mailer.calls[0].html, "/users/digest-active/settings#notification") {
+		t.Fatalf("expected user settings link in digest footer, got %s", mailer.calls[0].html)
+	}
 	if !strings.HasPrefix(mailer.calls[0].key, "notif-digest-") {
 		t.Fatalf("missing idempotency key prefix: %q", mailer.calls[0].key)
 	}

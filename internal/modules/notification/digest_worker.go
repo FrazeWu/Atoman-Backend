@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"log"
+	"net/url"
 	"strings"
 	"time"
 
@@ -282,7 +283,7 @@ func claimAndSendDigestRun(
 		})
 	}
 
-	subject, body := buildDigestEmail(run.Period, run.WindowKey, notifCount, byCat, articleSummary, frontendURL)
+	subject, body := buildDigestEmail(run.Period, run.WindowKey, user.Username, notifCount, byCat, articleSummary, frontendURL)
 	idempotencyKey := "notif-digest-" + run.ID.String()
 	if err := mailer.SendEmailWithIdempotency(ctx, email, subject, body, idempotencyKey); err != nil {
 		return true, markDigestFailed(ctx, db, &run, leaseToken, now, err)
@@ -324,7 +325,7 @@ func markDigestFailed(ctx context.Context, db *gorm.DB, run *model.NotificationD
 	})
 }
 
-func buildDigestEmail(period, windowKey string, notifCount int64, byCat map[string]int64, articles DigestArticlesSummary, frontendURL string) (subject, htmlBody string) {
+func buildDigestEmail(period, windowKey, username string, notifCount int64, byCat map[string]int64, articles DigestArticlesSummary, frontendURL string) (subject, htmlBody string) {
 	baseURL := strings.TrimRight(strings.TrimSpace(frontendURL), "/")
 	if baseURL == "" {
 		baseURL = "https://www.atoman.org"
@@ -384,6 +385,10 @@ func buildDigestEmail(period, windowKey string, notifCount int64, byCat map[stri
 		b.WriteString(`</ul>`)
 	}
 
-	b.WriteString(fmt.Sprintf(`<hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0 12px;"><p style="margin:0;color:#64748b;font-size:12px;">如需调整邮件频率或退订，请访问 <a href="%s/settings#notification" style="color:#64748b;">通知设置</a>。</p></div></body></html>`, html.EscapeString(baseURL)))
+	settingsPath := "/inbox"
+	if trimmed := strings.TrimSpace(username); trimmed != "" {
+		settingsPath = "/users/" + url.PathEscape(trimmed) + "/settings#notification"
+	}
+	b.WriteString(fmt.Sprintf(`<hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0 12px;"><p style="margin:0;color:#64748b;font-size:12px;">如需调整邮件频率或退订，请访问 <a href="%s%s" style="color:#64748b;">通知设置</a>。</p></div></body></html>`, html.EscapeString(baseURL), html.EscapeString(settingsPath)))
 	return subject, b.String()
 }
