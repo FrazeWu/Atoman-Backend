@@ -258,13 +258,13 @@ func (r *Repo) TagExists(user authctx.CurrentUser, tag string) (bool, error) {
 func topicOrder(sort string) string {
 	switch sort {
 	case "top":
-		return "like_count DESC, " + forumCommentCountExpr + " DESC, forum_topics.created_at DESC, forum_topics.id DESC"
+		return "forum_topics.pinned DESC, like_count DESC, " + forumCommentCountExpr + " DESC, forum_topics.created_at DESC, forum_topics.id DESC"
 	case "active":
-		return forumLastCommentAtExpr + " DESC, forum_topics.created_at DESC, forum_topics.id DESC"
+		return "forum_topics.pinned DESC, " + forumLastCommentAtExpr + " DESC, forum_topics.created_at DESC, forum_topics.id DESC"
 	case "featured":
-		return "featured DESC, forum_topics.created_at DESC, forum_topics.id DESC"
+		return "forum_topics.pinned DESC, featured DESC, forum_topics.created_at DESC, forum_topics.id DESC"
 	default:
-		return "forum_topics.created_at DESC, forum_topics.id DESC"
+		return "forum_topics.pinned DESC, forum_topics.created_at DESC, forum_topics.id DESC"
 	}
 }
 

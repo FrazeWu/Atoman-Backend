@@ -596,6 +596,35 @@ func TestListTopicsSupportsFiltersSortAndPagination(t *testing.T) {
 	}
 }
 
+func TestListTopicsOrdersPinnedFirst(t *testing.T) {
+	router, db, user, category := newForumHTTPTestRouter(t)
+	base := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+	pinnedOlder := model.ForumTopic{
+		Base: model.Base{CreatedAt: base}, UserID: user.UUID, CategoryID: category.ID,
+		Title: "Pinned Older", Content: "body", Pinned: true,
+	}
+	newestUnpinned := model.ForumTopic{
+		Base: model.Base{CreatedAt: base.Add(2 * time.Hour)}, UserID: user.UUID, CategoryID: category.ID,
+		Title: "Newest Unpinned", Content: "body", LikeCount: 99, Featured: true,
+	}
+	for _, topic := range []*model.ForumTopic{&pinnedOlder, &newestUnpinned} {
+		if err := db.Create(topic).Error; err != nil {
+			t.Fatalf("create topic %s: %v", topic.Title, err)
+		}
+	}
+
+	for _, sortName := range []string{"latest", "top", "active", "featured"} {
+		response := performForumRequest(t, router, http.MethodGet, "/api/v1/forum/topics?sort="+sortName, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("sort=%s expected 200, got %d: %s", sortName, response.Code, response.Body.String())
+		}
+		listed, _ := decodeForumData[[]model.ForumTopic](t, response)
+		if len(listed) != 2 || listed[0].Title != "Pinned Older" || !listed[0].Pinned {
+			t.Fatalf("sort=%s expected Pinned Older first, got %#v", sortName, listed)
+		}
+	}
+}
+
 func TestListTopicsUsesStableIDTieBreakerAcrossPages(t *testing.T) {
 	router, db, user, category := newForumHTTPTestRouter(t)
 	createdAt := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
