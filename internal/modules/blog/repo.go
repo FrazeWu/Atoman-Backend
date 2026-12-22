@@ -60,6 +60,17 @@ func (r *Repo) ListChannels(userID *uuid.UUID) ([]model.Channel, error) {
 	query := r.db.Preload("User")
 	if userID != nil && *userID != uuid.Nil {
 		query = query.Where("user_id = ?", *userID)
+	} else if model.HasTableCached(r.db, &model.ContentEntry{}) {
+		query = query.Where(
+			`EXISTS (
+				SELECT 1 FROM content_entries ce
+				WHERE ce.channel_id = channels.id
+					AND ce.deleted_at IS NULL
+					AND ce.kind = 'blog'
+					AND ce.status = 'published'
+					AND COALESCE(ce.visibility, '') IN ('', 'public')
+			)`,
+		)
 	}
 	err := query.Find(&channels).Error
 	return channels, err

@@ -557,6 +557,46 @@ func TestPublicChannelResponsesDoNotExposePrivateUserFields(t *testing.T) {
 	}
 }
 
+func TestListChannelsExcludesEmptyChannelsForPublicListing(t *testing.T) {
+	service, db, user := newBlogHTTPTestService(t)
+	emptyChannel, err := service.CreateDefaultChannelForUser(user.ID, "EmptyOwner")
+	if err != nil {
+		t.Fatalf("create empty channel: %v", err)
+	}
+	activeOwner := model.User{UUID: uuid.New(), Username: "active-owner-" + uuid.NewString()[:8], Email: uuid.NewString() + "@example.com", Password: "x", Role: "user"}
+	if err := db.Create(&activeOwner).Error; err != nil {
+		t.Fatalf("create active owner: %v", err)
+	}
+	activeChannel, err := service.CreateDefaultChannelForUser(activeOwner.UUID, "ActiveOwner")
+	if err != nil {
+		t.Fatalf("create active channel: %v", err)
+	}
+	createPublicSearchPost(t, db, activeOwner.UUID, activeChannel.ID, "Published post", "Summary", "Body")
+
+	router := newBlogHTTPRouter(service, nil)
+
+	pubResp := httptest.NewRecorder()
+	router.ServeHTTP(pubResp, httptest.NewRequest(http.MethodGet, "/api/v1/blog/channels", nil))
+	if pubResp.Code != http.StatusOK {
+		t.Fatalf("expected 200 for public channels, got %d: %s", pubResp.Code, pubResp.Body.String())
+	}
+	if strings.Contains(pubResp.Body.String(), emptyChannel.ID.String()) {
+		t.Fatalf("expected empty channel to be excluded from public listing: %s", pubResp.Body.String())
+	}
+	if !strings.Contains(pubResp.Body.String(), activeChannel.ID.String()) {
+		t.Fatalf("expected active channel to be included in public listing: %s", pubResp.Body.String())
+	}
+
+	userResp := httptest.NewRecorder()
+	router.ServeHTTP(userResp, httptest.NewRequest(http.MethodGet, "/api/v1/blog/channels?user_id="+user.ID.String(), nil))
+	if userResp.Code != http.StatusOK {
+		t.Fatalf("expected 200 for user channels, got %d: %s", userResp.Code, userResp.Body.String())
+	}
+	if !strings.Contains(userResp.Body.String(), emptyChannel.ID.String()) {
+		t.Fatalf("expected empty channel to remain visible when filtering by user_id: %s", userResp.Body.String())
+	}
+}
+
 func TestPublicBlogPostResponseDoesNotExposePrivateUserFields(t *testing.T) {
 	service, _, user := newBlogHTTPTestService(t)
 	channel, collection := createOwnedChannelAndCollection(t, service, user, "Privacy")
