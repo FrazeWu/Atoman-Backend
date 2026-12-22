@@ -315,6 +315,7 @@ func (s *Service) recommendChannels(mode recommendation.Mode, category string, t
 				Summary:         row.Description,
 				Description:     strings.TrimSpace(row.Description),
 				ContentType:     "blog",
+				SourceCategory:  "blog",
 				LanguageCode:    rowLanguageCode(row.LanguageCode, languageCode),
 				ImageURL:        row.CoverURL,
 				TargetPath:      targetPath,
@@ -335,6 +336,7 @@ func (s *Service) recommendChannels(mode recommendation.Mode, category string, t
 			Summary:           recommendationSourceSummary(source),
 			Description:       recommendationSourceDescription(source),
 			ContentType:       normalizeSourceCategory(source.Category),
+			SourceCategory:    normalizeSourceCategory(source.Category),
 			LanguageCode:      rowLanguageCode(source.LanguageCode, languageCode),
 			ImageURL:          source.CoverURL,
 			TargetPath:        "/feed/sources?source_id=" + source.ID.String(),
@@ -826,9 +828,28 @@ func normalizeSourceRecommendationQuality(row ExploreSourceRow) float64 {
 	return clamp01(score)
 }
 
+func recommendationSourceCategoryLabel(category string) string {
+	switch normalizeSourceCategory(category) {
+	case "blog":
+		return "博客"
+	case "news":
+		return "新闻"
+	case "podcast":
+		return "播客"
+	case "video":
+		return "视频"
+	case "social":
+		return "社交"
+	case "forum":
+		return "论坛"
+	default:
+		return strings.TrimSpace(category)
+	}
+}
+
 func recommendationSourceSummary(row ExploreSourceRow) string {
 	parts := make([]string, 0, 3)
-	if category := strings.TrimSpace(row.Category); category != "" {
+	if category := recommendationSourceCategoryLabel(row.Category); category != "" {
 		parts = append(parts, category)
 	}
 	if row.SubscriptionCount > 0 {

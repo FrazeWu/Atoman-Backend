@@ -97,3 +97,28 @@ func TestRecommendationCandidatesKeepCategoryFallbackAndEnclosureOverrides(t *te
 		}
 	}
 }
+
+func TestRecommendationSourceSummaryUsesLocalizedCategoryLabel(t *testing.T) {
+	cases := []struct {
+		category string
+		want     string
+	}{
+		{"blog", "博客 · 2 订阅 · 10 条更新"},
+		{"news", "新闻 · 2 订阅 · 10 条更新"},
+		{"podcast", "播客 · 2 订阅 · 10 条更新"},
+		{"video", "视频 · 2 订阅 · 10 条更新"},
+		{"social", "社交 · 2 订阅 · 10 条更新"},
+		{"forum", "论坛 · 2 订阅 · 10 条更新"},
+		{"", "博客 · 2 订阅 · 10 条更新"},
+	}
+	for _, tc := range cases {
+		got := recommendationSourceSummary(ExploreSourceRow{
+			Category:          tc.category,
+			SubscriptionCount: 2,
+			RecentItemCount:   10,
+		})
+		if got != tc.want {
+			t.Fatalf("category %q: got %q, want %q", tc.category, got, tc.want)
+		}
+	}
+}
