@@ -219,10 +219,12 @@ func (h *Handler) syncAllSubscriptions(c *gin.Context) {
 // @Param limit query int false "每页数量"
 // @Param source_type query string false "源类型"
 // @Param source_id query string false "订阅 UUID"
+// @Param feed_source_id query string false "外部订阅源 UUID（公开历史列表，支持 q 与 sort=newest/oldest/title）"
 // @Param group_id query string false "分组 UUID"
+// @Param q query string false "搜索关键词"
 // @Param is_read query string false "是否已读" Enums(true,false)
 // @Param hide_duplicates query bool false "隐藏重复项"
-// @Param sort query string false "排序模式" Enums(recent,priority)
+// @Param sort query string false "排序模式" Enums(recent,newest,oldest,title,priority)
 // @Success 200 {object} TimelineListResponseDTO
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth

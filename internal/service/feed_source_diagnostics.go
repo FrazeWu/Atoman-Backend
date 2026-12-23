@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	feedSourceDiagnosticRetention                = 90 * 24 * time.Hour
+	feedSourceDiagnosticRetention                = 30 * 24 * time.Hour
 	RSSFetchFailureDiagnosticKind                = "rss_fetch_failure"
 	RSSFetchRecoveredDiagnosticKind              = "rss_fetch_recovered"
 	feedSourceHealthNotificationType             = "feed_source_health"

@@ -659,6 +659,69 @@ func TestGetSubscribedFeedHandlerAllowsPublicReadByFeedSourceID(t *testing.T) {
 	}
 }
 
+func TestGetPublicFeedBySourceIDSupportsPaginationSearchAndSort(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service, db, _ := newFeedTestService(t)
+
+	var source model.FeedSource
+	if err := db.Where("rss_url = ?", "https://example.com/feed.xml").First(&source).Error; err != nil {
+		t.Fatalf("find feed source: %v", err)
+	}
+	baseTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	extra := []model.FeedItem{
+		{FeedSourceID: source.ID, GUID: "hist-1", Title: "Alpha Archive", Summary: "early essay", Link: "https://example.com/a", PublishedAt: baseTime, FetchedAt: baseTime},
+		{FeedSourceID: source.ID, GUID: "hist-2", Title: "Charlie Archive", Summary: "middle essay", Link: "https://example.com/c", PublishedAt: baseTime.Add(24 * time.Hour), FetchedAt: baseTime},
+		{FeedSourceID: source.ID, GUID: "hist-3", Title: "Bravo Note", Summary: "later essay", Link: "https://example.com/b", PublishedAt: baseTime.Add(48 * time.Hour), FetchedAt: baseTime},
+	}
+	for i := range extra {
+		if err := db.Create(&extra[i]).Error; err != nil {
+			t.Fatalf("create extra item %d: %v", i, err)
+		}
+	}
+
+	router := gin.New()
+	RegisterRoutes(router.Group("/api/v1/feed"), service)
+
+	fetch := func(query string) ([]TimelineItemDTO, int64) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/feed/timeline?feed_source_id="+source.ID.String()+"&"+query, nil)
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("query %s returned %d: %s", query, rr.Code, rr.Body.String())
+		}
+		var payload struct {
+			Data []TimelineItemDTO `json:"data"`
+			Meta struct {
+				Total int64 `json:"total"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode %s: %v", query, err)
+		}
+		return payload.Data, payload.Meta.Total
+	}
+
+	oldest, total := fetch("sort=oldest&page=1&page_size=2")
+	if total != 4 || len(oldest) != 2 || oldest[0].FeedItem.Title != "Alpha Archive" || oldest[1].FeedItem.Title != "Charlie Archive" {
+		t.Fatalf("unexpected oldest page 1: total=%d items=%#v", total, oldest)
+	}
+	oldestPage2, _ := fetch("sort=oldest&page=2&page_size=2")
+	if len(oldestPage2) != 2 || oldestPage2[0].FeedItem.Title != "Bravo Note" {
+		t.Fatalf("unexpected oldest page 2: items=%#v", oldestPage2)
+	}
+
+	byTitle, _ := fetch("sort=title&page=1&page_size=3")
+	if len(byTitle) != 3 || byTitle[0].FeedItem.Title != "Alpha Archive" || byTitle[1].FeedItem.Title != "Bravo Note" || byTitle[2].FeedItem.Title != "Charlie Archive" {
+		t.Fatalf("unexpected title sort: items=%#v", byTitle)
+	}
+
+	filtered, filteredTotal := fetch("q=Archive&sort=oldest")
+	if filteredTotal != 2 || len(filtered) != 2 || filtered[0].FeedItem.Title != "Alpha Archive" || filtered[1].FeedItem.Title != "Charlie Archive" {
+		t.Fatalf("unexpected search result: total=%d items=%#v", filteredTotal, filtered)
+	}
+}
+
 func TestGetSubscribedFeedHandlerReturnsPostEngagementCounts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	service, db, user := newFeedTestService(t)

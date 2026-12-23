@@ -28,7 +28,7 @@ func (s *Service) GetPublicFeedBySourceID(feedSourceID uuid.UUID, query FeedQuer
 	limit := normalizedPageSize(query.PageSize)
 	offset := (page - 1) * limit
 
-	feedItems, err := s.repo.ListFeedItemsBySourceID(feedSourceID, limit, offset)
+	feedItems, err := s.repo.ListFeedItemsBySourceIDWithQuery(feedSourceID, query, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -42,7 +42,7 @@ func (s *Service) GetPublicFeedBySourceID(feedSourceID uuid.UUID, query FeedQuer
 		})
 	}
 
-	total, err := s.repo.CountFeedItemsBySourceID(feedSourceID)
+	total, err := s.repo.CountFeedItemsBySourceIDWithQuery(feedSourceID, query)
 	if err != nil {
 		return nil, 0, err
 	}

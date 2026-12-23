@@ -573,13 +573,36 @@ func (r *Repo) buildFeedItemsBySourceIDsQuery(feedSourceIDs []uuid.UUID, query F
 	return db
 }
 
-func (r *Repo) ListFeedItemsBySourceID(feedSourceID uuid.UUID, limit int, offset int) ([]model.FeedItem, error) {
-	var items []model.FeedItem
-	err := r.db.Preload("FeedSource").
+func sourceFeedItemsOrder(sort string) string {
+	switch strings.ToLower(strings.TrimSpace(sort)) {
+	case "oldest":
+		return "feed_items.published_at ASC, feed_items.id ASC"
+	case "title":
+		return "LOWER(feed_items.title) ASC, feed_items.id ASC"
+	default:
+		return "feed_items.published_at DESC, feed_items.id DESC"
+	}
+}
+
+func (r *Repo) buildFeedItemsBySourceIDQuery(feedSourceID uuid.UUID, query FeedQuery) *gorm.DB {
+	db := r.db.Model(&model.FeedItem{}).
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
 		Where("feed_items.feed_source_id = ?", feedSourceID).
-		Where("feed_sources.hidden = ?", false).
-		Order("feed_items.published_at DESC, feed_items.id DESC").
+		Where("feed_sources.hidden = ?", false)
+	return applyRecommendationSearchFilter(db, []string{
+		"feed_items.title", "feed_items.summary", "feed_items.author",
+	}, query.Search)
+}
+
+func (r *Repo) ListFeedItemsBySourceID(feedSourceID uuid.UUID, limit int, offset int) ([]model.FeedItem, error) {
+	return r.ListFeedItemsBySourceIDWithQuery(feedSourceID, FeedQuery{}, limit, offset)
+}
+
+func (r *Repo) ListFeedItemsBySourceIDWithQuery(feedSourceID uuid.UUID, query FeedQuery, limit int, offset int) ([]model.FeedItem, error) {
+	var items []model.FeedItem
+	err := r.buildFeedItemsBySourceIDQuery(feedSourceID, query).
+		Preload("FeedSource").
+		Order(sourceFeedItemsOrder(query.Sort)).
 		Offset(offset).
 		Limit(limit).
 		Find(&items).Error
@@ -587,12 +610,12 @@ func (r *Repo) ListFeedItemsBySourceID(feedSourceID uuid.UUID, limit int, offset
 }
 
 func (r *Repo) CountFeedItemsBySourceID(feedSourceID uuid.UUID) (int64, error) {
+	return r.CountFeedItemsBySourceIDWithQuery(feedSourceID, FeedQuery{})
+}
+
+func (r *Repo) CountFeedItemsBySourceIDWithQuery(feedSourceID uuid.UUID, query FeedQuery) (int64, error) {
 	var count int64
-	err := r.db.Model(&model.FeedItem{}).
-		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
-		Where("feed_items.feed_source_id = ?", feedSourceID).
-		Where("feed_sources.hidden = ?", false).
-		Count(&count).Error
+	err := r.buildFeedItemsBySourceIDQuery(feedSourceID, query).Count(&count).Error
 	return count, err
 }
 
