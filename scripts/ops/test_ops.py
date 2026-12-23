@@ -74,6 +74,30 @@ class OperationsContracts(unittest.TestCase):
             for name in ['20260102','20260103','unrelated','partial','symlink']:
                 self.assertTrue((root/name).exists())
 
+    def test_release_retention_protects_current_rollbacks_and_unrelated(self):
+        runtime=module('activate-runtime')
+        import os
+        with tempfile.TemporaryDirectory() as raw:
+            root=Path(raw)
+            releases=root/'releases'; releases.mkdir()
+            backups=root/'backups'; backups.mkdir()
+            names=['r1-old','r2-rollback','r3-mid','r4-new','r5-newest']
+            for idx,name in enumerate(names):
+                d=releases/name; d.mkdir()
+                (d/'manifest.json').write_text('{}')
+                ts=1700000000+idx*100
+                os.utime(d,(ts,ts))
+            unrelated=releases/'manual-dir'; unrelated.mkdir()
+            symlink=releases/'r-link'; symlink.symlink_to(releases/'r5-newest',target_is_directory=True)
+            current=root/'current'; current.symlink_to(releases/'r5-newest',target_is_directory=True)
+            rb=backups/'runtime-backend-20261223T000000Z'; rb.mkdir()
+            (rb/'overrides.json').write_text('/opt/atoman/backend/releases/r2-rollback/start_server')
+            protected=runtime.protected_release_names('backend',current,backups_root=backups,max_backups=2)
+            removed=runtime.prune_managed_releases(releases,keep_count=2,protected_names=protected)
+            self.assertEqual(removed,['r3-mid','r1-old'])
+            for kept in ['r2-rollback','r4-new','r5-newest','manual-dir','r-link']:
+                self.assertTrue((releases/kept).exists())
+
     def test_mirror_credential_and_loopback(self):
         unit=module('activate-runtime').unit_override('mirror','atoman-mirror',Path('/opt/atoman/mirror/releases/test'))
         self.assertIn('LoadCredential=mirror-config:',unit)

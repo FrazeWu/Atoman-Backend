@@ -120,6 +120,55 @@ def release_binary_names(kind, binary_directory, mail_enabled=False):
     return names + [name for name in mail_components if name not in missing]
 
 
+def protected_release_names(kind, current_link, backups_root=Path('/var/backups/atoman'), max_backups=3):
+    protected = set()
+    if current_link.is_symlink() or current_link.exists():
+        try:
+            protected.add(current_link.resolve().name)
+        except OSError:
+            pass
+    if backups_root.is_dir():
+        pattern = re.compile(rf'/opt/atoman/{re.escape(kind)}/releases/([A-Za-z0-9._-]+)')
+        backups = sorted(
+            (p for p in backups_root.glob(f'runtime-{kind}-*') if p.is_dir() and not p.is_symlink()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )[:max_backups]
+        for backup_dir in backups:
+            for entry in backup_dir.iterdir():
+                if not entry.is_file() or entry.is_symlink():
+                    continue
+                try:
+                    for match in pattern.findall(entry.read_text(errors='ignore')):
+                        protected.add(match)
+                except OSError:
+                    continue
+    return protected
+
+
+def prune_managed_releases(releases_dir, keep_count=5, protected_names=None):
+    if keep_count < 1 or not releases_dir.is_dir():
+        return []
+    keep = set(protected_names or ())
+    entries = sorted(
+        (
+            p for p in releases_dir.iterdir()
+            if p.is_dir() and not p.is_symlink() and (p / 'manifest.json').is_file()
+        ),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for entry in entries[:keep_count]:
+        keep.add(entry.name)
+    removed = []
+    for entry in entries:
+        if entry.name in keep:
+            continue
+        shutil.rmtree(entry)
+        removed.append(entry.name)
+    return removed
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--kind',choices=['backend','mirror'],required=True)
@@ -201,7 +250,11 @@ def main():
         temp=link.with_name('current.new')
         if temp.exists() or temp.is_symlink():temp.unlink()
         temp.symlink_to(release);os.replace(temp,link)
-        print(json.dumps({'kind':a.kind,'revision':a.revision,'release':str(release),'user':user,'rollback':str(rollback),'status':'healthy'}))
+        keep_count = max(1, int(os.environ.get('ATOMAN_KEEP_RELEASES', '5')))
+        protected = protected_release_names(a.kind, link)
+        protected.add(release.name)
+        pruned = prune_managed_releases(release.parent, keep_count=keep_count, protected_names=protected)
+        print(json.dumps({'kind':a.kind,'revision':a.revision,'release':str(release),'user':user,'rollback':str(rollback),'pruned_releases':len(pruned),'status':'healthy'}))
     except Exception:
         for name,content in old.items():
             if content is None:Path(name).unlink(missing_ok=True)

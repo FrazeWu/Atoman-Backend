@@ -568,10 +568,6 @@ func persistNormalizedFeedItem(db *gorm.DB, src model.FeedSource, normalized nor
 
 	newFeedItem := buildModelFeedItem(src, normalized, fetchedAt)
 	result := db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{
-			{Name: "feed_source_id"},
-			{Name: "guid"},
-		},
 		DoNothing: true,
 	}).Create(&newFeedItem)
 	if result.Error != nil && !isFeedItemDuplicateKeyError(result.Error) {
@@ -669,21 +665,55 @@ func isFeedItemDuplicateKeyError(err error) bool {
 		(strings.Contains(message, "duplicate key") && strings.Contains(message, "feed_items"))
 }
 
-func persistParsedFeedItems(db *gorm.DB, src model.FeedSource, items []ExtRSSItem, sourceTitle string, sourceCoverURL string, fetchedAt time.Time) (int64, error) {
+func dedupeNormalizedFeedItems(items []ExtRSSItem, sourceTitle string, sourceCoverURL string, fetchedAt time.Time) []normalizedFeedItem {
 	normalizedItems := make([]normalizedFeedItem, 0, len(items))
 	indexByIdentifier := make(map[string]int, len(items))
+	indexByLink := make(map[string]int, len(items))
+	removed := make([]bool, 0, len(items))
 	for _, raw := range items {
 		normalized := normalizeRSSItem(raw, sourceTitle, sourceCoverURL, fetchedAt)
 		if normalized.Identifier == "" || normalized.Link == "" {
 			continue
 		}
-		if index, exists := indexByIdentifier[normalized.Identifier]; exists {
-			normalizedItems[index] = normalized
+		if idIdx, exists := indexByIdentifier[normalized.Identifier]; exists {
+			if linkIdx, linkExists := indexByLink[normalized.Link]; linkExists && linkIdx != idIdx {
+				oldLinkItem := normalizedItems[linkIdx]
+				delete(indexByIdentifier, oldLinkItem.Identifier)
+				delete(indexByLink, oldLinkItem.Link)
+				removed[linkIdx] = true
+			}
+			oldItem := normalizedItems[idIdx]
+			if oldItem.Link != normalized.Link {
+				delete(indexByLink, oldItem.Link)
+			}
+			normalizedItems[idIdx] = normalized
+			indexByLink[normalized.Link] = idIdx
 			continue
 		}
-		indexByIdentifier[normalized.Identifier] = len(normalizedItems)
+		if linkIdx, linkExists := indexByLink[normalized.Link]; linkExists {
+			oldItem := normalizedItems[linkIdx]
+			delete(indexByIdentifier, oldItem.Identifier)
+			normalizedItems[linkIdx] = normalized
+			indexByIdentifier[normalized.Identifier] = linkIdx
+			continue
+		}
+		idx := len(normalizedItems)
+		indexByIdentifier[normalized.Identifier] = idx
+		indexByLink[normalized.Link] = idx
 		normalizedItems = append(normalizedItems, normalized)
+		removed = append(removed, false)
 	}
+	result := make([]normalizedFeedItem, 0, len(normalizedItems))
+	for i, item := range normalizedItems {
+		if !removed[i] {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
+func persistParsedFeedItems(db *gorm.DB, src model.FeedSource, items []ExtRSSItem, sourceTitle string, sourceCoverURL string, fetchedAt time.Time) (int64, error) {
+	normalizedItems := dedupeNormalizedFeedItems(items, sourceTitle, sourceCoverURL, fetchedAt)
 	if len(normalizedItems) == 0 {
 		return 0, nil
 	}
@@ -716,7 +746,11 @@ func persistParsedFeedItems(db *gorm.DB, src model.FeedSource, items []ExtRSSIte
 		newNormalized := make([]normalizedFeedItem, 0, len(normalizedItems))
 		for _, normalized := range normalizedItems {
 			if existing, found := existingByIdentifier[normalized.Identifier]; found {
-				if err := updateExistingNormalizedFeedItem(tx, existing, buildModelFeedItem(src, normalized, fetchedAt)); err != nil {
+				item := buildModelFeedItem(src, normalized, fetchedAt)
+				if owner, taken := existingByLink[normalized.Link]; taken && owner.ID != existing.ID {
+					item.Link = existing.Link
+				}
+				if err := updateExistingNormalizedFeedItem(tx, existing, item); err != nil {
 					return err
 				}
 				continue
@@ -738,7 +772,6 @@ func persistParsedFeedItems(db *gorm.DB, src model.FeedSource, items []ExtRSSIte
 			return err
 		}
 		result := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "feed_source_id"}, {Name: "guid"}},
 			DoNothing: true,
 		}).CreateInBatches(&newItems, 100)
 		if result.Error == nil {

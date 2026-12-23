@@ -26,7 +26,9 @@ func RunMusicWikiStateMigration(db *gorm.DB) error {
 				WHEN redirect_to IS NOT NULL THEN 'merged'
 				WHEN entry_status = 'draft' AND lifecycle_status = 'active' THEN 'draft'
 				WHEN entry_status = 'closed' AND lifecycle_status = 'active' THEN 'retired'
-				ELSE lifecycle_status END`,
+				ELSE lifecycle_status END
+			WHERE (redirect_to IS NOT NULL AND (lifecycle_status IS NULL OR lifecycle_status <> 'merged'))
+			   OR (redirect_to IS NULL AND lifecycle_status = 'active' AND entry_status IN ('draft', 'closed'))`,
 		},
 		{
 			name: "album lifecycle",
@@ -34,14 +36,17 @@ func RunMusicWikiStateMigration(db *gorm.DB) error {
 				WHEN redirect_to IS NOT NULL THEN 'merged'
 				WHEN (entry_status = 'closed' OR status IN ('closed', 'rejected')) AND lifecycle_status = 'active' THEN 'retired'
 				WHEN (entry_status = 'draft' OR status IN ('draft', 'pending')) AND lifecycle_status = 'active' THEN 'draft'
-				ELSE lifecycle_status END`,
+				ELSE lifecycle_status END
+			WHERE (redirect_to IS NOT NULL AND (lifecycle_status IS NULL OR lifecycle_status <> 'merged'))
+			   OR (redirect_to IS NULL AND lifecycle_status = 'active' AND (entry_status IN ('closed', 'draft') OR status IN ('closed', 'rejected', 'draft', 'pending')))`,
 		},
 		{
 			name: "song lifecycle",
 			sql: `UPDATE "Songs" SET lifecycle_status = CASE
 				WHEN status IN ('closed', 'rejected') AND lifecycle_status = 'active' THEN 'retired'
 				WHEN status IN ('draft', 'pending') AND lifecycle_status = 'active' THEN 'draft'
-				ELSE lifecycle_status END`,
+				ELSE lifecycle_status END
+			WHERE lifecycle_status = 'active' AND status IN ('closed', 'rejected', 'draft', 'pending')`,
 		},
 		{
 			name: "active content protection edit state for artists",
