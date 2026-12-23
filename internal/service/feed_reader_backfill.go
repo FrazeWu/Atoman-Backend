@@ -29,7 +29,7 @@ func feedReaderBackfillQuery(db *gorm.DB, options FeedReaderBackfillOptions) *go
 		COALESCE(feed_items.feed_content_html, '') <> '' OR COALESCE(feed_items.full_text_html, '') <> ''`
 	queryArgs := []any{ReaderVersionCurrent}
 	if options.Requeue {
-		queryFilter += ` OR (COALESCE(feed_items.reader_html, '') = '' AND feed_items.full_text_status IN ?)`
+		queryFilter += ` OR (COALESCE(feed_items.reader_html, '') = '' AND COALESCE(feed_items.feed_content_html, '') = '' AND COALESCE(feed_items.full_text_html, '') = '' AND feed_items.full_text_status IN ?)`
 		queryArgs = append(queryArgs, []string{FullTextStatusDisabled, FullTextStatusFailed})
 	}
 	queryFilter += ")"
@@ -83,7 +83,7 @@ func BackfillFeedReaderContent(db *gorm.DB, options FeedReaderBackfillOptions) (
 				continue
 			}
 			updates := map[string]any{
-				"reader_html":          selected.HTML,
+				"reader_html":          CompactReaderHTML(selected.HTML, item.FeedContentHTML, item.FullTextHTML),
 				"reader_source":        selected.Source,
 				"reader_quality_score": selected.QualityScore,
 				"reader_quality_flags": ReaderQualityFlagsJSON(selected.QualityFlags),

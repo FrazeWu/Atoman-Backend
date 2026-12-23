@@ -178,11 +178,13 @@ func GetAdminFeedFullTextHealth(db *gorm.DB) gin.HandlerFunc {
 		externalItems().Where("feed_items.full_text_status = ?", service.FullTextStatusRetry).Count(&retryItems)
 		externalItems().Where("feed_items.full_text_status = ?", service.FullTextStatusSuccess).Count(&successItems)
 		externalItems().Where("feed_items.full_text_status = ?", service.FullTextStatusFailed).Count(&failedItems)
-		externalItems().Where("COALESCE(feed_items.reader_html, '') <> ''").Count(&readerReadyItems)
-		externalItems().Where("COALESCE(feed_items.reader_html, '') <> '' AND feed_items.reader_quality_score >= ?", service.ReaderQualityReadyThreshold).Count(&readerQualityPassItems)
+		const readerReadySQL = `(COALESCE(feed_items.reader_html, '') <> '' OR (feed_items.reader_source = 'feed' AND COALESCE(feed_items.feed_content_html, '') <> '') OR (feed_items.reader_source = 'page' AND COALESCE(feed_items.full_text_html, '') <> ''))`
+		const readerEmptySQL = `(COALESCE(feed_items.reader_html, '') = '' AND NOT (feed_items.reader_source = 'feed' AND COALESCE(feed_items.feed_content_html, '') <> '') AND NOT (feed_items.reader_source = 'page' AND COALESCE(feed_items.full_text_html, '') <> ''))`
+		externalItems().Where(readerReadySQL).Count(&readerReadyItems)
+		externalItems().Where(readerReadySQL+" AND feed_items.reader_quality_score >= ?", service.ReaderQualityReadyThreshold).Count(&readerQualityPassItems)
 		externalItems().Where("feed_items.reader_source = ?", service.ReaderSourceFeed).Count(&readerFeedItems)
 		externalItems().Where("feed_items.reader_source = ?", service.ReaderSourcePage).Count(&readerPageItems)
-		externalItems().Where("feed_items.reader_source = ? OR COALESCE(feed_items.reader_html, '') = ''", service.ReaderSourceSummary).Count(&readerSummaryItems)
+		externalItems().Where("feed_items.reader_source = ? OR "+readerEmptySQL, service.ReaderSourceSummary).Count(&readerSummaryItems)
 		externalItems().Where("feed_items.full_text_status IN ? AND feed_items.created_at < ?", []string{service.FullTextStatusPending, service.FullTextStatusRetry}, time.Now().UTC().Add(-7*24*time.Hour)).Count(&pendingOverSevenDays)
 		externalItems().Select("feed_items.full_text_fetched_at").Where("feed_items.full_text_fetched_at IS NOT NULL").Order("feed_items.full_text_fetched_at DESC").Limit(1).Scan(&latestSuccessAt)
 		externalSources().Select("full_text_last_failure_at").Where("full_text_last_failure_at IS NOT NULL").Order("full_text_last_failure_at DESC").Limit(1).Scan(&latestFailureAt)
@@ -334,9 +336,9 @@ func GetAdminFeedFullTextSources(db *gorm.DB) gin.HandlerFunc {
 					SUM(CASE WHEN feed_items.full_text_status = 'retry' THEN 1 ELSE 0 END) AS retry_count,
 					SUM(CASE WHEN feed_items.full_text_status = 'failed' THEN 1 ELSE 0 END) AS failed_count,
 					SUM(CASE WHEN feed_items.full_text_status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
-					SUM(CASE WHEN COALESCE(feed_items.reader_html, '') <> '' THEN 1 ELSE 0 END) AS reader_ready_count,
-					SUM(CASE WHEN COALESCE(feed_items.reader_html, '') <> '' AND feed_items.reader_quality_score >= ? THEN 1 ELSE 0 END) AS reader_quality_pass_count,
-					SUM(CASE WHEN feed_items.reader_source = 'summary' OR COALESCE(feed_items.reader_html, '') = '' THEN 1 ELSE 0 END) AS summary_fallback_count`, service.ReaderQualityReadyThreshold).
+					SUM(CASE WHEN (COALESCE(feed_items.reader_html, '') <> '' OR (feed_items.reader_source = 'feed' AND COALESCE(feed_items.feed_content_html, '') <> '') OR (feed_items.reader_source = 'page' AND COALESCE(feed_items.full_text_html, '') <> '')) THEN 1 ELSE 0 END) AS reader_ready_count,
+					SUM(CASE WHEN (COALESCE(feed_items.reader_html, '') <> '' OR (feed_items.reader_source = 'feed' AND COALESCE(feed_items.feed_content_html, '') <> '') OR (feed_items.reader_source = 'page' AND COALESCE(feed_items.full_text_html, '') <> '')) AND feed_items.reader_quality_score >= ? THEN 1 ELSE 0 END) AS reader_quality_pass_count,
+					SUM(CASE WHEN feed_items.reader_source = 'summary' OR (COALESCE(feed_items.reader_html, '') = '' AND NOT (feed_items.reader_source = 'feed' AND COALESCE(feed_items.feed_content_html, '') <> '') AND NOT (feed_items.reader_source = 'page' AND COALESCE(feed_items.full_text_html, '') <> '')) THEN 1 ELSE 0 END) AS summary_fallback_count`, service.ReaderQualityReadyThreshold).
 				Where("feed_items.feed_source_id IN ?", sourceIDs).
 				Group("feed_items.feed_source_id").
 				Scan(&aggregates).Error; err != nil {

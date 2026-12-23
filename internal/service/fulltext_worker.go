@@ -435,7 +435,7 @@ func markFullTextSuccess(db *gorm.DB, item *model.FeedItem, source *model.FeedSo
 	item.FullTextErrorCode = ""
 	item.FullTextError = ""
 	item.NextFullTextAttemptAt = nil
-	item.ReaderHTML = selected.HTML
+	item.ReaderHTML = CompactReaderHTML(selected.HTML, item.FeedContentHTML, item.FullTextHTML)
 	item.ReaderSource = selected.Source
 	item.ReaderQualityScore = selected.QualityScore
 	item.ReaderQualityFlags = ReaderQualityFlagsJSON(selected.QualityFlags)

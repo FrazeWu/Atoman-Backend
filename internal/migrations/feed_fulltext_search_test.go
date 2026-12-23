@@ -23,37 +23,9 @@ func TestFeedFullTextSearchIndex(t *testing.T) {
 	require.NoError(t, RunFeedFullTextSearchIndexes(db))
 	require.NoError(t, RunFeedFullTextSearchIndexes(db))
 
-	var plain string
-	require.NoError(t, db.Raw(
-		`SELECT public.atoman_feed_search_document_v2(?, ?, ?)`,
-		"Title", "Summary Phrase", "Author",
-	).Scan(&plain).Error)
-	require.Contains(t, plain, "title")
-	require.Contains(t, plain, "summary phrase")
-	require.Contains(t, plain, "author")
-
 	var indexName string
-	require.NoError(t, db.Raw(`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_feed_items_search_document_trgm_v2'`).Scan(&indexName).Error)
-	require.Equal(t, "idx_feed_items_search_document_trgm_v2", indexName)
-	var valid bool
-	require.NoError(t, db.Raw(`SELECT i.indisvalid
-		FROM pg_index i
-		JOIN pg_class c ON c.oid = i.indexrelid
-		WHERE c.relname = 'idx_feed_items_search_document_trgm_v2'`).Scan(&valid).Error)
-	require.True(t, valid)
-
-	source := model.FeedSource{SourceType: "external_rss", Hash: "fulltext-index", Title: "Indexed"}
-	require.NoError(t, db.Create(&source).Error)
-	match := model.FeedItem{FeedSourceID: source.ID, GUID: "match", Title: "Body Phrase in title", Summary: "unrelated"}
-	miss := model.FeedItem{FeedSourceID: source.ID, GUID: "miss", Title: "unrelated", Summary: "unrelated"}
-	require.NoError(t, db.Create(&match).Error)
-	require.NoError(t, db.Create(&miss).Error)
-	var ids []string
-	require.NoError(t, db.Raw(`SELECT id::text FROM feed_items
-		WHERE deleted_at IS NULL
-		  AND public.atoman_feed_search_document_v2(title, summary, author) LIKE ?`,
-		"%body phrase%").Scan(&ids).Error)
-	require.Equal(t, []string{match.ID.String()}, ids)
+	require.NoError(t, db.Raw(`SELECT COALESCE(MAX(indexname), '') FROM pg_indexes WHERE indexname = 'idx_feed_items_search_document_trgm_v2'`).Scan(&indexName).Error)
+	require.Empty(t, indexName)
 }
 
 func TestFeedFullTextSearchStatementsAreConcurrentAndIdempotent(t *testing.T) {
@@ -72,13 +44,6 @@ func TestFeedFullTextSearchIndexInsideTransaction(t *testing.T) {
 		require.True(t, gormSessionInTransaction(tx))
 		return RunFeedFullTextSearchIndexes(tx)
 	}))
-
-	var valid bool
-	require.NoError(t, db.Raw(`SELECT i.indisvalid
-		FROM pg_index i
-		JOIN pg_class c ON c.oid = i.indexrelid
-		WHERE c.relname = 'idx_feed_items_search_document_trgm_v2'`).Scan(&valid).Error)
-	require.True(t, valid)
 }
 
 func TestFeedFullTextSearchSkipsWhenExtensionPrivilegeDenied(t *testing.T) {

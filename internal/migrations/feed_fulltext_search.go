@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -52,31 +51,11 @@ $fn$`
 // likewise skipped, rather than failing startup, when this role cannot create
 // it. Index creation is idempotent, including a previous CONCURRENTLY attempt
 // that left an invalid index behind.
+// RunFeedFullTextSearchIndexes keeps the legacy helper signature while retiring
+// the redundant 1.1 GB idx_feed_items_search_document_trgm_v2 index: feed
+// search now queries LOWER(title), LOWER(summary), and LOWER(author) directly
+// via BitmapOr over the existing per-column trigram indexes.
 func RunFeedFullTextSearchIndexes(db *gorm.DB) error {
-	if db.Dialector.Name() != "postgres" && db.Dialector.Name() != "pgx" {
-		return nil
-	}
-	if err := db.Exec(feedSearchDocumentFunctionSQL).Error; err != nil {
-		if postgresInsufficientPrivilege(err) {
-			log.Printf("feed full-text search: skipping document function, role lacks privilege: %v", err)
-			return nil
-		}
-		return fmt.Errorf("create feed full-text search document: %w", err)
-	}
-
-	operatorClass, err := feedSearchTrgmOperatorClass(db)
-	if err != nil {
-		if postgresInsufficientPrivilege(err) {
-			log.Printf("feed full-text search: skipping trigram index, pg_trgm is unavailable to this role: %v", err)
-			return nil
-		}
-		return err
-	}
-
-	concurrent := !gormSessionInTransaction(db)
-	if err := ensureFeedSearchDocumentIndex(db, operatorClass, concurrent); err != nil {
-		return fmt.Errorf("create feed full-text search index: %w", err)
-	}
 	return nil
 }
 

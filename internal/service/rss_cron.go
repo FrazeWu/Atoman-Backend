@@ -549,7 +549,7 @@ func buildModelFeedItem(src model.FeedSource, normalized normalizedFeedItem, fet
 		newFeedItem.ReaderQualityFlags = ReaderQualityFlagsJSON([]string{"rss_unavailable"})
 	} else {
 		newFeedItem.FeedContentHTML = feedCandidate.HTML
-		newFeedItem.ReaderHTML = feedCandidate.HTML
+		newFeedItem.ReaderHTML = CompactReaderHTML(feedCandidate.HTML, newFeedItem.FeedContentHTML, newFeedItem.FullTextHTML)
 		newFeedItem.ReaderSource = feedCandidate.Source
 		newFeedItem.ReaderQualityScore = feedCandidate.QualityScore
 		newFeedItem.ReaderQualityFlags = ReaderQualityFlagsJSON(feedCandidate.QualityFlags)
@@ -615,7 +615,7 @@ func updateExistingNormalizedFeedItem(db *gorm.DB, existing model.FeedItem, newF
 	if newFeedItem.LanguageCode != "" {
 		updates["language_code"] = newFeedItem.LanguageCode
 	}
-	if newFeedItem.ReaderHTML != "" && (existing.ReaderSource != ReaderSourcePage || newFeedItem.ReaderQualityScore > existing.ReaderQualityScore) {
+	if (newFeedItem.ReaderHTML != "" || newFeedItem.ReaderSource != ReaderSourceSummary) && (existing.ReaderSource != ReaderSourcePage || newFeedItem.ReaderQualityScore > existing.ReaderQualityScore) {
 		updates["reader_html"] = newFeedItem.ReaderHTML
 		updates["reader_source"] = newFeedItem.ReaderSource
 		updates["reader_quality_score"] = newFeedItem.ReaderQualityScore

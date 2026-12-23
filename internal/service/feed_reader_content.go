@@ -179,6 +179,22 @@ func ChooseReaderCandidate(feedCandidate, pageCandidate ReaderCandidate) ReaderC
 	return feedCandidate
 }
 
+// CompactReaderHTML omits reader_html when it is byte-for-byte identical to
+// feed_content_html or full_text_html; readers resolve body HTML from those
+// columns via reader_source.
+func CompactReaderHTML(readerHTML, feedContentHTML, fullTextHTML string) string {
+	if readerHTML == "" {
+		return ""
+	}
+	if feedContentHTML != "" && readerHTML == feedContentHTML {
+		return ""
+	}
+	if fullTextHTML != "" && readerHTML == fullTextHTML {
+		return ""
+	}
+	return readerHTML
+}
+
 func ReaderQualityFlagsJSON(flags []string) json.RawMessage {
 	if len(flags) == 0 {
 		return json.RawMessage("[]")

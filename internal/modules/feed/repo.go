@@ -568,7 +568,7 @@ func (r *Repo) buildFeedItemsBySourceIDsQuery(feedSourceIDs []uuid.UUID, query F
 	}
 	db = applyRecommendationSearchFilter(db, []string{
 		"feed_items.title", "feed_items.summary", "feed_items.reader_html",
-		"feed_items.full_text_html", "feed_sources.title", "feed_sources.rss_url",
+		"feed_items.full_text_html", "feed_items.feed_content_html", "feed_sources.title", "feed_sources.rss_url",
 	}, query.Search)
 	return db
 }
@@ -851,7 +851,7 @@ func (r *Repo) ListRecommendationArticleFeedItems(includeText bool, category str
 		"LENGTH(COALESCE(feed_items.summary, '')) AS summary_length",
 		"COALESCE(feed_items.summary, '') <> '' AS has_summary",
 		"COALESCE(feed_items.image_url, '') <> '' AS has_image",
-		"COALESCE(OCTET_LENGTH(feed_items.reader_html), 0) > 0 OR COALESCE(OCTET_LENGTH(feed_items.full_text_html), 0) > 0 AS has_full_text",
+		"COALESCE(OCTET_LENGTH(feed_items.reader_html), 0) > 0 OR COALESCE(OCTET_LENGTH(feed_items.full_text_html), 0) > 0 OR (feed_items.reader_source = 'feed' AND COALESCE(OCTET_LENGTH(feed_items.feed_content_html), 0) > 0) AS has_full_text",
 		"COALESCE(feed_items.reader_quality_score, 0) AS reader_quality_score",
 		"COALESCE(feed_items.full_text_word_count, 0) AS full_text_word_count",
 		"COALESCE(feed_items.reader_source, '') AS reader_source",

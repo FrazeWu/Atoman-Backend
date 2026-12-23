@@ -82,3 +82,18 @@ func TestExtractAndSanitizeFullTextUsesBestPageCandidate(t *testing.T) {
 		t.Fatalf("quality_score=%d flags=%v extractor=%s", result.QualityScore, result.QualityFlags, result.Extractor)
 	}
 }
+
+func TestCompactReaderHTML(t *testing.T) {
+	if got := CompactReaderHTML("<p>same</p>", "<p>same</p>", ""); got != "" {
+		t.Fatalf("expected duplicate of feed_content_html compacted, got %q", got)
+	}
+	if got := CompactReaderHTML("<p>same</p>", "<p>other</p>", "<p>same</p>"); got != "" {
+		t.Fatalf("expected duplicate of full_text_html compacted, got %q", got)
+	}
+	if got := CompactReaderHTML("<p>unique</p>", "<p>feed</p>", "<p>page</p>"); got != "<p>unique</p>" {
+		t.Fatalf("expected unique reader_html preserved, got %q", got)
+	}
+	if got := CompactReaderHTML("", "<p>feed</p>", "<p>page</p>"); got != "" {
+		t.Fatalf("expected empty reader_html unchanged, got %q", got)
+	}
+}
