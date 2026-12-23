@@ -169,7 +169,17 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 		var uploadBody io.ReadSeeker = file
 		uploadSize := header.Size
 		if strings.HasPrefix(contentType, "image/") {
-			sanitized, sanitizedSize, replaced, err := sanitizeUploadedImage(file, contentType)
+			var (
+				sanitized     io.ReadSeeker
+				sanitizedSize int64
+				replaced      bool
+				err           error
+			)
+			if purpose == "music.cover" {
+				sanitized, sanitizedSize, contentType, replaced, err = optimizeMusicCoverUpload(file, contentType)
+			} else {
+				sanitized, sanitizedSize, replaced, err = sanitizeUploadedImage(file, contentType)
+			}
 			if err != nil {
 				httpx.Error(c, apperr.BadRequest("upload.invalid_image", "Invalid image payload"))
 				return

@@ -873,7 +873,7 @@ func (p *MediaImportProcessor) findOrCreateDerivedAudio(ctx context.Context, ses
 
 func (p *MediaImportProcessor) processCover(ctx context.Context, sessionID uuid.UUID, source string) error {
 	output := filepath.Join(filepath.Dir(source), ".atoman-cover.webp")
-	if _, err := p.runner.Run(ctx, "ffmpeg", "-y", "-i", source, "-c:v", "libwebp", output); err != nil {
+	if _, err := p.runner.Run(ctx, "ffmpeg", "-y", "-i", source, "-vf", "scale='min(1024,iw)':'min(1024,ih)':force_original_aspect_ratio=decrease", "-c:v", "libwebp", "-q:v", "85", output); err != nil {
 		return err
 	}
 	file, err := os.Open(output)

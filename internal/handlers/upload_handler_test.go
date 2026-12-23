@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -166,6 +169,115 @@ func TestUploadMusicAssetStoresInS3AndPersistsMediaAsset(t *testing.T) {
 	}
 	if asset.UserID == nil || *asset.UserID != user.UUID || asset.Purpose != "music.cover" || asset.URL != resp.Data.URL {
 		t.Fatalf("unexpected persisted media asset: %#v", asset)
+	}
+}
+
+func TestUploadAssetCompressesOpaqueLargePNGMusicCoverToJPEG(t *testing.T) {
+	t.Setenv("S3_BUCKET", "atoman-test")
+	t.Setenv("S3_URL_PREFIX", "https://cdn.example.com/assets")
+	gin.SetMode(gin.TestMode)
+	db := testdb.Open(t)
+	middleware.SetAuthDB(db)
+	testdb.Migrate(t, db, &model.User{}, &model.AuthSession{}, &model.MediaAsset{})
+	user := model.User{Username: "alice-cover", Email: "alice-cover@example.com", Password: "hash", Role: "user", IsActive: true}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	img := image.NewNRGBA(image.Rect(0, 0, 1200, 1200))
+	seed := uint32(123456789)
+	for y := 0; y < 1200; y++ {
+		for x := 0; x < 1200; x++ {
+			seed = seed*1664525 + 1013904223
+			baseR := x * 240 / 1200
+			baseG := y * 240 / 1200
+			baseB := ((x + y) * 240) / 2400
+			jitter := int(seed >> 28) // 0..15 subtle photographic grain
+			img.SetNRGBA(x, y, color.NRGBA{
+				R: uint8(baseR + jitter),
+				G: uint8(baseG + jitter),
+				B: uint8(baseB + jitter),
+				A: 255,
+			})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode png fixture: %v", err)
+	}
+	rawPNG := pngBuf.Bytes()
+
+	var s3Path, s3ContentType string
+	r := gin.New()
+	SetupUploadRoutes(r, db, fakeS3ClientForUploadTest(t, &s3Path, &s3ContentType))
+	body, contentType := multipartUploadBody(t, "music.cover", "cover.png", "image/png", rawPNG)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/uploads", body)
+	req.Header.Set("Authorization", "Bearer "+apiAuthTokenForTest(t, db, user))
+	req.Header.Set("Content-Type", contentType)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			Key         string `json:"key"`
+			ContentType string `json:"content_type"`
+			Size        int64  `json:"size"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !strings.HasSuffix(resp.Data.Key, ".jpg") || resp.Data.ContentType != "image/jpeg" || s3ContentType != "image/jpeg" {
+		t.Fatalf("expected opaque large PNG to convert to JPEG, got data=%#v s3ContentType=%q", resp.Data, s3ContentType)
+	}
+	if resp.Data.Size >= int64(len(rawPNG))*9/10 {
+		t.Fatalf("expected compressed size < 90%% of %d, got %d", len(rawPNG), resp.Data.Size)
+	}
+	var asset model.MediaAsset
+	if err := db.First(&asset, "key = ?", resp.Data.Key).Error; err != nil {
+		t.Fatalf("load media asset: %v", err)
+	}
+	if asset.ContentType != "image/jpeg" || asset.Size != resp.Data.Size {
+		t.Fatalf("unexpected persisted asset metadata: %#v", asset)
+	}
+}
+
+func TestOptimizeMusicCoverUploadPreservesTransparency(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 1200, 1200))
+	for y := 0; y < 1200; y++ {
+		for x := 0; x < 1200; x++ {
+			a := uint8(255)
+			if x < 10 && y < 10 {
+				a = 0
+			}
+			img.SetNRGBA(x, y, color.NRGBA{
+				R: uint8((x*7 + y*13) % 256),
+				G: uint8((x*11 + y*5) % 256),
+				B: uint8((x*3 + y*17) % 256),
+				A: a,
+			})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode png fixture: %v", err)
+	}
+	out, _, nextType, replaced, err := optimizeMusicCoverUpload(bytes.NewReader(pngBuf.Bytes()), "image/png")
+	if err != nil {
+		t.Fatalf("optimize transparent png: %v", err)
+	}
+	if !replaced || nextType != "image/png" {
+		t.Fatalf("expected transparent PNG to remain image/png, got replaced=%v type=%q", replaced, nextType)
+	}
+	decoded, err := png.Decode(out)
+	if err != nil {
+		t.Fatalf("decode optimized png: %v", err)
+	}
+	if decoded.Bounds().Dx() != 1024 || decoded.Bounds().Dy() != 1024 {
+		t.Fatalf("expected resized bounds 1024x1024, got %v", decoded.Bounds())
 	}
 }
 
