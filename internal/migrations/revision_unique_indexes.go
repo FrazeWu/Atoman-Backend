@@ -10,6 +10,12 @@ func RunRevisionUniqueIndexes(db *gorm.DB) error {
 	if !db.Migrator().HasTable("revisions") {
 		return nil
 	}
+	if hasValidNamedIndexes(db, "revisions", []string{
+		"idx_revisions_content_version",
+		"idx_revisions_current_content",
+	}, true) {
+		return nil
+	}
 
 	return db.Transaction(func(tx *gorm.DB) error {
 		if err := deduplicateRevisionVersions(tx); err != nil {

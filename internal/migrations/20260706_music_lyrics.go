@@ -52,11 +52,13 @@ func RunMusicLyricsMigration(db *gorm.DB) error {
 		}
 
 		var lyrics []model.MusicSongLyric
-		if err := tx.Find(&lyrics).Error; err != nil {
+		if err := tx.Select("song_id, content").Find(&lyrics).Error; err != nil {
 			return err
 		}
 		for _, lyric := range lyrics {
-			if err := tx.Model(&model.Song{}).Where("id = ?", lyric.SongID).Update("lyrics", lyric.Content).Error; err != nil {
+			if err := tx.Model(&model.Song{}).
+				Where("id = ? AND COALESCE(lyrics, '') <> ?", lyric.SongID, lyric.Content).
+				Update("lyrics", lyric.Content).Error; err != nil {
 				return err
 			}
 		}

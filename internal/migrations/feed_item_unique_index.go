@@ -11,7 +11,10 @@ func RunFeedItemUniqueIndex(db *gorm.DB) error {
 		return nil
 	}
 
-	if hasValidFeedItemUniqueIndexes(db) {
+	if hasValidNamedIndexes(db, "feed_items", []string{
+		"idx_feed_items_source_guid",
+		"idx_feed_items_source_link",
+	}, true) {
 		return nil
 	}
 
@@ -28,10 +31,17 @@ func RunFeedItemUniqueIndex(db *gorm.DB) error {
 		WHERE link <> ''`).Error
 }
 
-func hasValidFeedItemUniqueIndexes(db *gorm.DB) bool {
+func hasValidNamedIndexes(db *gorm.DB, table string, names []string, requireUnique bool) bool {
+	if len(names) == 0 {
+		return true
+	}
 	switch db.Dialector.Name() {
 	case "postgres":
 		var count int64
+		uniqueClause := ""
+		if requireUnique {
+			uniqueClause = "AND ix.indisunique"
+		}
 		err := db.Raw(`
 			SELECT count(*)
 			FROM pg_index ix
@@ -39,23 +49,23 @@ func hasValidFeedItemUniqueIndexes(db *gorm.DB) bool {
 			JOIN pg_class t ON t.oid = ix.indrelid
 			JOIN pg_namespace n ON n.oid = t.relnamespace
 			WHERE n.nspname = current_schema()
-			  AND t.relname = 'feed_items'
-			  AND i.relname IN ('idx_feed_items_source_guid', 'idx_feed_items_source_link')
-			  AND ix.indisunique
+			  AND t.relname = ?
+			  AND i.relname IN ?
+			  `+uniqueClause+`
 			  AND ix.indisvalid
 			  AND ix.indisready
-		`).Scan(&count).Error
-		return err == nil && count == 2
+		`, table, names).Scan(&count).Error
+		return err == nil && count == int64(len(names))
 	case "sqlite":
 		var count int64
 		err := db.Raw(`
 			SELECT count(*)
 			FROM sqlite_master
 			WHERE type = 'index'
-			  AND tbl_name = 'feed_items'
-			  AND name IN ('idx_feed_items_source_guid', 'idx_feed_items_source_link')
-		`).Scan(&count).Error
-		return err == nil && count == 2
+			  AND tbl_name = ?
+			  AND name IN ?
+		`, table, names).Scan(&count).Error
+		return err == nil && count == int64(len(names))
 	default:
 		return false
 	}

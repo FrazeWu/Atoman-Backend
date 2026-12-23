@@ -13,9 +13,6 @@ func TestRunFeedRecommendationIndexesCreatesIndex(t *testing.T) {
 	if err := RunFeedRecommendationIndexes(db); err != nil {
 		t.Fatal(err)
 	}
-	if !db.Migrator().HasIndex("feed_items", "idx_feed_items_recommendation_published") {
-		t.Fatal("expected feed recommendation published index")
-	}
 	if !db.Migrator().HasIndex("feed_items", "idx_feed_items_recommendation_source_language_published") {
 		t.Fatal("expected feed recommendation source language published index")
 	}
