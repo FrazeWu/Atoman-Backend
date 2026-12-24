@@ -2,6 +2,7 @@ package redisx
 
 import (
 	"context"
+	"log"
 	"os"
 	"strings"
 	"sync"
@@ -53,10 +54,16 @@ func newClientFromURL(rawURL string) (*redis.Client, error) {
 
 func ClientFromEnv() *redis.Client {
 	clientOnce.Do(func() {
-		if strings.TrimSpace(os.Getenv("REDIS_URL")) == "" {
+		rawURL := strings.TrimSpace(os.Getenv("REDIS_URL"))
+		if rawURL == "" {
 			return
 		}
-		client, _ = newClientFromURL(os.Getenv("REDIS_URL"))
+		parsed, err := newClientFromURL(rawURL)
+		if err != nil {
+			log.Printf("ERROR: invalid REDIS_URL; falling back to per-process memory state: %v", err)
+			return
+		}
+		client = parsed
 	})
 	return client
 }
