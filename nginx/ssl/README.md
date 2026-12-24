@@ -1,45 +1,25 @@
-# SSL Configuration for Cloudflare
+# SSL Certificates for Nginx (Origin TLS)
 
-This directory is for SSL certificates if you want to use Cloudflare Origin Certificates for end-to-end encryption.
+This directory stores TLS certificates mounted by host Nginx when terminating HTTPS behind Cloudflare.
 
-## Cloudflare Setup Options
+## Recommended Mode: Full (Strict)
 
-### Option 1: Flexible SSL (Recommended for Quick Setup)
-- Cloudflare handles SSL
-- No certificates needed in Nginx
-- Traffic between Cloudflare and origin is HTTP
-- **Current configuration supports this**
+Atoman uses Cloudflare **Full (Strict)** SSL/TLS with HTTPS enabled on both Cloudflare's edge and the origin Nginx server (`TLSv1.2` / `TLSv1.3`).
 
-### Option 2: Full SSL (Cloudflare Origin Certificate)
-- End-to-end encryption
-- Requires Cloudflare Origin Certificate
+### Files Used by Host Nginx
 
-#### Steps:
-1. Go to Cloudflare Dashboard → SSL/TLS → Origin Server
-2. Create Origin Certificate
-3. Copy certificate and private key from Cloudflare
-4. Save files here:
-   - `nginx/ssl/cert.pem` - Certificate (paste from Cloudflare)
-   - `nginx/ssl/key.pem` - Private key (paste from Cloudflare)
-   
-   **Note:** `.pem` and `.crt` formats are identical. Cloudflare provides PEM format which works perfectly with Nginx.
-   
-5. Update nginx configuration:
-   ```bash
-   cp nginx/nginx-ssl.conf web/nginx.conf
-   ```
-6. Rebuild containers:
-   ```bash
-   docker-compose down
-   docker-compose up --build -d
-   ```
+Production configs under `/etc/nginx/conf.d/api.atoman.org.conf` (tracked at `nginx/api.atoman.org.conf`) expect:
 
-### Option 3: Full SSL (Strict)
-- Use your own SSL certificate (Let's Encrypt, etc.)
-- Place certificate files here:
-  - `nginx/ssl/fullchain.pem`
-  - `nginx/ssl/privkey.pem`
+- `/etc/nginx/ssl/api.atoman.org.pem` — Cloudflare Origin Certificate (or Let's Encrypt fullchain)
+- `/etc/nginx/ssl/api.atoman.org.key` — Matching private key (`chmod 600`)
 
-## Security Note
-- Never commit SSL certificates to git
-- Files in this directory are ignored by `.gitignore`
+After updating certificates or Nginx config files, always validate and reload:
+
+```bash
+nginx -t && systemctl reload nginx
+```
+
+## Security Notes
+
+- Never commit certificate or private key files to git (`nginx/ssl/*` except this `README.md` is gitignored).
+- Do not use Cloudflare **Flexible SSL** in production; it sends origin traffic over unencrypted HTTP and disables end-to-end TLS verification.
