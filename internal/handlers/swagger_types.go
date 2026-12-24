@@ -856,6 +856,10 @@ type DebateResponse struct {
 	Data debate.DebateDTO `json:"data"`
 }
 
+type DebateFollowStateResponse struct {
+	Data debate.DebateFollowStateDTO `json:"data"`
+}
+
 type DebateListResponse struct {
 	Data []debate.DebateListItemDTO `json:"data"`
 	Meta httpx.PageMeta             `json:"meta"`

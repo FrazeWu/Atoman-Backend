@@ -100,6 +100,9 @@ func (s *Service) CreateDebate(user authctx.CurrentUser, req CreateDebateRequest
 		if err := tx.Model(&debate).Update("current_revision_id", revision.ID).Error; err != nil {
 			return err
 		}
+		if err := ensureDebateFollow(tx, user.ID, debate.ID); err != nil {
+			return err
+		}
 		debateID = debate.ID
 		return nil
 	})

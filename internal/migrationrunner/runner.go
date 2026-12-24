@@ -527,7 +527,7 @@ func MigrateSchema(db *gorm.DB) error {
 		&model.VideoCollection{}, &model.VideoTagRelation{}, &model.PodcastEpisode{}, &model.PodcastEpisodeBookmark{},
 		&model.Debate{}, &model.DebateConclusionEvent{}, &model.DebateRevisionReference{},
 		&model.DebateRelation{}, &model.DebateVote{}, &model.DebateEntry{}, &model.DebateEvidenceVote{},
-		&model.DebateChallenge{}, &model.DebateChallengeVote{}, &model.DiscussionTarget{}, &model.CommentEntry{},
+		&model.DebateFollow{}, &model.DebateChallenge{}, &model.DebateChallengeVote{}, &model.DiscussionTarget{}, &model.CommentEntry{},
 		&model.CommentMention{}, &model.CommentAttachment{}, &model.CommentLike{}, &model.CommentReport{},
 		&model.CommentTimeAnchor{}, &model.CommentPublishRecord{}, &model.ContentReference{},
 		&model.TimelineEvent{}, &model.TimelinePerson{}, &model.PersonLocation{},

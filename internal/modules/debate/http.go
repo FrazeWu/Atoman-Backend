@@ -39,6 +39,10 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	topics.POST("/:id/challenges", h.createChallenge)
 	topics.PUT("/:id/challenges/:challengeID/vote", h.voteChallenge)
 	topics.DELETE("/:id/challenges/:challengeID/vote", h.deleteChallengeVote)
+	topics.GET("/:id/follow", h.getFollow)
+	topics.PUT("/:id/follow", h.follow)
+	topics.DELETE("/:id/follow", h.unfollow)
+	group.GET("/debate/follows", h.listFollows)
 	group.GET("/debates/:id/relations", h.graph)
 }
 
@@ -625,4 +629,111 @@ func parseTwoIDs(c *gin.Context, first, second string) (uuid.UUID, uuid.UUID, bo
 	}
 	secondID, ok := httpx.UUIDParam(c, second)
 	return firstID, secondID, ok
+}
+
+// getFollow godoc
+// @Summary Get the current user's follow state for a debate
+// @Tags Debate
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Debate ID"
+// @Success 200 {object} handlers.DebateFollowStateResponse
+// @Router /api/v1/debate/topics/{id}/follow [get]
+func (h *Handler) getFollow(c *gin.Context) {
+	user, ok := requireCurrentUser(c)
+	if !ok {
+		return
+	}
+	id, ok := httpx.UUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	state, err := h.service.GetFollowState(user, id)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, state)
+}
+
+// follow godoc
+// @Summary Follow a debate
+// @Tags Debate
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Debate ID"
+// @Success 200 {object} handlers.DebateFollowStateResponse
+// @Router /api/v1/debate/topics/{id}/follow [put]
+func (h *Handler) follow(c *gin.Context) {
+	user, ok := requireCurrentUser(c)
+	if !ok {
+		return
+	}
+	id, ok := httpx.UUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	state, err := h.service.FollowDebate(user, id)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, state)
+}
+
+// unfollow godoc
+// @Summary Unfollow a debate
+// @Tags Debate
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Debate ID"
+// @Success 200 {object} handlers.DebateFollowStateResponse
+// @Router /api/v1/debate/topics/{id}/follow [delete]
+func (h *Handler) unfollow(c *gin.Context) {
+	user, ok := requireCurrentUser(c)
+	if !ok {
+		return
+	}
+	id, ok := httpx.UUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	state, err := h.service.UnfollowDebate(user, id)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, state)
+}
+
+// listFollows godoc
+// @Summary List debates the current user follows
+// @Tags Debate
+// @Produce json
+// @Security BearerAuth
+// @Param page query int false "Page"
+// @Param page_size query int false "Page size"
+// @Success 200 {object} handlers.DebateListResponse
+// @Router /api/v1/debate/follows [get]
+func (h *Handler) listFollows(c *gin.Context) {
+	user, ok := requireCurrentUser(c)
+	if !ok {
+		return
+	}
+	page, pageSize := httpx.PageParams(c)
+	items, total, err := h.service.ListFollowedDebates(user, page, pageSize)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	out := make([]DebateListItemDTO, 0, len(items))
+	for _, item := range items {
+		out = append(out, DebateListItemDTO{Debate: item, User: model.PublicUserFromUser(item.User)})
+	}
+	out, err = h.service.AttachListStats(out)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.List(c, out, page, pageSize, total)
 }

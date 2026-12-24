@@ -2208,6 +2208,13 @@ definitions:
       user_id:
         type: string
     type: object
+  debate.DebateFollowStateDTO:
+    properties:
+      follower_count:
+        type: integer
+      following:
+        type: boolean
+    type: object
   debate.DebateGraph:
     properties:
       expandable_node_ids:
@@ -4464,6 +4471,11 @@ definitions:
     properties:
       data:
         $ref: '#/definitions/debate.DebateEntryDTO'
+    type: object
+  handlers.DebateFollowStateResponse:
+    properties:
+      data:
+        $ref: '#/definitions/debate.DebateFollowStateDTO'
     type: object
   handlers.DebateGraphResponse:
     properties:
@@ -21274,6 +21286,29 @@ paths:
       summary: content 接口
       tags:
       - content
+  /api/v1/debate/follows:
+    get:
+      parameters:
+      - description: Page
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DebateListResponse'
+      security:
+      - BearerAuth: []
+      summary: List debates the current user follows
+      tags:
+      - Debate
   /api/v1/debate/topics:
     get:
       parameters:
@@ -21657,6 +21692,64 @@ paths:
       security:
       - BearerAuth: []
       summary: Set the current user's evidence sufficiency rating
+      tags:
+      - Debate
+  /api/v1/debate/topics/{id}/follow:
+    delete:
+      parameters:
+      - description: Debate ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DebateFollowStateResponse'
+      security:
+      - BearerAuth: []
+      summary: Unfollow a debate
+      tags:
+      - Debate
+    get:
+      parameters:
+      - description: Debate ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DebateFollowStateResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the current user's follow state for a debate
+      tags:
+      - Debate
+    put:
+      parameters:
+      - description: Debate ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DebateFollowStateResponse'
+      security:
+      - BearerAuth: []
+      summary: Follow a debate
       tags:
       - Debate
   /api/v1/debate/topics/{id}/protection:

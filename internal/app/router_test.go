@@ -841,6 +841,7 @@ func TestRegisterV1RoutesMountsDebateCreate(t *testing.T) {
 	testdb.Migrate(t, db,
 		&model.User{},
 		&model.Debate{},
+		&model.DebateFollow{},
 		&model.Revision{},
 		&model.ContentProtection{},
 		&model.DebateVote{},
@@ -922,7 +923,7 @@ func TestRegisterV1RoutesDebateCreateAcceptsBearerAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testdb.Open(t)
 	testdb.Migrate(t, db,
-		&model.User{}, &model.Debate{}, &model.Revision{}, &model.ContentProtection{}, &model.DebateVote{}, &model.DebateConclusionEvent{}, &model.DebateRelation{}, &model.DebateRevisionReference{}, &model.DiscussionTarget{}, &model.CommentEntry{}, &model.ContentReference{},
+		&model.User{}, &model.Debate{}, &model.DebateFollow{}, &model.Revision{}, &model.ContentProtection{}, &model.DebateVote{}, &model.DebateConclusionEvent{}, &model.DebateRelation{}, &model.DebateRevisionReference{}, &model.DiscussionTarget{}, &model.CommentEntry{}, &model.ContentReference{},
 	)
 	user := model.User{Username: "debate-bearer", Email: "debate-bearer@example.com", Password: "hash", Role: authctx.RoleUser, IsActive: true}
 	if err := db.Create(&user).Error; err != nil {

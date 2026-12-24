@@ -210,8 +210,18 @@ func (s *Service) CreateEntry(user authctx.CurrentUser, debateID uuid.UUID, req 
 			Content:   content,
 			Status:    model.DebateEntryStatusActive,
 		}
+		// Follow on the user's first entry only, so unfollowing later is not undone by posting again.
+		var priorEntries int64
+		if err := tx.Model(&model.DebateEntry{}).Where("debate_id = ? AND user_id = ?", debateID, user.ID).Count(&priorEntries).Error; err != nil {
+			return err
+		}
 		if err := tx.Create(&entry).Error; err != nil {
 			return err
+		}
+		if priorEntries == 0 {
+			if err := ensureDebateFollow(tx, user.ID, debateID); err != nil {
+				return err
+			}
 		}
 		if len(contentRefs) > 0 {
 			for i := range contentRefs {
