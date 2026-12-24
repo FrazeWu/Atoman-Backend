@@ -23,7 +23,7 @@ type votingTestContext struct {
 func newVotingTestContext(t *testing.T, userCount int) votingTestContext {
 	t.Helper()
 	db := testdb.Open(t)
-	testdb.Migrate(t, db, &model.User{}, &model.Debate{}, &model.DebateVote{}, &model.DebateConclusionEvent{}, &model.DebateRelation{})
+	testdb.Migrate(t, db, &model.User{}, &model.Debate{}, &model.DebateVote{}, &model.DebateConclusionEvent{}, &model.DebateRelation{}, &model.DebateFollow{}, &model.Notification{}, &model.NotificationMute{})
 	users := make([]model.User, 0, userCount+1)
 	owner := model.User{UUID: uuid.New(), Username: "owner", Email: "owner@example.com", Password: "hash", IsActive: true}
 	users = append(users, owner)

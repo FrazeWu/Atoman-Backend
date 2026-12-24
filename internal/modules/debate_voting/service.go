@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"atoman/internal/model"
+	"atoman/internal/modules/notification"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
 	"atoman/internal/service"
@@ -30,9 +31,17 @@ type VoteStats struct {
 	EvidenceWeak               bool   `json:"evidence_weak"`
 }
 
-type Service struct{ db *gorm.DB }
+type Service struct {
+	db     *gorm.DB
+	notify notification.NotificationPublisher
+}
 
 func NewService(db *gorm.DB) *Service { return &Service{db: db} }
+
+// SetNotificationPublisher lets the service push conclusion changes to connected clients after commit.
+func (s *Service) SetNotificationPublisher(publisher notification.NotificationPublisher) {
+	s.notify = publisher
+}
 
 func (s *Service) GetVotes(user authctx.CurrentUser, debateID uuid.UUID) (VoteStats, error) {
 	var debate model.Debate
@@ -50,6 +59,7 @@ func (s *Service) SetVote(user authctx.CurrentUser, debateID uuid.UUID, directio
 		return VoteStats{}, apperr.BadRequest("validation.invalid_request", "direction must be yes or no")
 	}
 	var stats VoteStats
+	var notifyIDs []uuid.UUID
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var debate model.Debate
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&debate, "id = ?", debateID).Error; err != nil {
@@ -72,13 +82,18 @@ func (s *Service) SetVote(user authctx.CurrentUser, debateID uuid.UUID, directio
 		if err != nil {
 			return err
 		}
-		if err := evaluateConclusion(tx, &debate, loaded); err != nil {
+		ids, err := evaluateConclusion(tx, &debate, loaded)
+		if err != nil {
 			return err
 		}
+		notifyIDs = ids
 		loaded.CurrentDirection = debate.ConclusionType
 		stats = loaded
 		return nil
 	})
+	if err == nil {
+		notification.PublishCreated(s.db, s.notify, notifyIDs)
+	}
 	return stats, err
 }
 
@@ -87,6 +102,7 @@ func (s *Service) DeleteVote(user authctx.CurrentUser, debateID uuid.UUID) (Vote
 		return VoteStats{}, err
 	}
 	var stats VoteStats
+	var notifyIDs []uuid.UUID
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var debate model.Debate
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&debate, "id = ?", debateID).Error; err != nil {
@@ -106,13 +122,18 @@ func (s *Service) DeleteVote(user authctx.CurrentUser, debateID uuid.UUID) (Vote
 		if err != nil {
 			return err
 		}
-		if err := evaluateConclusion(tx, &debate, loaded); err != nil {
+		ids, err := evaluateConclusion(tx, &debate, loaded)
+		if err != nil {
 			return err
 		}
+		notifyIDs = ids
 		loaded.CurrentDirection = debate.ConclusionType
 		stats = loaded
 		return nil
 	})
+	if err == nil {
+		notification.PublishCreated(s.db, s.notify, notifyIDs)
+	}
 	return stats, err
 }
 
@@ -274,11 +295,11 @@ func loadVoteStats(db *gorm.DB, debate model.Debate, userID uuid.UUID) (VoteStat
 	return stats, nil
 }
 
-func evaluateConclusion(tx *gorm.DB, debate *model.Debate, stats VoteStats) error {
+func evaluateConclusion(tx *gorm.DB, debate *model.Debate, stats VoteStats) ([]uuid.UUID, error) {
 	settings := service.NewSiteAccessService(tx).LoadDebateSettings()
 	candidate := qualifyingDirection(stats, settings)
 	if candidate == "" || candidate == debate.ConclusionType {
-		return nil
+		return nil, nil
 	}
 	if debate.ConclusionType != "" {
 		opposite := model.DebateVoteNo
@@ -286,7 +307,7 @@ func evaluateConclusion(tx *gorm.DB, debate *model.Debate, stats VoteStats) erro
 			opposite = model.DebateVoteYes
 		}
 		if candidate != opposite {
-			return nil
+			return nil, nil
 		}
 	}
 	oldEventID := uuid.Nil
@@ -306,20 +327,20 @@ func evaluateConclusion(tx *gorm.DB, debate *model.Debate, stats VoteStats) erro
 		EvidenceWeak:         stats.EvidenceWeak,
 	}
 	if err := tx.Create(&event).Error; err != nil {
-		return err
+		return nil, err
 	}
 	if err := tx.Model(debate).Updates(map[string]any{"conclusion_type": candidate, "current_conclusion_event_id": event.ID}).Error; err != nil {
-		return err
+		return nil, err
 	}
 	debate.ConclusionType, debate.CurrentConclusionEventID = candidate, &event.ID
 	if oldEventID != uuid.Nil {
 		if err := tx.Model(&model.DebateRelation{}).
 			Where("source_debate_id = ? AND source_conclusion_event_id = ? AND status = ?", debate.ID, oldEventID, model.DebateRelationActive).
 			Update("status", model.DebateRelationStale).Error; err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return notifyConclusionChanged(tx, *debate, event)
 }
 
 func qualifyingDirection(stats VoteStats, settings service.SiteAccessDebateSettings) string {

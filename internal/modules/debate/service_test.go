@@ -30,7 +30,7 @@ func newDebateTestContext(t *testing.T) debateTestContext {
 	t.Helper()
 	db := testdb.Open(t)
 	testdb.Migrate(t, db,
-		&model.User{}, &model.Debate{}, &model.DebateFollow{}, &model.Revision{}, &model.ContentProtection{},
+		&model.User{}, &model.Debate{}, &model.DebateFollow{}, &model.Notification{}, &model.NotificationMute{}, &model.Revision{}, &model.ContentProtection{},
 		&model.DebateConclusionEvent{}, &model.DebateRevisionReference{}, &model.DebateRelation{}, &model.DebateVote{}, &model.ContentReference{},
 		&model.Post{}, &model.ForumCategory{}, &model.ForumTopic{}, &model.FeedSource{}, &model.FeedItem{},
 		&model.Artist{}, &model.Album{}, &model.Song{}, &model.Playlist{}, &model.PodcastEpisode{},

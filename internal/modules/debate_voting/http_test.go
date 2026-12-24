@@ -45,7 +45,7 @@ func TestRegisterRoutesMountsCommunityVotesAndNoLegacyVoteRoutes(t *testing.T) {
 func TestCommunityVoteHTTPBehavior(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testdb.Open(t)
-	testdb.Migrate(t, db, &model.User{}, &model.Debate{}, &model.DebateVote{}, &model.DebateConclusionEvent{}, &model.DebateRelation{})
+	testdb.Migrate(t, db, &model.User{}, &model.Debate{}, &model.DebateVote{}, &model.DebateConclusionEvent{}, &model.DebateRelation{}, &model.DebateFollow{}, &model.Notification{}, &model.NotificationMute{})
 	user := model.User{UUID: uuid.New(), Username: "voter", Email: "voter@example.com", Password: "hash", Role: authctx.RoleUser, IsActive: true}
 	require.NoError(t, db.Create(&user).Error)
 	debate := model.Debate{UserID: user.UUID, Title: "Vote", Status: model.DebateStatusActive}

@@ -78,6 +78,7 @@ func (s *Service) CreateChallenge(user authctx.CurrentUser, debateID uuid.UUID, 
 	}
 
 	var createdID uuid.UUID
+	var notifyIDs []uuid.UUID
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var debate model.Debate
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&debate, "id = ?", debateID).Error; err != nil {
@@ -122,12 +123,18 @@ func (s *Service) CreateChallenge(user authctx.CurrentUser, debateID uuid.UUID, 
 				return err
 			}
 		}
+		ids, err := notifyChallengeCreated(tx, debate, challenge)
+		if err != nil {
+			return err
+		}
+		notifyIDs = ids
 		createdID = challenge.ID
 		return nil
 	})
 	if err != nil {
 		return DebateChallengeDTO{}, err
 	}
+	s.publishNotifications(notifyIDs)
 	return s.loadSingleChallengeDTO(user.ID, debateID, createdID)
 }
 

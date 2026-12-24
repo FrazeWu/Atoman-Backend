@@ -35,9 +35,9 @@ var notificationCategories = [...]string{"like", "interaction", "mention", "repl
 
 var notificationTypesByCategory = map[string][]string{
 	"like":          {"comment_like", "forum_like"},
-	"interaction":   {"comment_marked", "forum_follow", "forum_solved"},
+	"interaction":   {"comment_marked", "forum_follow", "forum_solved", "debate_challenge", "debate_conclusion"},
 	"mention":       {"comment_mention", "forum_mention", "content_mention"},
-	"reply":         {"comment_reply", "forum_reply", "forum_topic_comment"},
+	"reply":         {"comment_reply", "forum_reply", "forum_topic_comment", "debate_entry"},
 	"collaboration": {"collaboration.required"},
 }
 

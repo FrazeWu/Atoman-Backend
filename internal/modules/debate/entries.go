@@ -178,6 +178,7 @@ func (s *Service) CreateEntry(user authctx.CurrentUser, debateID uuid.UUID, req 
 	}
 
 	var createdID uuid.UUID
+	var notifyIDs []uuid.UUID
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var debate model.Debate
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&debate, "id = ?", debateID).Error; err != nil {
@@ -231,12 +232,18 @@ func (s *Service) CreateEntry(user authctx.CurrentUser, debateID uuid.UUID, req 
 				return err
 			}
 		}
+		ids, err := notifyEntryCreated(tx, debate, entry, user.ID)
+		if err != nil {
+			return err
+		}
+		notifyIDs = ids
 		createdID = entry.ID
 		return nil
 	})
 	if err != nil {
 		return DebateEntryDTO{}, err
 	}
+	s.publishNotifications(notifyIDs)
 	return s.loadSingleEntryDTO(debateID, createdID)
 }
 

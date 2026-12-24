@@ -214,7 +214,7 @@ func newDebateConcurrencyPostgresDB(t *testing.T) *gorm.DB {
 		_ = adminSQL.Close()
 	})
 	require.NoError(t, db.AutoMigrate(
-		&model.User{}, &model.Debate{}, &model.DebateFollow{}, &model.Revision{}, &model.ContentProtection{},
+		&model.User{}, &model.Debate{}, &model.DebateFollow{}, &model.Notification{}, &model.NotificationMute{}, &model.Revision{}, &model.ContentProtection{},
 		&model.DebateConclusionEvent{}, &model.DebateRevisionReference{}, &model.DebateRelation{}, &model.DebateVote{}, &model.ContentReference{},
 	))
 	return db

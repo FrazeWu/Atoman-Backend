@@ -7,6 +7,7 @@ import (
 
 	"atoman/internal/model"
 	"atoman/internal/modules/comment"
+	"atoman/internal/modules/notification"
 	"atoman/internal/modules/reference"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
@@ -34,6 +35,7 @@ type Service struct {
 	repo       *Repo
 	resources  *resourceref.Registry
 	references *reference.Service
+	notify     notification.NotificationPublisher
 }
 
 func NewService(db *gorm.DB, _ ...*comment.Service) *Service {
