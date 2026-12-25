@@ -6252,6 +6252,11 @@ definitions:
       view_count:
         type: integer
     type: object
+  handlers.WeeklySummaryResponse:
+    properties:
+      data:
+        $ref: '#/definitions/weeklysummary.Summary'
+    type: object
   handlers.adminFeedFullTextSettingsInput:
     properties:
       auto_sync_enabled:
@@ -13042,6 +13047,92 @@ definitions:
       preset_config:
         type: object
       sanitized_css:
+        type: string
+    type: object
+  weeklysummary.CitationSummary:
+    properties:
+      count:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/weeklysummary.CitedContent'
+        type: array
+    type: object
+  weeklysummary.CitedContent:
+    properties:
+      count:
+        type: integer
+      last_cited_at:
+        type: string
+      target_id:
+        type: string
+      target_type:
+        type: string
+      title:
+        type: string
+    type: object
+  weeklysummary.DebateActivity:
+    properties:
+      conclusion:
+        type: string
+      conclusion_changed:
+        type: boolean
+      debate_id:
+        type: string
+      new_challenges:
+        type: integer
+      new_entries:
+        type: integer
+      title:
+        type: string
+    type: object
+  weeklysummary.MentionSummary:
+    properties:
+      count:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/notification.NotificationDTO'
+        type: array
+    type: object
+  weeklysummary.Summary:
+    properties:
+      citations:
+        $ref: '#/definitions/weeklysummary.CitationSummary'
+      complete:
+        type: boolean
+      debates:
+        items:
+          $ref: '#/definitions/weeklysummary.DebateActivity'
+        type: array
+      empty:
+        type: boolean
+      end:
+        type: string
+      mentions:
+        $ref: '#/definitions/weeklysummary.MentionSummary'
+      next_week:
+        type: string
+      prev_week:
+        type: string
+      start:
+        type: string
+      topics:
+        items:
+          $ref: '#/definitions/weeklysummary.TopicActivity'
+        type: array
+      week:
+        type: string
+    type: object
+  weeklysummary.TopicActivity:
+    properties:
+      last_active_at:
+        type: string
+      new_replies:
+        type: integer
+      title:
+        type: string
+      topic_id:
         type: string
     type: object
 info:
@@ -30976,6 +31067,35 @@ paths:
       - BearerAuth: []
       - CookieAuth: []
       summary: 获取分类未读数
+      tags:
+      - notifications
+  /api/v1/notifications/weekly:
+    get:
+      description: 汇总关注的帖子与辩题的新进展、提到我的内容和我的内容被引用。默认上一完整周，只支持最近 8 周。
+      parameters:
+      - description: ISO 周，例如 2027-W03
+        in: query
+        name: week
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.WeeklySummaryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取每周站内汇总
       tags:
       - notifications
   /api/v1/papers/access:

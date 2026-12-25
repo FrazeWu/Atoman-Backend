@@ -35,6 +35,7 @@ import (
 	"atoman/internal/modules/timeline"
 	"atoman/internal/modules/user_theme"
 	"atoman/internal/modules/video"
+	"atoman/internal/modules/weeklysummary"
 	"atoman/internal/service"
 
 	"github.com/aws/aws-sdk-go/service/s3"
@@ -152,6 +153,7 @@ func RegisterV1RoutesWithNotifications(
 	notificationService.SetPushDispatcher(notifOpts.PushDispatcher)
 	notificationService.SetEmailConfigured(notifOpts.EmailConfigured)
 	notification.RegisterRoutes(group, notificationService)
+	weeklysummary.RegisterRoutes(group, weeklysummary.NewService(db))
 	notification.RegisterAdminRoutes(group, notificationService)
 	dm.RegisterRoutes(group, dm.NewService(dm.NewRepo(db), dm.NewImageStoreFromEnv(s3Client), dm.UserHubPublisher{Hub: userHub}, notificationService))
 	forumGroup := group.Group("/forum")

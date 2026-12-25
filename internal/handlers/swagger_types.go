@@ -5,6 +5,7 @@ import (
 	"atoman/internal/modules/debate"
 	"atoman/internal/modules/debate_voting"
 	feedmodule "atoman/internal/modules/feed"
+	"atoman/internal/modules/weeklysummary"
 	"atoman/internal/platform/httpx"
 	"atoman/internal/service"
 )
@@ -858,6 +859,10 @@ type DebateResponse struct {
 
 type DebateFollowStateResponse struct {
 	Data debate.DebateFollowStateDTO `json:"data"`
+}
+
+type WeeklySummaryResponse struct {
+	Data weeklysummary.Summary `json:"data"`
 }
 
 type DebateListResponse struct {

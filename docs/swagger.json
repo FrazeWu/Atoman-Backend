@@ -28354,6 +28354,54 @@
                 }
             }
         },
+        "/api/v1/notifications/weekly": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "汇总关注的帖子与辩题的新进展、提到我的内容和我的内容被引用。默认上一完整周，只支持最近 8 周。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "获取每周站内汇总",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ISO 周，例如 2027-W03",
+                        "name": "week",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WeeklySummaryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/notifications/{id}/read": {
             "put": {
                 "tags": [
@@ -53134,6 +53182,14 @@
                 }
             }
         },
+        "handlers.WeeklySummaryResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/weeklysummary.Summary"
+                }
+            }
+        },
         "handlers.adminFeedFullTextSettingsInput": {
             "type": "object",
             "properties": {
@@ -63432,6 +63488,138 @@
                     "type": "object"
                 },
                 "sanitized_css": {
+                    "type": "string"
+                }
+            }
+        },
+        "weeklysummary.CitationSummary": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/weeklysummary.CitedContent"
+                    }
+                }
+            }
+        },
+        "weeklysummary.CitedContent": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "last_cited_at": {
+                    "type": "string"
+                },
+                "target_id": {
+                    "type": "string"
+                },
+                "target_type": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "weeklysummary.DebateActivity": {
+            "type": "object",
+            "properties": {
+                "conclusion": {
+                    "type": "string"
+                },
+                "conclusion_changed": {
+                    "type": "boolean"
+                },
+                "debate_id": {
+                    "type": "string"
+                },
+                "new_challenges": {
+                    "type": "integer"
+                },
+                "new_entries": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "weeklysummary.MentionSummary": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/notification.NotificationDTO"
+                    }
+                }
+            }
+        },
+        "weeklysummary.Summary": {
+            "type": "object",
+            "properties": {
+                "citations": {
+                    "$ref": "#/definitions/weeklysummary.CitationSummary"
+                },
+                "complete": {
+                    "type": "boolean"
+                },
+                "debates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/weeklysummary.DebateActivity"
+                    }
+                },
+                "empty": {
+                    "type": "boolean"
+                },
+                "end": {
+                    "type": "string"
+                },
+                "mentions": {
+                    "$ref": "#/definitions/weeklysummary.MentionSummary"
+                },
+                "next_week": {
+                    "type": "string"
+                },
+                "prev_week": {
+                    "type": "string"
+                },
+                "start": {
+                    "type": "string"
+                },
+                "topics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/weeklysummary.TopicActivity"
+                    }
+                },
+                "week": {
+                    "type": "string"
+                }
+            }
+        },
+        "weeklysummary.TopicActivity": {
+            "type": "object",
+            "properties": {
+                "last_active_at": {
+                    "type": "string"
+                },
+                "new_replies": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "topic_id": {
                     "type": "string"
                 }
             }
