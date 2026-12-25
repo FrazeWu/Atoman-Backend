@@ -11,6 +11,9 @@ type ContentReference struct {
 	TargetID    uuid.UUID `json:"target_id" gorm:"type:uuid;not null"`
 	StartOffset int       `json:"start_offset" gorm:"not null"`
 	EndOffset   int       `json:"end_offset" gorm:"not null"`
+	// Snapshot of the target when it was cited; kept so the card still reads after the target is gone.
+	SnapshotTitle   string `json:"snapshot_title,omitempty" gorm:"type:text"`
+	SnapshotExcerpt string `json:"snapshot_excerpt,omitempty" gorm:"type:text"`
 }
 
 func (ContentReference) TableName() string { return "content_references" }

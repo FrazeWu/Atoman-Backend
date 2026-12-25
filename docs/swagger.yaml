@@ -2351,6 +2351,8 @@ definitions:
     properties:
       available:
         type: boolean
+      cited_at:
+        type: string
       excerpt:
         type: string
       id:
@@ -2364,6 +2366,15 @@ definitions:
       published_at:
         type: string
       source_name:
+        type: string
+      status:
+        description: Status is ok, deleted, hidden or forbidden; unavailable targets
+          keep the title and excerpt saved when cited.
+        enum:
+        - ok
+        - deleted
+        - hidden
+        - forbidden
         type: string
       subtitle:
         type: string
@@ -11787,6 +11798,8 @@ definitions:
     properties:
       available:
         type: boolean
+      cited_at:
+        type: string
       end:
         type: integer
       excerpt:
@@ -11807,6 +11820,15 @@ definitions:
         type: string
       start:
         type: integer
+      status:
+        description: Status is ok, deleted, hidden or forbidden. For anything but
+          ok, Label and Excerpt come from the snapshot taken when cited.
+        enum:
+        - ok
+        - deleted
+        - hidden
+        - forbidden
+        type: string
       subtitle:
         type: string
       target_id:

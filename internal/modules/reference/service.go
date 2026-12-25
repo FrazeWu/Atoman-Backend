@@ -155,6 +155,11 @@ func (s *Service) ResolvePreview(viewer Viewer, content string) ([]ResolvedRefer
 		}
 		if err != nil {
 			if errors.Is(err, ErrTargetUnavailable) {
+				if item.Kind == KindUser {
+					resolved.Status = StatusDeleted
+				} else {
+					resolved.Status = s.registry.classifyUnavailable(item.TargetType, resolved.TargetID)
+				}
 				result = append(result, resolved)
 				continue
 			}
@@ -195,11 +200,15 @@ func (s *Service) ReplacePublished(tx *gorm.DB, source Source, fields []Field) (
 				}
 				return nil, err
 			}
-			rows = append(rows, model.ContentReference{
+			row := model.ContentReference{
 				SourceType: source.Type, SourceID: source.ID, SourceField: field.Name,
 				TargetType: item.TargetType, TargetID: targetID,
 				StartOffset: item.Start, EndOffset: item.End,
-			})
+			}
+			if item.Kind != KindUser {
+				ApplySnapshot(&row, target)
+			}
+			rows = append(rows, row)
 			resolvedItems = append(resolvedItems, resolvedFromParsed(item, target, field.Name))
 		}
 	}
@@ -236,18 +245,22 @@ func (s *Service) BackfillAvailable(tx *gorm.DB, source Source, fields []Field) 
 	rows := make([]model.ContentReference, 0)
 	for _, field := range fields {
 		for _, item := range ParseLenient(field.Content) {
-			_, targetID, err := resolveStrictTarget(registry, viewer, item)
+			target, targetID, err := resolveStrictTarget(registry, viewer, item)
 			if errors.Is(err, ErrTargetUnavailable) {
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			rows = append(rows, model.ContentReference{
+			row := model.ContentReference{
 				SourceType: source.Type, SourceID: source.ID, SourceField: field.Name,
 				TargetType: item.TargetType, TargetID: targetID,
 				StartOffset: item.Start, EndOffset: item.End,
-			})
+			}
+			if item.Kind != KindUser {
+				ApplySnapshot(&row, target)
+			}
+			rows = append(rows, row)
 		}
 	}
 	if len(rows) == 0 {
@@ -278,6 +291,7 @@ func (s *Service) ResolveStoredRows(db *gorm.DB, viewer Viewer, rows []model.Con
 		}
 		if err != nil {
 			if errors.Is(err, ErrTargetUnavailable) {
+				registry.unavailableItem(&item, row)
 				result[row.SourceID] = append(result[row.SourceID], item)
 				continue
 			}
@@ -311,6 +325,7 @@ func assignTargetMetadata(dst *ResolvedReference, target Target) {
 	dst.Module = target.Module
 	dst.Path = target.Path
 	dst.Available = true
+	dst.Status = StatusOK
 }
 
 func resolvedFromParsed(item ParsedReference, target Target, field string) ResolvedReference {
