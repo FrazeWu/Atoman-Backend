@@ -58,4 +58,20 @@ INSERT INTO oracle_glosses (char, gloss, full_text, pinyin, fanqie, radical, vol
 	require.Len(t, detailResp.Data.Glosses, 2)
 	require.Equal(t, "貞", detailResp.Data.Glosses[0].Char)
 	require.Equal(t, "鼎", detailResp.Data.Glosses[1].Char)
+
+	// Prefer Shuowen over Kangxi when an entry has multiple references (e.g. ["翌", "翼"]).
+	require.NoError(t, svc.db.Exec(
+		`INSERT INTO oracle_entries VALUES ('o:yi','obimd','ref','editorial_reference','yi1','翌','["翌","翼"]',1,20,10,'','','6')`,
+	).Error)
+	require.NoError(t, svc.db.Exec(`
+INSERT INTO oracle_glosses (char, gloss, full_text, pinyin, source, license) VALUES
+('翌', '與職切。', '與職切。明日也。', 'yì', 'kangxi', 'CC0-1.0'),
+('翼', '翄也。从飛異聲。', '翄也。从飛異聲。', 'yì', 'shuowen', 'Apache-2.0')
+`).Error)
+	yiEntries, err := svc.List(t.Context(), Filter{Query: "o:yi"})
+	require.NoError(t, err)
+	require.Len(t, yiEntries.Items, 1)
+	require.NotNil(t, yiEntries.Items[0].Gloss)
+	require.Equal(t, "翼", yiEntries.Items[0].Gloss.Char)
+	require.Equal(t, "shuowen", yiEntries.Items[0].Gloss.Source)
 }

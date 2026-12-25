@@ -64,4 +64,15 @@ func TestResolveCharPriorityAndLicenseFiltering(t *testing.T) {
 	require.Equal(t, "unihan", ma.Source)
 	require.Equal(t, "Unicode-3.0", ma.License)
 	require.Equal(t, "chemical element", ma.Gloss)
+
+	// Kangxi 【說文】 quotation promotes source to shuowen (CC0-1.0)
+	kxWithSW := map[string]string{
+		"尤": "《康熙字典》〈寅集上〉【尢字部】頁298第03\ueab1\ueab1【唐韻】羽求切。\ueab1【說文】尤，異也。从乙又聲。\ueab1【徐曰】乙欲出而見閡。",
+	}
+	you, ok := resolveChar("尤", sw, nil, kxWithSW, u)
+	require.True(t, ok)
+	require.Equal(t, "shuowen", you.Source)
+	require.Equal(t, "CC0-1.0", you.License)
+	require.Equal(t, "尤，異也。", you.Gloss)
+	require.Equal(t, "尤，異也。从乙又聲。", you.FullText)
 }

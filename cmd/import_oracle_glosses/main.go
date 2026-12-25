@@ -3,12 +3,16 @@
 // oracle_entries and oracle_reference_terms.
 //
 // Sources & licenses:
-//   - Shuowen Jiezi (shuowen.json via shuowenjiezi/shuowen): Apache-2.0
-//     (e, p, f, r, v, w fields). Middle Chinese (mc, pos) comes from PHONO-ML
-//     Database (CC BY 4.0). Old Chinese (oc) is ONLY imported when ocsrc == "bs"
+//   - Shuowen Jiezi (shuowenjiezi/shuowen --shuowen-dir and/or shuowen.json):
+//     Apache-2.0 (wordhead, variants, explanation, pinyin, fanqie, radical,
+//     volume). Middle Chinese (mc, pos) comes from PHONO-ML Database (CC BY 4.0)
+//     via --shuowen. Old Chinese (oc) is ONLY imported when ocsrc == "bs"
 //     (Baxter & Sagart 2014, CC BY 4.0); kaom.net reconstructions are skipped.
-//   - Kangxi Zidian (kangxizidian-v3f.txt, derived from Simon Wiles): CC0-1.0
-//   - Unihan (Unihan_Readings.txt & Unihan_Variants.txt): Unicode-3.0
+//   - Kangxi Zidian (kangxizidian-v3f.txt, derived from Simon Wiles): CC0-1.0.
+//     Direct 【說文】 quotations inside Kangxi are imported with source="shuowen"
+//     and license="CC0-1.0" when a character has no direct headword entry in
+//     shuowenjiezi/shuowen.
+//   - Unihan (Unihan_Readings.txt & Unihan_Variants.txt): Unicode-3.0.
 //
 // Default mode previews coverage only and does not write to PostgreSQL.
 package main
@@ -24,6 +28,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -48,6 +53,19 @@ type shuowenItem struct {
 	Pos   string `json:"pos"`
 	OC    string `json:"oc"`
 	OCSrc string `json:"ocsrc"`
+}
+
+type shuowenUpstreamItem struct {
+	Wordhead      string `json:"wordhead"`
+	Explanation   string `json:"explanation"`
+	Volume        string `json:"volume"`
+	Radical       string `json:"radical"`
+	Pronunciation string `json:"pronunciation"`
+	PinyinFull    string `json:"pinyin_full"`
+	Variants      []struct {
+		Wordhead    string `json:"wordhead"`
+		Explanation string `json:"explanation"`
+	} `json:"variants"`
 }
 
 type glossRow struct {
@@ -76,6 +94,25 @@ type unihanData struct {
 	zvar     map[string][]string
 }
 
+// Verified canonical orthography pairs mapping modern/oracle reference forms
+// to their exact Shuowen headword (each verified against shuowenjiezi/shuowen).
+var canonicalShuowenHeadwords = map[string]string{
+	"于": "亏",
+	"於": "烏",
+	"年": "秊",
+	"亡": "亾",
+	"其": "箕",
+	"既": "旣",
+	"春": "萅",
+	"散": "㪔",
+	"殼": "㱿",
+	"殻": "㱿",
+	"㞢": "之",
+	"姫": "姬",
+	"淄": "菑",
+	"寮": "尞",
+}
+
 var (
 	reCodepoint    = regexp.MustCompile(`U\+([0-9A-F]+)`)
 	reKangxiHeader = regexp.MustCompile(`^《康熙字典》[^\n]*\n+`)
@@ -83,6 +120,9 @@ var (
 	reDictTag      = regexp.MustCompile(`【[^】]+】`)
 	reFanqieLead   = regexp.MustCompile(`^[^。；\n]*?切[，,、][^。；\n]*?。`)
 	reKangxiPage   = regexp.MustCompile(`^[^\n]*頁\d+第\d+\s*`)
+	reHTMLTag      = regexp.MustCompile(`<[^>]+>`)
+	reLishuNote    = regexp.MustCompile(`(?:今變隸作|今變隶作|今隸作|隸作|隷作)([\x{3400}-\x{9fff}\x{20000}-\x{3ffff}])`)
+	reKangxiSW     = regexp.MustCompile(`【說文】([^【\n]+(?:\n[^【\n]+)*)`)
 )
 
 func isCJK(r rune) bool {
@@ -92,6 +132,10 @@ func isCJK(r rune) bool {
 func isSingleCJK(s string) bool {
 	r, n := utf8.DecodeRuneInString(s)
 	return n == len(s) && r != utf8.RuneError && isCJK(r)
+}
+
+func stripHTML(s string) string {
+	return strings.TrimSpace(reHTMLTag.ReplaceAllString(s, ""))
 }
 
 func truncateRunes(s string, maxRunes int) string {
@@ -124,6 +168,34 @@ func extractShuowenGloss(full string) string {
 	return truncateRunes(first, 64)
 }
 
+func extractKangxiShuowenQuote(rawBody string) string {
+	body := strings.ReplaceAll(rawBody, "\ueab1", "\n")
+	m := reKangxiSW.FindStringSubmatch(body)
+	if m == nil {
+		return ""
+	}
+	quote := strings.TrimSpace(m[1])
+	for _, stop := range []string{"　又", "◎按", "○按"} {
+		if idx := strings.Index(quote, stop); idx >= 0 {
+			quote = strings.TrimSpace(quote[:idx])
+		}
+	}
+	// Flatten newlines inside the quote.
+	parts := strings.Split(quote, "\n")
+	clean := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			clean = append(clean, p)
+		}
+	}
+	quote = strings.Join(clean, "")
+	if quote == "" {
+		return ""
+	}
+	return quote
+}
+
 func extractKangxiGloss(rawBody string) string {
 	body := strings.ReplaceAll(rawBody, "\ueab1", "\n")
 	body = reKangxiHeader.ReplaceAllString(body, "")
@@ -133,7 +205,6 @@ func extractKangxiGloss(rawBody string) string {
 	if body == "" {
 		return ""
 	}
-	// Collapse into clean line segments and prefer the first substantive definition.
 	lines := strings.Split(body, "\n")
 	parts := make([]string, 0, len(lines))
 	for _, ln := range lines {
@@ -147,7 +218,6 @@ func extractKangxiGloss(rawBody string) string {
 		return truncateRunes(body, 64)
 	}
 	joined := strings.Join(parts, " ")
-	// Prefer a 【說文】 or 【玉篇】 clause if present early; otherwise strip citation tags and leading fanqie.
 	for _, marker := range []string{"【說文】", "【玉篇】", "【廣韻】", "【集韻】", "【韻會】", "【正韻】", "【字彙】", "【篇海】"} {
 		if idx := strings.Index(joined, marker); idx >= 0 {
 			cand := strings.TrimSpace(joined[idx+len(marker):])
@@ -209,6 +279,64 @@ func loadShuowen(path string) (map[string]shuowenItem, map[string]string, error)
 		}
 	}
 	return raw, variants, nil
+}
+
+func mergeShuowenDir(dir string, sw map[string]shuowenItem, variants map[string]string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, ent.Name()))
+		if err != nil {
+			return err
+		}
+		var item shuowenUpstreamItem
+		if err := json.Unmarshal(b, &item); err != nil {
+			continue
+		}
+		wh := strings.TrimSpace(stripHTML(item.Wordhead))
+		ex := strings.TrimSpace(stripHTML(item.Explanation))
+		if !isSingleCJK(wh) || ex == "" {
+			continue
+		}
+		if cur, ok := sw[wh]; !ok {
+			sw[wh] = shuowenItem{
+				E: ex,
+				P: strings.TrimSpace(item.PinyinFull),
+				R: strings.TrimSpace(item.Radical),
+				V: strings.TrimSpace(item.Volume),
+				F: strings.TrimSpace(item.Pronunciation),
+			}
+		} else if strings.TrimSpace(cur.E) == "" {
+			cur.E = ex
+			sw[wh] = cur
+		}
+		for _, v := range item.Variants {
+			vwh := strings.TrimSpace(stripHTML(v.Wordhead))
+			if isSingleCJK(vwh) {
+				if _, exists := sw[vwh]; !exists {
+					if _, seen := variants[vwh]; !seen {
+						variants[vwh] = wh
+					}
+				}
+			}
+		}
+		for _, m := range reLishuNote.FindAllStringSubmatch(ex, -1) {
+			tgt := m[1]
+			if isSingleCJK(tgt) {
+				if _, exists := sw[tgt]; !exists {
+					if _, seen := variants[tgt]; !seen {
+						variants[tgt] = wh
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func loadKangxi(path string) (map[string]string, error) {
@@ -325,6 +453,9 @@ func resolveChar(ch string, sw map[string]shuowenItem, swVar map[string]string, 
 				list = append(list, s)
 			}
 		}
+		if v, ok := canonicalShuowenHeadwords[ch]; ok {
+			add(v)
+		}
 		if v, ok := swVar[ch]; ok {
 			add(v)
 		}
@@ -347,11 +478,15 @@ func resolveChar(ch string, sw map[string]shuowenItem, swVar map[string]string, 
 				oc = strings.TrimSpace(item.OC)
 			}
 			full := strings.TrimSpace(item.E)
+			pinyin := strings.TrimSpace(item.P)
+			if u.mandarin[ch] != "" && cand != ch {
+				pinyin = u.mandarin[ch]
+			}
 			return glossRow{
 				Char:          ch,
 				Gloss:         extractShuowenGloss(full),
 				FullText:      full,
-				Pinyin:        strings.TrimSpace(item.P),
+				Pinyin:        pinyin,
 				Fanqie:        strings.TrimSpace(item.F),
 				Radical:       strings.TrimSpace(item.R),
 				Volume:        strings.TrimSpace(item.V),
@@ -362,6 +497,26 @@ func resolveChar(ch string, sw map[string]shuowenItem, swVar map[string]string, 
 				Source:        "shuowen",
 				License:       "Apache-2.0",
 			}, true
+		}
+	}
+	// Fallback 2: direct 【說文】 quotation inside Kangxi Zidian (CC0-1.0).
+	for _, cand := range candidates {
+		if body, ok := kx[cand]; ok && strings.TrimSpace(body) != "" {
+			if swQuote := extractKangxiShuowenQuote(body); swQuote != "" {
+				pinyin := u.mandarin[ch]
+				if pinyin == "" {
+					pinyin = u.mandarin[cand]
+				}
+				return glossRow{
+					Char:      ch,
+					Gloss:     extractShuowenGloss(swQuote),
+					FullText:  swQuote,
+					Pinyin:    pinyin,
+					VariantOf: pickVariant(cand),
+					Source:    "shuowen",
+					License:   "CC0-1.0",
+				}, true
+			}
 		}
 	}
 	for _, cand := range candidates {
@@ -432,7 +587,8 @@ func readCharsFromFile(path string) ([]string, error) {
 }
 
 func run() error {
-	shuowenPath := flag.String("shuowen", "", "path to shuowen.json (Apache-2.0)")
+	shuowenPath := flag.String("shuowen", "", "path to shuowen.json (Apache-2.0 + PHONO-ML CC BY 4.0)")
+	shuowenDir := flag.String("shuowen-dir", "", "optional path to shuowenjiezi/shuowen data/ directory (Apache-2.0)")
 	kangxiPath := flag.String("kangxi", "", "path to kangxizidian-v3f.txt (CC0-1.0)")
 	unihanPath := flag.String("unihan", "", "path to Unihan.zip (Unicode-3.0)")
 	charsFile := flag.String("chars-file", "", "optional TSV file of characters to resolve for offline preview")
@@ -447,6 +603,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("load shuowen: %w", err)
 	}
+	if *shuowenDir != "" {
+		if err := mergeShuowenDir(*shuowenDir, sw, swVar); err != nil {
+			return fmt.Errorf("merge shuowen-dir: %w", err)
+		}
+	}
 	kx, err := loadKangxi(*kangxiPath)
 	if err != nil {
 		return fmt.Errorf("load kangxi: %w", err)
@@ -458,7 +619,6 @@ func run() error {
 	fmt.Printf("loaded sources: shuowen=%d (variants=%d), kangxi=%d, unihan_def=%d\n", len(sw), len(swVar), len(kx), len(u.def))
 
 	var targetChars []string
-	var dbURL string
 	if *charsFile != "" && !*apply {
 		targetChars, err = readCharsFromFile(*charsFile)
 		if err != nil {
@@ -470,7 +630,7 @@ func run() error {
 				return errors.New("unable to load configured environment file")
 			}
 		}
-		dbURL = strings.TrimSpace(os.Getenv("DATABASE_URL"))
+		dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 		if dbURL == "" {
 			return errors.New("DATABASE_URL required (or use --chars-file for offline preview)")
 		}
@@ -506,7 +666,8 @@ SELECT DISTINCT term FROM (
 				return fmt.Errorf("migrate oracle_glosses: %w", err)
 			}
 			rows, counts, missing := buildRows(targetChars, sw, swVar, kx, u)
-			fmt.Printf("resolved %d/%d chars (shuowen=%d kangxi=%d unihan=%d missing=%d)\n", len(rows), len(targetChars), counts["shuowen"], counts["kangxi"], counts["unihan"], len(missing))
+			fmt.Printf("resolved %d/%d chars (shuowen=%d [apache=%d kangxi_quote=%d] kangxi=%d unihan=%d missing=%d)\n",
+				len(rows), len(targetChars), counts["shuowen"], counts["shuowen_apache"], counts["shuowen_kangxi"], counts["kangxi"], counts["unihan"], len(missing))
 			tx := db.Begin()
 			if tx.Error != nil {
 				return tx.Error
@@ -524,10 +685,14 @@ SELECT DISTINCT term FROM (
 	}
 
 	rows, counts, missing := buildRows(targetChars, sw, swVar, kx, u)
-	fmt.Printf("preview: resolved %d/%d chars (shuowen=%d kangxi=%d unihan=%d missing=%d)\n", len(rows), len(targetChars), counts["shuowen"], counts["kangxi"], counts["unihan"], len(missing))
-	for i := 0; i < min(8, len(rows)); i++ {
-		r := rows[i]
-		fmt.Printf("  [%s] %s (%s): %s\n", r.Source, r.Char, r.Pinyin, r.Gloss)
+	fmt.Printf("preview: resolved %d/%d chars (shuowen=%d [apache=%d kangxi_quote=%d] kangxi=%d unihan=%d missing=%d)\n",
+		len(rows), len(targetChars), counts["shuowen"], counts["shuowen_apache"], counts["shuowen_kangxi"], counts["kangxi"], counts["unihan"], len(missing))
+	for _, probe := range []string{"其", "于", "年", "亡", "尤", "㞢", "上", "下", "戎", "毓"} {
+		for _, r := range rows {
+			if r.Char == probe {
+				fmt.Printf("  [%s/%s] %s (%s%s): %s\n", r.Source, r.License, r.Char, r.Pinyin, map[bool]string{true: " →" + r.VariantOf, false: ""}[r.VariantOf != ""], r.Gloss)
+			}
+		}
 	}
 	fmt.Println("preview only: no PostgreSQL writes")
 	return nil
@@ -535,7 +700,7 @@ SELECT DISTINCT term FROM (
 
 func buildRows(chars []string, sw map[string]shuowenItem, swVar map[string]string, kx map[string]string, u unihanData) ([]glossRow, map[string]int, []string) {
 	rows := make([]glossRow, 0, len(chars))
-	counts := map[string]int{"shuowen": 0, "kangxi": 0, "unihan": 0}
+	counts := map[string]int{"shuowen": 0, "shuowen_apache": 0, "shuowen_kangxi": 0, "kangxi": 0, "unihan": 0}
 	var missing []string
 	for _, ch := range chars {
 		row, ok := resolveChar(ch, sw, swVar, kx, u)
@@ -545,6 +710,13 @@ func buildRows(chars []string, sw map[string]shuowenItem, swVar map[string]strin
 		}
 		rows = append(rows, row)
 		counts[row.Source]++
+		if row.Source == "shuowen" {
+			if row.License == "Apache-2.0" {
+				counts["shuowen_apache"]++
+			} else {
+				counts["shuowen_kangxi"]++
+			}
+		}
 	}
 	return rows, counts, missing
 }

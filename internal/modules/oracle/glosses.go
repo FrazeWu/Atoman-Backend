@@ -45,6 +45,39 @@ func entryCandidateChars(e Entry) []string {
 	return out
 }
 
+func glossPriority(g EntryGloss) int {
+	switch g.Source {
+	case "shuowen":
+		if g.License == "Apache-2.0" {
+			return 0
+		}
+		return 1
+	case "kangxi":
+		return 2
+	default:
+		return 3
+	}
+}
+
+func pickBestGloss(candidates []string, byChar map[string]EntryGloss) (EntryGloss, bool) {
+	found := false
+	var best EntryGloss
+	bestRank := 99
+	for _, ch := range candidates {
+		g, ok := byChar[ch]
+		if !ok {
+			continue
+		}
+		rank := glossPriority(g)
+		if !found || rank < bestRank {
+			best = g
+			bestRank = rank
+			found = true
+		}
+	}
+	return best, found
+}
+
 func (s *Service) attachGlosses(ctx context.Context, entries []Entry) error {
 	if len(entries) == 0 {
 		return nil
@@ -76,12 +109,9 @@ func (s *Service) attachGlosses(ctx context.Context, entries []Entry) error {
 		byChar[r.Char] = r
 	}
 	for i := range entries {
-		for _, ch := range entryCandidateChars(entries[i]) {
-			if g, ok := byChar[ch]; ok {
-				gc := g
-				entries[i].Gloss = &gc
-				break
-			}
+		if best, ok := pickBestGloss(entryCandidateChars(entries[i]), byChar); ok {
+			bc := best
+			entries[i].Gloss = &bc
 		}
 	}
 	return nil
@@ -116,6 +146,22 @@ func (s *Service) attachEntryGlosses(ctx context.Context, e *Entry) error {
 		if g, ok := byChar[ch]; ok {
 			ordered = append(ordered, g)
 		}
+	}
+	// Put highest-priority source (Shuowen Apache-2.0 > Shuowen via Kangxi > Kangxi > Unihan) first while preserving candidate order within ties.
+	bestIdx := 0
+	bestRank := glossPriority(ordered[0])
+	for i := 1; i < len(ordered); i++ {
+		if r := glossPriority(ordered[i]); r < bestRank {
+			bestIdx = i
+			bestRank = r
+		}
+	}
+	if bestIdx > 0 {
+		reordered := make([]EntryGloss, 0, len(ordered))
+		reordered = append(reordered, ordered[bestIdx])
+		reordered = append(reordered, ordered[:bestIdx]...)
+		reordered = append(reordered, ordered[bestIdx+1:]...)
+		ordered = reordered
 	}
 	if len(ordered) > 0 {
 		first := ordered[0]
