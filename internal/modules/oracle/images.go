@@ -297,21 +297,29 @@ func (s *Service) ImageDetailed(ctx context.Context, id string, n int, kind, siz
 	quality := 88
 	switch size {
 	case "", "thumb":
+		if whole {
+			maxSide = 420
+			quality = 84
+		}
 	case "medium":
 		maxSide = 620
 		quality = 90
+		if whole {
+			maxSide = 720
+			quality = 88
+		}
 	case "large":
 		maxSide = 1200
 		quality = 92
+		if whole {
+			maxSide = 1600
+			quality = 92
+		}
 	case "full", "raw":
 		maxSide = 2400
 		quality = 94
 	default:
 		return nil, 0, 0, image.Rectangle{}, invalid("图像尺寸无效")
-	}
-	if whole && maxSide < 1600 {
-		maxSide = 1600
-		quality = 92
 	}
 	var out bytes.Buffer
 	e = jpeg.Encode(&out, scaled(im, b, maxSide), &jpeg.Options{Quality: quality})
