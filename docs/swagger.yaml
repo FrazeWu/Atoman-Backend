@@ -9539,6 +9539,31 @@ definitions:
       target_id:
         type: string
     type: object
+  moderation.AppealCandidate:
+    properties:
+      appeal:
+        $ref: '#/definitions/model.ModerationAppeal'
+      excerpt:
+        type: string
+      kind:
+        type: string
+      target_id:
+        type: string
+      target_type:
+        type: string
+      title:
+        type: string
+    type: object
+  moderation.AppealCandidatesResponse:
+    properties:
+      data:
+        properties:
+          items:
+            items:
+              $ref: '#/definitions/moderation.AppealCandidate'
+            type: array
+        type: object
+    type: object
   moderation.AppealCountsResponse:
     properties:
       data:
@@ -28214,6 +28239,26 @@ paths:
       - BearerAuth: []
       - CookieAuth: []
       summary: 我对某内容的最近一次申诉
+      tags:
+      - moderation
+  /api/v1/moderation/appeals/moderated:
+    get:
+      description: 列出当前用户被审核隐藏的短话、论坛帖和评论，以及各自最近一次申诉的状态。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.AppealCandidatesResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 我被审核隐藏的内容
       tags:
       - moderation
   /api/v1/music/albums:

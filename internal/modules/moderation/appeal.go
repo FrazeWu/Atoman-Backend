@@ -78,6 +78,21 @@ type AppealTarget interface {
 	Restore(ctx context.Context, actor authctx.CurrentUser, targetID uuid.UUID) error
 }
 
+// AppealCandidate is one piece of the author's content that moderation hid.
+type AppealCandidate struct {
+	Kind       string                  `json:"kind"`
+	TargetType string                  `json:"target_type"`
+	TargetID   uuid.UUID               `json:"target_id"`
+	Title      string                  `json:"title"`
+	Excerpt    string                  `json:"excerpt"`
+	Appeal     *model.ModerationAppeal `json:"appeal,omitempty"`
+}
+
+// AppealLister is implemented by targets that can list an author's moderated content.
+type AppealLister interface {
+	ListAppealable(ctx context.Context, ownerID uuid.UUID, limit int) ([]AppealCandidate, error)
+}
+
 // AppealService submits appeals and merges the per-kind appeal queues.
 type AppealService struct {
 	db      *gorm.DB
@@ -317,4 +332,38 @@ func (n *nativeAppealSource) Resolve(ctx context.Context, actor authctx.CurrentU
 		return AppealResult{}, err
 	}
 	return AppealResult{AppellantID: appeal.AppellantID, TargetID: appeal.TargetID, Title: info.Title}, nil
+}
+
+const mineLimit = 50
+
+// Mine lists the user's moderated content with the latest appeal on each item.
+func (s *AppealService) Mine(ctx context.Context, user authctx.CurrentUser) ([]AppealCandidate, error) {
+	if user.ID == uuid.Nil {
+		return nil, apperr.Unauthorized("Login required")
+	}
+	var out []AppealCandidate
+	for _, kind := range s.order {
+		target, ok := s.targets[kind]
+		if !ok {
+			continue
+		}
+		lister, ok := target.(AppealLister)
+		if !ok {
+			continue
+		}
+		found, err := lister.ListAppealable(ctx, user.ID, mineLimit)
+		if err != nil {
+			return nil, err
+		}
+		for i := range found {
+			found[i].Kind, found[i].TargetType = kind, target.TargetType()
+			latest, err := s.Latest(ctx, user, kind, found[i].TargetID)
+			if err != nil {
+				return nil, err
+			}
+			found[i].Appeal = latest
+		}
+		out = append(out, found...)
+	}
+	return out, nil
 }

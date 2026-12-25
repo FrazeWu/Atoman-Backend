@@ -23,6 +23,7 @@ func RegisterAppealRoutes(group *gin.RouterGroup, db *gorm.DB, service *AppealSe
 	user.Use(middleware.AuthMiddleware())
 	user.POST("", h.submit)
 	user.GET("/mine", h.mine)
+	user.GET("/moderated", h.moderated)
 
 	admin := group.Group("/admin/moderation/appeals")
 	admin.Use(middleware.AuthMiddleware(), middleware.AdminMiddleware(db))
@@ -207,4 +208,39 @@ func (h *AppealHandler) resolve(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, http.StatusOK, gin.H{"resolved": true})
+}
+
+// AppealCandidatesResponse wraps the author's moderated content.
+type AppealCandidatesResponse struct {
+	Data struct {
+		Items []AppealCandidate `json:"items"`
+	} `json:"data"`
+}
+
+// moderated godoc
+// @Summary 我被审核隐藏的内容
+// @Description 列出当前用户被审核隐藏的短话、论坛帖和评论，以及各自最近一次申诉的状态。
+// @Tags moderation
+// @Produce json
+// @Success 200 {object} AppealCandidatesResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/moderation/appeals/moderated [get]
+func (h *AppealHandler) moderated(c *gin.Context) {
+	actor, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	items, err := h.service.Mine(c.Request.Context(), actor)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	if items == nil {
+		items = []AppealCandidate{}
+	}
+	c.Header("Cache-Control", "private, no-store")
+	httpx.OK(c, http.StatusOK, gin.H{"items": items})
 }

@@ -35,6 +35,7 @@ func TestAppealRoutesRejectAnonymousRequests(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{http.MethodPost, "/api/v1/moderation/appeals"},
 		{http.MethodGet, "/api/v1/moderation/appeals/mine"},
+		{http.MethodGet, "/api/v1/moderation/appeals/moderated"},
 		{http.MethodGet, "/api/v1/admin/moderation/appeals"},
 		{http.MethodGet, "/api/v1/admin/moderation/appeals/counts"},
 		{http.MethodPost, "/api/v1/admin/moderation/appeals/forum/00000000-0000-0000-0000-000000000001/resolve"},

@@ -53,6 +53,15 @@ func TestShortNoteAppealApprovedRestoresNoteAndNotifiesAuthor(t *testing.T) {
 	_, err := svc.Submit(ctx, asUser(f.other), KindShortNote, f.note.ID, "不是我的")
 	require.Error(t, err, "only the owner can appeal")
 
+	mine, err := svc.Mine(ctx, asUser(f.author))
+	require.NoError(t, err)
+	require.Len(t, mine, 1)
+	require.Equal(t, f.note.ID, mine[0].TargetID)
+	require.Nil(t, mine[0].Appeal)
+	otherMine, err := svc.Mine(ctx, asUser(f.other))
+	require.NoError(t, err)
+	require.Empty(t, otherMine)
+
 	appeal, err := svc.Submit(ctx, asUser(f.author), KindShortNote, f.note.ID, "这条内容没有违规")
 	require.NoError(t, err)
 	require.Equal(t, model.ModerationAppealPending, appeal.Status)
@@ -72,6 +81,9 @@ func TestShortNoteAppealApprovedRestoresNoteAndNotifiesAuthor(t *testing.T) {
 	var visible int64
 	require.NoError(t, db.Model(&model.ShortNote{}).Where("id = ?", f.note.ID).Count(&visible).Error)
 	require.EqualValues(t, 1, visible, "note is public again")
+	left, err := svc.Mine(ctx, asUser(f.author))
+	require.NoError(t, err)
+	require.Empty(t, left, "restored content leaves the moderated list")
 
 	var stored model.ModerationAppeal
 	require.NoError(t, db.First(&stored, "id = ?", appeal.ID).Error)
@@ -97,6 +109,10 @@ func TestShortNoteAppealRejectedKeepsNoteHiddenAndAllowsNoRepeatWhilePending(t *
 	appeal, err := svc.Submit(ctx, asUser(f.author), KindShortNote, f.note.ID, "请复核")
 	require.NoError(t, err)
 	require.NoError(t, svc.Resolve(ctx, f.admin, KindShortNote, appeal.ID, AppealRejected, "维持原判"))
+	still, err := svc.Mine(ctx, asUser(f.author))
+	require.NoError(t, err)
+	require.Len(t, still, 1)
+	require.Equal(t, model.ModerationAppealRejected, still[0].Appeal.Status)
 
 	var visible int64
 	require.NoError(t, db.Model(&model.ShortNote{}).Where("id = ?", f.note.ID).Count(&visible).Error)

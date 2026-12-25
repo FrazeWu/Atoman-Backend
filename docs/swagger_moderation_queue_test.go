@@ -22,6 +22,7 @@ func TestModerationQueueSwaggerDocumentsEndpoints(t *testing.T) {
 		"/api/v1/admin/moderation/counts":                            "get",
 		"/api/v1/admin/moderation/queue/{kind}/{reportID}/resolve":   "post",
 		"/api/v1/moderation/appeals":                                 "post",
+		"/api/v1/moderation/appeals/moderated":                       "get",
 		"/api/v1/moderation/appeals/mine":                            "get",
 		"/api/v1/admin/moderation/appeals":                           "get",
 		"/api/v1/admin/moderation/appeals/counts":                    "get",

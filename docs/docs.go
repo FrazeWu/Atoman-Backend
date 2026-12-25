@@ -23423,6 +23423,40 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/moderation/appeals/moderated": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "列出当前用户被审核隐藏的短话、论坛帖和评论，以及各自最近一次申诉的状态。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "moderation"
+                ],
+                "summary": "我被审核隐藏的内容",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/moderation.AppealCandidatesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/music/albums": {
             "get": {
                 "produces": [
@@ -58959,6 +58993,45 @@ const docTemplate = `{
                 },
                 "target_id": {
                     "type": "string"
+                }
+            }
+        },
+        "moderation.AppealCandidate": {
+            "type": "object",
+            "properties": {
+                "appeal": {
+                    "$ref": "#/definitions/model.ModerationAppeal"
+                },
+                "excerpt": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "target_id": {
+                    "type": "string"
+                },
+                "target_type": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "moderation.AppealCandidatesResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/moderation.AppealCandidate"
+                            }
+                        }
+                    }
                 }
             }
         },

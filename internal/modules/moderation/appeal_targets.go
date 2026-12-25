@@ -117,3 +117,47 @@ func (t *CommentAppealTarget) Inspect(ctx context.Context, id uuid.UUID) (Appeal
 func (t *CommentAppealTarget) Restore(_ context.Context, actor authctx.CurrentUser, id uuid.UUID) error {
 	return t.service.Moderate(actor, id, comment.ModerateInput{Action: comment.ModerationRestore, Reason: "appeal approved"})
 }
+
+func (t *ShortNoteAppealTarget) ListAppealable(ctx context.Context, ownerID uuid.UUID, limit int) ([]AppealCandidate, error) {
+	var notes []model.ShortNote
+	if err := t.db.WithContext(ctx).Unscoped().
+		Where("user_id = ? AND deleted_at IS NOT NULL", ownerID).
+		Where("EXISTS (SELECT 1 FROM short_note_reports r WHERE r.short_note_id = short_notes.id AND r.status = 'upheld')").
+		Order("deleted_at DESC").Limit(limit).Find(&notes).Error; err != nil {
+		return nil, err
+	}
+	out := make([]AppealCandidate, 0, len(notes))
+	for _, n := range notes {
+		out = append(out, AppealCandidate{TargetID: n.ID, Title: "短话", Excerpt: excerpt(n.Content)})
+	}
+	return out, nil
+}
+
+func (t *ForumAppealTarget) ListAppealable(ctx context.Context, ownerID uuid.UUID, limit int) ([]AppealCandidate, error) {
+	var topics []model.ForumTopic
+	if err := t.db.WithContext(ctx).Unscoped().
+		Where("user_id = ? AND deleted_at IS NOT NULL", ownerID).
+		Where("EXISTS (SELECT 1 FROM forum_reports r WHERE r.target_type = 'topic' AND r.target_id = forum_topics.id AND r.status = 'resolved')").
+		Order("deleted_at DESC").Limit(limit).Find(&topics).Error; err != nil {
+		return nil, err
+	}
+	out := make([]AppealCandidate, 0, len(topics))
+	for _, topic := range topics {
+		out = append(out, AppealCandidate{TargetID: topic.ID, Title: topic.Title, Excerpt: excerpt(topic.Content)})
+	}
+	return out, nil
+}
+
+func (t *CommentAppealTarget) ListAppealable(ctx context.Context, ownerID uuid.UUID, limit int) ([]AppealCandidate, error) {
+	var entries []model.CommentEntry
+	if err := t.db.WithContext(ctx).
+		Where("author_id = ? AND status = ?", ownerID, comment.CommentStatusModeratorHidden).
+		Order("updated_at DESC").Limit(limit).Find(&entries).Error; err != nil {
+		return nil, err
+	}
+	out := make([]AppealCandidate, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, AppealCandidate{TargetID: e.ID, Title: truncate(e.Content, 40), Excerpt: excerpt(e.Content)})
+	}
+	return out, nil
+}
