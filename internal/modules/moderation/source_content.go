@@ -58,6 +58,7 @@ func (s *ContentSource) ListPending(ctx context.Context, f Filter) ([]QueueItem,
 func (s *ContentSource) titles(ctx context.Context, rows []groupedRow) (map[uuid.UUID]string, error) {
 	lookups := map[string]struct{ table, column string }{
 		"debate_topic":   {"debates", "title"},
+		"debate_entry":   {"debate_entries", "COALESCE(NULLIF(title, ''), left(content, 80))"},
 		"video":          {"videos", "title"},
 		"music_album":    {"albums", "title"},
 		"music_song":     {"songs", "title"},

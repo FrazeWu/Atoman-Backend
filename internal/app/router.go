@@ -173,6 +173,8 @@ func RegisterV1RoutesWithNotifications(
 		moderation.NewBookSource(db, bookService),
 		moderation.NewDMSource(db, dmService),
 		moderation.NewContentSource(db),
+		moderation.NewShortNoteSource(db),
+		moderation.NewMovieReviewSource(db),
 	))
 	debateGroup := group.Group("")
 	debateGroup.Use(middleware.OptionalAuthMiddleware())

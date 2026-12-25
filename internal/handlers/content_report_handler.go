@@ -35,6 +35,7 @@ func sharedContentReportLimiter() *ratelimit.Limiter {
 
 var validContentReportTargets = map[string]struct{}{
 	"debate_topic":    {},
+	"debate_entry":    {},
 	"video":           {},
 	"podcast_episode": {},
 	"music_album":     {},
@@ -185,6 +186,15 @@ func findContentReportTargetOwner(db *gorm.DB, targetType string, targetID uuid.
 		if err := db.Select("id, user_id").Where("id = ?", targetID).First(&row).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return uuid.Nil, apperr.NotFound("debate.not_found", "debate topic not found")
+			}
+			return uuid.Nil, err
+		}
+		return row.UserID, nil
+	case "debate_entry":
+		var row model.DebateEntry
+		if err := db.Select("id, user_id").Where("id = ?", targetID).First(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return uuid.Nil, apperr.NotFound("debate.entry_not_found", "debate entry not found")
 			}
 			return uuid.Nil, err
 		}
