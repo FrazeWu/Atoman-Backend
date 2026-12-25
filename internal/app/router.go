@@ -176,6 +176,15 @@ func RegisterV1RoutesWithNotifications(
 		moderation.NewShortNoteSource(db),
 		moderation.NewMovieReviewSource(db),
 	))
+	moderation.RegisterAppealRoutes(group, db, moderation.NewAppealService(db,
+		[]moderation.AppealTarget{
+			moderation.NewShortNoteAppealTarget(db),
+			moderation.NewForumAppealTarget(db, forumModerationService),
+			moderation.NewCommentAppealTarget(db, commentService),
+		},
+		moderation.NewBlogAppealSource(db),
+		moderation.NewBookAppealSource(db, bookService),
+	))
 	debateGroup := group.Group("")
 	debateGroup.Use(middleware.OptionalAuthMiddleware())
 	debateService := debate.NewService(db, commentService)

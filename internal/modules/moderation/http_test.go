@@ -26,3 +26,21 @@ func TestQueueRoutesRejectAnonymousRequests(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, response.Code, c.method+" "+c.path)
 	}
 }
+
+func TestAppealRoutesRejectAnonymousRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := testdb.Open(t)
+	router := gin.New()
+	RegisterAppealRoutes(router.Group("/api/v1"), db, NewAppealService(db, nil))
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/moderation/appeals"},
+		{http.MethodGet, "/api/v1/moderation/appeals/mine"},
+		{http.MethodGet, "/api/v1/admin/moderation/appeals"},
+		{http.MethodGet, "/api/v1/admin/moderation/appeals/counts"},
+		{http.MethodPost, "/api/v1/admin/moderation/appeals/forum/00000000-0000-0000-0000-000000000001/resolve"},
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(c.method, c.path, nil))
+		require.Equal(t, http.StatusUnauthorized, response.Code, c.method+" "+c.path)
+	}
+}

@@ -18,9 +18,16 @@ func TestModerationQueueSwaggerDocumentsEndpoints(t *testing.T) {
 		t.Fatalf("parse swagger.json: %v", err)
 	}
 	expected := map[string]string{
-		"/api/v1/admin/moderation/queue":                           "get",
-		"/api/v1/admin/moderation/counts":                          "get",
-		"/api/v1/admin/moderation/queue/{kind}/{reportID}/resolve": "post",
+		"/api/v1/admin/moderation/queue":                             "get",
+		"/api/v1/admin/moderation/counts":                            "get",
+		"/api/v1/admin/moderation/queue/{kind}/{reportID}/resolve":   "post",
+		"/api/v1/moderation/appeals":                                 "post",
+		"/api/v1/moderation/appeals/mine":                            "get",
+		"/api/v1/admin/moderation/appeals":                           "get",
+		"/api/v1/admin/moderation/appeals/counts":                    "get",
+		"/api/v1/admin/moderation/appeals/{kind}/{appealID}/resolve": "post",
+		"/api/v1/books/publication-requests/{requestId}/appeals":     "post",
+		"/api/v1/books/admin/publication-appeals/{appealId}":         "put",
 	}
 	for path, method := range expected {
 		operation, ok := spec.Paths[path][method]

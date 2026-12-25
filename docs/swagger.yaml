@@ -1009,6 +1009,38 @@ definitions:
       url:
         type: string
     type: object
+  books.BookPublicationAppealDTO:
+    properties:
+      created_at:
+        type: string
+      decision_note:
+        type: string
+      id:
+        type: string
+      publication_request_id:
+        type: string
+      published_asset_id:
+        type: string
+      reason:
+        type: string
+      reviewed_at:
+        type: string
+      status:
+        type: string
+    type: object
+  books.BookPublicationAppealListResult:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/books.BookPublicationAppealDTO'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+      total:
+        type: integer
+    type: object
   books.BookPublicationReportDTO:
     properties:
       asset_id:
@@ -1731,11 +1763,23 @@ definitions:
       reason:
         type: string
     type: object
+  books.reviewPublicationAppealInput:
+    properties:
+      decision:
+        type: string
+      note:
+        type: string
+    type: object
   books.reviewPublicationReportInput:
     properties:
       decision:
         type: string
       note:
+        type: string
+    type: object
+  books.submitPublicationAppealInput:
+    properties:
+      reason:
         type: string
     type: object
   comment.ActionResponse:
@@ -8255,6 +8299,33 @@ definitions:
       user_id:
         type: string
     type: object
+  model.ModerationAppeal:
+    properties:
+      appellant_id:
+        type: string
+      body:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      kind:
+        type: string
+      review_note:
+        type: string
+      reviewed_at:
+        type: string
+      reviewer_id:
+        type: string
+      status:
+        type: string
+      target_id:
+        type: string
+      target_type:
+        type: string
+      updated_at:
+        type: string
+    type: object
   model.MusicEntryStateRequest:
     properties:
       action:
@@ -9459,6 +9530,64 @@ definitions:
     - ActionHide
     - ActionRemove
     - ActionRestore
+  moderation.AppealBody:
+    properties:
+      body:
+        type: string
+      kind:
+        type: string
+      target_id:
+        type: string
+    type: object
+  moderation.AppealCountsResponse:
+    properties:
+      data:
+        properties:
+          counts:
+            additionalProperties:
+              format: int64
+              type: integer
+            type: object
+        type: object
+    type: object
+  moderation.AppealItem:
+    properties:
+      appeal_id:
+        type: string
+      appellant_id:
+        type: string
+      body:
+        type: string
+      created_at:
+        type: string
+      kind:
+        type: string
+      status:
+        type: string
+      target_excerpt:
+        type: string
+      target_id:
+        type: string
+      target_title:
+        type: string
+      target_type:
+        type: string
+    type: object
+  moderation.AppealQueueResponse:
+    properties:
+      data:
+        properties:
+          items:
+            items:
+              $ref: '#/definitions/moderation.AppealItem'
+            type: array
+        type: object
+    type: object
+  moderation.AppealResponse:
+    properties:
+      data:
+        $ref: '#/definitions/model.ModerationAppeal'
+    type: object
   moderation.CountsResponse:
     properties:
       data:
@@ -9512,6 +9641,13 @@ definitions:
     properties:
       data:
         $ref: '#/definitions/moderation.QueuePage'
+    type: object
+  moderation.ResolveAppealBody:
+    properties:
+      decision:
+        type: string
+      note:
+        type: string
     type: object
   moderation.ResolveBody:
     properties:
@@ -14159,6 +14295,113 @@ paths:
       security:
       - BearerAuth: []
       summary: 预览订阅源永久删除影响
+      tags:
+      - admin
+  /api/v1/admin/moderation/appeals:
+    get:
+      description: 管理员接口。合并各类待处理申诉，最早提交的在前，最多 100 条。
+      parameters:
+      - description: 内容类别
+        in: query
+        name: kind
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.AppealQueueResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 待处理的申诉
+      tags:
+      - admin
+  /api/v1/admin/moderation/appeals/{kind}/{appealID}/resolve:
+    post:
+      consumes:
+      - application/json
+      description: 管理员接口。approved 会恢复内容，rejected 保持原处置；结果会通知申诉人。
+      parameters:
+      - description: 内容类别
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: 申诉 UUID
+        in: path
+        name: appealID
+        required: true
+        type: string
+      - description: 处理决定
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/moderation.ResolveAppealBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.ResolveResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 处理申诉
+      tags:
+      - admin
+  /api/v1/admin/moderation/appeals/counts:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.AppealCountsResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 各类待处理申诉数
       tags:
       - admin
   /api/v1/admin/moderation/counts:
@@ -18889,6 +19132,93 @@ paths:
       summary: 上传博客图片
       tags:
       - blog-upload
+  /api/v1/books/admin/publication-appeals:
+    get:
+      description: 仅返回待处理、且不是当前审核人自己提交的申诉。版主、管理员和站主可访问。
+      parameters:
+      - description: 每页数量，默认 20，最多 50
+        in: query
+        name: limit
+        type: integer
+      - description: 偏移量
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/books.BookPublicationAppealListResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取待处理的电子书申诉
+      tags:
+      - books-admin
+  /api/v1/books/admin/publication-appeals/{appealId}:
+    put:
+      consumes:
+      - application/json
+      description: decision 为 approved 时恢复公共电子书，为 rejected 时驳回申诉。不能处理自己提交的申诉。版主、管理员和站主可访问。
+      parameters:
+      - description: 申诉 UUID
+        in: path
+        name: appealId
+        required: true
+        type: string
+      - description: 处理决定
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/books.reviewPublicationAppealInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/books.BookPublicationAppealDTO'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 处理电子书申诉
+      tags:
+      - books-admin
   /api/v1/books/admin/publication-reports:
     get:
       description: 仅返回仍待处理、且不是当前审核人自己提交的举报。版主、管理员和站主可访问。
@@ -19800,6 +20130,42 @@ paths:
       summary: 幂等导入 JSON 笔记；保留已有数据并报告冲突，错误批次原子回滚
       tags:
       - books-notes
+  /api/v1/books/me/publication-appeals:
+    get:
+      parameters:
+      - description: 只看某个投稿请求的申诉
+        in: query
+        name: request_id
+        type: string
+      - description: 每页数量，默认 20，最多 50
+        in: query
+        name: limit
+        type: integer
+      - description: 偏移量
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/books.BookPublicationAppealListResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 我的电子书申诉
+      tags:
+      - books-assets
   /api/v1/books/me/reading-marks:
     get:
       parameters:
@@ -20180,6 +20546,52 @@ paths:
       summary: 快速创建公开作者
       tags:
       - books-catalog
+  /api/v1/books/publication-requests/{requestId}/appeals:
+    post:
+      consumes:
+      - application/json
+      description: 作者对已下架的公共电子书提交申诉。参数可以是投稿请求 ID，也可以是已下架的公共文件 ID。同一文件同时只保留一条待处理申诉。
+      parameters:
+      - description: 投稿请求或公共文件 UUID
+        in: path
+        name: requestId
+        required: true
+        type: string
+      - description: 申诉理由
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/books.submitPublicationAppealInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/books.BookPublicationAppealDTO'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 申诉被下架的公共电子书
+      tags:
+      - books-assets
   /api/v1/books/rankings/high-rated:
     get:
       description: 使用最新已发布信誉批次的评价权重，无快照账号使用初始权重 0.2。按未四舍五入加权分、人数、作品 UUID 排序。未达六人、零总权重、已关闭或已合并作品不入榜。
@@ -27729,6 +28141,81 @@ paths:
       summary: Undo a queued email before the 5-second delivery deadline
       tags:
       - mail
+  /api/v1/moderation/appeals:
+    post:
+      consumes:
+      - application/json
+      description: 内容作者对被审核隐藏的短话、论坛帖或评论提交申诉。同一内容同时只保留一条待处理申诉。
+      parameters:
+      - description: 申诉
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/moderation.AppealBody'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/moderation.AppealResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 对被处置的内容申诉
+      tags:
+      - moderation
+  /api/v1/moderation/appeals/mine:
+    get:
+      parameters:
+      - description: 内容类别
+        in: query
+        name: kind
+        required: true
+        type: string
+      - description: 内容 UUID
+        in: query
+        name: target_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.AppealResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 我对某内容的最近一次申诉
+      tags:
+      - moderation
   /api/v1/music/albums:
     get:
       parameters:
