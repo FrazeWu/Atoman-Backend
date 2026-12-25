@@ -1,6 +1,7 @@
 package shortnote
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"atoman/internal/modules/reference"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/contentguard"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -89,6 +91,10 @@ func (s *Service) Create(user authctx.CurrentUser, input noteInput) (NoteDTO, er
 	if err != nil {
 		return NoteDTO{}, err
 	}
+	guardDecision, err := contentguard.Enforce(context.Background(), contentguard.ScopeShortNote, content)
+	if err != nil {
+		return NoteDTO{}, err
+	}
 	note := model.ShortNote{
 		UserID:              user.ID,
 		Content:             content,
@@ -110,6 +116,7 @@ func (s *Service) Create(user authctx.CurrentUser, input noteInput) (NoteDTO, er
 	}); err != nil {
 		return NoteDTO{}, err
 	}
+	contentguard.Flag(context.Background(), guardDecision, contentguard.ScopeShortNote, "short_note", note.ID, user.ID, content)
 	return s.Get(note.ID, user.ID)
 }
 

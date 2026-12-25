@@ -38,6 +38,7 @@ import (
 	"atoman/internal/modules/user_theme"
 	"atoman/internal/modules/video"
 	"atoman/internal/modules/weeklysummary"
+	"atoman/internal/platform/contentguard"
 	"atoman/internal/service"
 
 	"github.com/aws/aws-sdk-go/service/s3"
@@ -175,7 +176,10 @@ func RegisterV1RoutesWithNotifications(
 		moderation.NewContentSource(db),
 		moderation.NewShortNoteSource(db),
 		moderation.NewMovieReviewSource(db),
+		moderation.NewAutoFlagSource(db),
 	))
+	contentGuard := contentguard.Init(db)
+	contentguard.RegisterRoutes(group, db, contentGuard)
 	moderation.RegisterAppealRoutes(group, db, moderation.NewAppealService(db,
 		[]moderation.AppealTarget{
 			moderation.NewShortNoteAppealTarget(db),

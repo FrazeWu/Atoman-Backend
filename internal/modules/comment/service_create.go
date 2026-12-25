@@ -1,6 +1,7 @@
 package comment
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/modules/reference"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/contentguard"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -34,6 +36,17 @@ func (s *Service) CreateWithExtension(user authctx.CurrentUser, targetRef Target
 	}
 	normalized, rendered, err := validateCommentContent(input.Content, input.AttachmentIDs)
 	if err != nil {
+		return CommentDTO{}, err
+	}
+	guardScope := contentguard.ScopeComment
+	if resolved.Kind == TargetKindForumTopic {
+		guardScope = contentguard.ScopeForum
+	}
+	guardDecision, err := contentguard.Enforce(context.Background(), guardScope, normalized)
+	if err != nil {
+		return CommentDTO{}, err
+	}
+	if err := contentguard.CheckNewAccount(context.Background(), user.ID, contentguard.ActionComment); err != nil {
 		return CommentDTO{}, err
 	}
 	assets, err := s.validateAttachments(s.db, user.ID, input.AttachmentIDs)
@@ -158,6 +171,7 @@ func (s *Service) CreateWithExtension(user authctx.CurrentUser, targetRef Target
 	if resolved.Kind == TargetKindForumTopic && s.forumPolicy != nil {
 		s.forumPolicy.EvaluateTrust(user.ID)
 	}
+	contentguard.Flag(context.Background(), guardDecision, guardScope, "comment", created.ID, user.ID, normalized)
 	s.publishCreatedCommentNotifications(created.ID)
 	dto, err := s.loadCommentDTO(s.db, created.ID)
 	if err != nil {

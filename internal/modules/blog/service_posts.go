@@ -1,6 +1,7 @@
 package blog
 
 import (
+	"context"
 	"errors"
 	stdhtml "html"
 	"math"
@@ -14,6 +15,7 @@ import (
 	"atoman/internal/modules/reference"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/contentguard"
 
 	"github.com/google/uuid"
 	"golang.org/x/net/html"
@@ -284,6 +286,18 @@ func (s *Service) CreateBlogContent(user authctx.CurrentUser, req CreatePostRequ
 	if _, ok := allowedPostStatuses[status]; !ok {
 		return BlogContent{}, apperr.BadRequest("blog.invalid_status_transition", "status is invalid")
 	}
+	guardText := req.Title + "\n" + req.Summary + "\n" + req.Content
+	var guardDecision contentguard.Decision
+	if status == "published" {
+		decision, err := contentguard.Enforce(context.Background(), contentguard.ScopeBlog, guardText)
+		if err != nil {
+			return BlogContent{}, err
+		}
+		if err := contentguard.CheckNewAccount(context.Background(), user.ID, contentguard.ActionBlogPublish); err != nil {
+			return BlogContent{}, err
+		}
+		guardDecision = decision
+	}
 
 	channelID := req.ChannelID
 	var requestedCollectionID *uuid.UUID
@@ -393,6 +407,7 @@ func (s *Service) CreateBlogContent(user authctx.CurrentUser, req CreatePostRequ
 	}); err != nil {
 		return BlogContent{}, err
 	}
+	contentguard.Flag(context.Background(), guardDecision, contentguard.ScopeBlog, "post", entry.ID, user.ID, guardText)
 	return loadCanonicalBlogContent(s.db, entry.ID)
 }
 

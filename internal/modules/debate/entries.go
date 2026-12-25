@@ -1,6 +1,7 @@
 package debate
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -9,6 +10,7 @@ import (
 	"atoman/internal/modules/reference"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/contentguard"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -176,10 +178,18 @@ func (s *Service) CreateEntry(user authctx.CurrentUser, debateID uuid.UUID, req 
 	if content == "" || utf8.RuneCountInString(content) > maxDebateEntryContentLength {
 		return DebateEntryDTO{}, apperr.BadRequest("debate.entry_invalid", "content is required and must fit within limit")
 	}
+	guardText := title + "\n" + content
+	guardDecision, err := contentguard.Enforce(context.Background(), contentguard.ScopeDebate, guardText)
+	if err != nil {
+		return DebateEntryDTO{}, err
+	}
+	if err := contentguard.CheckNewAccount(context.Background(), user.ID, contentguard.ActionDebateEntry); err != nil {
+		return DebateEntryDTO{}, err
+	}
 
 	var createdID uuid.UUID
 	var notifyIDs []uuid.UUID
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var debate model.Debate
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&debate, "id = ?", debateID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -244,6 +254,7 @@ func (s *Service) CreateEntry(user authctx.CurrentUser, debateID uuid.UUID, req 
 		return DebateEntryDTO{}, err
 	}
 	s.publishNotifications(notifyIDs)
+	contentguard.Flag(context.Background(), guardDecision, contentguard.ScopeDebate, "debate_entry", createdID, user.ID, guardText)
 	return s.loadSingleEntryDTO(debateID, createdID)
 }
 

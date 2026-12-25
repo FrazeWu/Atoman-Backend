@@ -29,6 +29,14 @@ func TestModerationQueueSwaggerDocumentsEndpoints(t *testing.T) {
 		"/api/v1/admin/moderation/appeals/{kind}/{appealID}/resolve": "post",
 		"/api/v1/books/publication-requests/{requestId}/appeals":     "post",
 		"/api/v1/books/admin/publication-appeals/{appealId}":         "put",
+		"/api/v1/admin/content-guard/rules/{id}":                     "put",
+	}
+	expectedList := spec.Paths["/api/v1/admin/content-guard/rules"]
+	if _, ok := expectedList["get"]; !ok {
+		t.Errorf("missing Swagger operation get /api/v1/admin/content-guard/rules")
+	}
+	if _, ok := expectedList["post"]; !ok {
+		t.Errorf("missing Swagger operation post /api/v1/admin/content-guard/rules")
 	}
 	for path, method := range expected {
 		operation, ok := spec.Paths[path][method]

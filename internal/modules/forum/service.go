@@ -14,6 +14,7 @@ import (
 	"atoman/internal/modules/reference"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/contentguard"
 	"atoman/internal/platform/indexnow"
 	coreservice "atoman/internal/service"
 
@@ -259,6 +260,11 @@ func (s *Service) CreateTopic(user authctx.CurrentUser, req CreateTopicRequest) 
 	} else if silenced {
 		return model.ForumTopic{}, apperr.Forbidden("forum.user_silenced", "You are temporarily silenced")
 	}
+	guardText := title + "\n" + content
+	guardDecision, err := contentguard.Enforce(context.Background(), contentguard.ScopeForum, guardText)
+	if err != nil {
+		return model.ForumTopic{}, err
+	}
 	tags, err := normalizeTags(req.Tags)
 	if err != nil {
 		return model.ForumTopic{}, err
@@ -290,6 +296,7 @@ func (s *Service) CreateTopic(user authctx.CurrentUser, req CreateTopicRequest) 
 		log.Printf("forum follow notification failed for topic %s: %v", topic.ID, err)
 	}
 	s.evaluateTrustAfterWrite(user.ID)
+	contentguard.Flag(context.Background(), guardDecision, contentguard.ScopeForum, "topic", topic.ID, user.ID, guardText)
 	created, err := s.repo.GetTopic(user, topic.ID)
 	if err == nil {
 		s.notifyIndexNowTopic(created)

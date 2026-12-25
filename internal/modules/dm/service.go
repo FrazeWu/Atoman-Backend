@@ -14,6 +14,7 @@ import (
 
 	"atoman/internal/model"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/contentguard"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -315,9 +316,13 @@ func validChannelPermission(value string) bool {
 }
 
 func (s *Service) SendToTarget(ctx context.Context, actorUserID uuid.UUID, target TargetRef, input SendInput) (MessageDTO, error) {
+	guardDecision, err := contentguard.Enforce(ctx, contentguard.ScopeDM, input.Content)
+	if err != nil {
+		return MessageDTO{}, err
+	}
 	var result MessageDTO
 	created := false
-	err := s.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		repo := NewRepo(tx)
 		if existing, err := repo.FindMessageByClientID(actorUserID, input.ClientMessageID); err == nil {
 			result = messageDTO(existing)
@@ -336,6 +341,11 @@ func (s *Service) SendToTarget(ctx context.Context, actorUserID uuid.UUID, targe
 		if err != nil {
 			return err
 		}
+		if _, err := repo.FindConversation(first, second); errors.Is(err, gorm.ErrRecordNotFound) {
+			if err := contentguard.CheckNewAccount(ctx, actorUserID, contentguard.ActionDMConversation); err != nil {
+				return err
+			}
+		}
 		conversation, err := repo.FindOrCreateConversation(first, second)
 		if err != nil {
 			return err
@@ -352,15 +362,20 @@ func (s *Service) SendToTarget(ctx context.Context, actorUserID uuid.UUID, targe
 	}
 	result, err = s.messageDTO(ctx, model.DMMessage{Base: model.Base{ID: result.ID, CreatedAt: result.CreatedAt}, ConversationID: result.ConversationID, SenderType: result.SenderType, SenderID: result.SenderID, ClientMessageID: result.ClientMessageID, Content: result.Content, ImageID: result.ImageID})
 	if err == nil && created {
+		contentguard.Flag(ctx, guardDecision, contentguard.ScopeDM, "dm_message", result.ID, actorUserID, input.Content)
 		s.publishMessageCreated(ctx, result)
 	}
 	return result, err
 }
 
 func (s *Service) SendInConversation(ctx context.Context, actorUserID, conversationID uuid.UUID, input SendInput) (MessageDTO, error) {
+	guardDecision, err := contentguard.Enforce(ctx, contentguard.ScopeDM, input.Content)
+	if err != nil {
+		return MessageDTO{}, err
+	}
 	var result MessageDTO
 	created := false
-	err := s.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		repo := NewRepo(tx)
 		if existing, err := repo.FindMessageByClientID(actorUserID, input.ClientMessageID); err == nil {
 			result = messageDTO(existing)
@@ -383,6 +398,7 @@ func (s *Service) SendInConversation(ctx context.Context, actorUserID, conversat
 	}
 	result, err = s.messageDTO(ctx, model.DMMessage{Base: model.Base{ID: result.ID, CreatedAt: result.CreatedAt}, ConversationID: result.ConversationID, SenderType: result.SenderType, SenderID: result.SenderID, ClientMessageID: result.ClientMessageID, Content: result.Content, ImageID: result.ImageID})
 	if err == nil && created {
+		contentguard.Flag(ctx, guardDecision, contentguard.ScopeDM, "dm_message", result.ID, actorUserID, input.Content)
 		s.publishMessageCreated(ctx, result)
 	}
 	return result, err

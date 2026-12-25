@@ -15,6 +15,7 @@ import (
 	"atoman/internal/modules/lifecycle"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/contentguard"
 	"atoman/internal/platform/httpx"
 	"atoman/internal/platform/indexnow"
 
@@ -671,6 +672,22 @@ func (h *Handler) updatePost(c *gin.Context) {
 			return
 		}
 	}
+	guardText := req.Title + "\n" + req.Summary + "\n" + req.Content
+	var guardDecision contentguard.Decision
+	if effectiveStatus == "published" {
+		decision, err := contentguard.Enforce(c.Request.Context(), contentguard.ScopeBlog, guardText)
+		if err != nil {
+			httpx.Error(c, err)
+			return
+		}
+		if !wasPublished {
+			if err := contentguard.CheckNewAccount(c.Request.Context(), user.ID, contentguard.ActionBlogPublish); err != nil {
+				httpx.Error(c, err)
+				return
+			}
+		}
+		guardDecision = decision
+	}
 
 	entryUpdates := map[string]any{
 		"title": strings.TrimSpace(req.Title), "summary": strings.TrimSpace(req.Summary),
@@ -774,6 +791,7 @@ func (h *Handler) updatePost(c *gin.Context) {
 	if wasPublic || isPublicPostState(content.Status, content.Visibility) {
 		indexnow.NotifyPaths(seoPostPath(content.ID))
 	}
+	contentguard.Flag(c.Request.Context(), guardDecision, contentguard.ScopeBlog, "post", postID, user.ID, guardText)
 	httpx.OK(c, http.StatusOK, postDTOs[0])
 }
 
@@ -1086,6 +1104,20 @@ func (h *Handler) updatePostStatus(c *gin.Context, status string) {
 		}
 	}
 	wasPublished, wasPublic := post.Status == "published", isPublicPostState(post.Status, post.Visibility)
+	guardText := post.Title + "\n" + post.Summary + "\n" + post.Content
+	var guardDecision contentguard.Decision
+	if status == "published" && !wasPublished {
+		decision, err := contentguard.Enforce(c.Request.Context(), contentguard.ScopeBlog, guardText)
+		if err != nil {
+			httpx.Error(c, err)
+			return
+		}
+		if err := contentguard.CheckNewAccount(c.Request.Context(), post.UserID, contentguard.ActionBlogPublish); err != nil {
+			httpx.Error(c, err)
+			return
+		}
+		guardDecision = decision
+	}
 	if err := h.service.db.Transaction(func(tx *gorm.DB) error {
 		updates := map[string]any{"status": status, "scheduled_at": nil}
 		if status == "published" && post.PublishedAt == nil {
@@ -1120,6 +1152,7 @@ func (h *Handler) updatePostStatus(c *gin.Context, status string) {
 		httpx.Error(c, err)
 		return
 	}
+	contentguard.Flag(c.Request.Context(), guardDecision, contentguard.ScopeBlog, "post", postID, post.UserID, guardText)
 	if wasPublic || isPublicPostState(post.Status, post.Visibility) {
 		indexnow.NotifyPaths(seoPostPath(post.ID))
 	}

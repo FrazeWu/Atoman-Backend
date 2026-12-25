@@ -500,7 +500,7 @@ func MigrateSchema(db *gorm.DB) error {
 		&model.UserStudioState{}, &model.StudioModuleSettings{}, &model.StudioMetricEvent{}, &model.StudioInteractionState{}, &model.StudioReplyTemplate{}, &model.StudioGoalCycle{}, &model.StudioGoal{}, &model.StudioGoalAction{}, &model.StudioGoalReview{}, &model.ContentLifecycleEvent{},
 		&model.ContentProgress{}, &model.ContentNotificationPreference{}, &model.ContentPublicationEvent{}, &model.BlogPublishSchedule{}, &model.ContentBlogTag{}, &model.ContentBlogUserTag{}, &model.BlogRecommendationPreference{}, &model.BlogPostReport{}, &model.BlogPostAppeal{},
 		&model.Post{}, &model.BlogPostVersion{}, &model.PostCollection{}, &model.BlogDraft{}, &model.BlogRecommendationFeedback{}, &model.RecommendationFeedback{}, &model.ShortNote{},
-		&model.ShortNoteMedia{}, &model.ShortNoteVote{}, &model.ShortNoteRead{}, &model.ShortNoteTag{}, &model.ShortNoteReport{}, &model.ModerationAppeal{}, &model.ContentReport{}, &model.UserTheme{}, &model.Like{}, &model.PostRating{},
+		&model.ShortNoteMedia{}, &model.ShortNoteVote{}, &model.ShortNoteRead{}, &model.ShortNoteTag{}, &model.ShortNoteReport{}, &model.ModerationAppeal{}, &model.ContentGuardRule{}, &model.ContentGuardFlag{}, &model.ContentReport{}, &model.UserTheme{}, &model.Like{}, &model.PostRating{},
 		&model.ReputationRun{}, &model.BlogQualitySnapshot{}, &model.UserReputationSnapshot{},
 		&model.MusicContributionEvent{}, &model.MusicContributionEvidence{},
 		&model.AuditLog{}, &model.ActivityLog{}, &model.MediaAsset{}, &model.ContentMediaAsset{},

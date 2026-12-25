@@ -2083,6 +2083,34 @@ definitions:
       username:
         type: string
     type: object
+  contentguard.RuleBody:
+    properties:
+      enabled:
+        type: boolean
+      level:
+        type: string
+      match_type:
+        type: string
+      pattern:
+        type: string
+      scope:
+        type: string
+    type: object
+  contentguard.RuleListResponse:
+    properties:
+      data:
+        properties:
+          items:
+            items:
+              $ref: '#/definitions/model.ContentGuardRule'
+            type: array
+        type: object
+    type: object
+  contentguard.RuleResponse:
+    properties:
+      data:
+        $ref: '#/definitions/model.ContentGuardRule'
+    type: object
   debate.CreateChallengeRequest:
     properties:
       rationale:
@@ -7699,6 +7727,29 @@ definitions:
       is_default:
         type: boolean
       name:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  model.ContentGuardRule:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      enabled:
+        type: boolean
+      hit_count:
+        type: integer
+      id:
+        type: string
+      level:
+        type: string
+      match_type:
+        type: string
+      pattern:
+        type: string
+      scope:
         type: string
       updated_at:
         type: string
@@ -13906,6 +13957,141 @@ paths:
       tags:
       - admin
       - comment-admin
+  /api/v1/admin/content-guard/rules:
+    get:
+      description: 管理员接口。返回全部规则及命中次数。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/contentguard.RuleListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 关键词规则列表
+      tags:
+      - admin
+    post:
+      consumes:
+      - application/json
+      description: 管理员接口。正则无法编译时拒绝保存。
+      parameters:
+      - description: 规则
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/contentguard.RuleBody'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/contentguard.RuleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 新增关键词规则
+      tags:
+      - admin
+  /api/v1/admin/content-guard/rules/{id}:
+    delete:
+      parameters:
+      - description: 规则 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 删除关键词规则
+      tags:
+      - admin
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 规则 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 规则
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/contentguard.RuleBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/contentguard.RuleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 修改关键词规则
+      tags:
+      - admin
   /api/v1/admin/dm/reports:
     get:
       parameters:
