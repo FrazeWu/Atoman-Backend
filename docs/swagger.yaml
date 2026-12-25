@@ -9445,6 +9445,91 @@ definitions:
       updated_at:
         type: string
     type: object
+  moderation.Action:
+    enum:
+    - uphold
+    - reject
+    - hide
+    - remove
+    - restore
+    type: string
+    x-enum-varnames:
+    - ActionUphold
+    - ActionReject
+    - ActionHide
+    - ActionRemove
+    - ActionRestore
+  moderation.CountsResponse:
+    properties:
+      data:
+        properties:
+          counts:
+            additionalProperties:
+              format: int64
+              type: integer
+            type: object
+        type: object
+    type: object
+  moderation.QueueItem:
+    properties:
+      first_reported_at:
+        type: string
+      kind:
+        type: string
+      last_reported_at:
+        type: string
+      priority:
+        description: Priority orders the queue, highest first. It is the number of
+          distinct reporters.
+        type: number
+      report_id:
+        type: string
+      reporter_count:
+        type: integer
+      status:
+        type: string
+      target_excerpt:
+        type: string
+      target_id:
+        type: string
+      target_title:
+        type: string
+      target_type:
+        type: string
+      top_reason:
+        type: string
+    type: object
+  moderation.QueuePage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/moderation.QueueItem'
+        type: array
+      next_cursor:
+        type: string
+    type: object
+  moderation.QueueResponse:
+    properties:
+      data:
+        $ref: '#/definitions/moderation.QueuePage'
+    type: object
+  moderation.ResolveBody:
+    properties:
+      action:
+        $ref: '#/definitions/moderation.Action'
+      guideline_id:
+        type: string
+      reason:
+        type: string
+    type: object
+  moderation.ResolveResponse:
+    properties:
+      data:
+        properties:
+          resolved:
+            type: boolean
+        type: object
+    type: object
   monthlystats.ClientErrors:
     properties:
       by_kind:
@@ -14074,6 +14159,125 @@ paths:
       security:
       - BearerAuth: []
       summary: 预览订阅源永久删除影响
+      tags:
+      - admin
+  /api/v1/admin/moderation/counts:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.CountsResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 审核队列各类待处理数
+      tags:
+      - admin
+  /api/v1/admin/moderation/queue:
+    get:
+      description: 管理员接口。合并各模块待处理举报，同一目标的多条举报合并为一项；按优先级、最近举报时间排序，游标分页。
+      parameters:
+      - description: 举报类别
+        in: query
+        name: kind
+        type: string
+      - description: 状态，目前只支持 pending
+        in: query
+        name: status
+        type: string
+      - description: 上一页返回的 next_cursor
+        in: query
+        name: cursor
+        type: string
+      - description: 每页数量，默认 20，最大 100
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.QueueResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 统一审核队列
+      tags:
+      - admin
+  /api/v1/admin/moderation/queue/{kind}/{reportID}/resolve:
+    post:
+      consumes:
+      - application/json
+      description: 管理员接口。调用对应模块已有的处置逻辑，并关闭同一目标的全部待处理举报；写入审计日志 moderation.<kind>.<action>。
+      parameters:
+      - description: 举报类别
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: 队列项的 report_id
+        in: path
+        name: reportID
+        required: true
+        type: string
+      - description: 处置
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/moderation.ResolveBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.ResolveResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 处置审核队列中的一项
       tags:
       - admin
   /api/v1/admin/music/entries:

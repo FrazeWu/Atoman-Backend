@@ -312,30 +312,43 @@ func ResolveContentReport(db *gorm.DB) gin.HandlerFunc {
 			httpx.Error(c, apperr.BadRequest("validation.invalid_request", "decision must be upheld or rejected"))
 			return
 		}
-		var report model.ContentReport
-		if err := db.Where("id = ?", id).First(&report).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				httpx.Error(c, apperr.NotFound("content.report_not_found", "report not found"))
-				return
-			}
-			httpx.Error(c, err)
-			return
-		}
-		now := time.Now().UTC()
-		updates := map[string]any{
-			"status":          decision,
-			"reviewer_id":     reviewer.ID,
-			"reviewed_at":     now,
-			"resolution_note": strings.TrimSpace(input.ResolutionNote),
-		}
-		if err := db.Model(&report).Updates(updates).Error; err != nil {
-			httpx.Error(c, err)
-			return
-		}
-		if err := db.Where("id = ?", id).First(&report).Error; err != nil {
+		report, err := ApplyContentReportDecision(db, reviewer.ID, id, decision, input.ResolutionNote, false)
+		if err != nil {
 			httpx.Error(c, err)
 			return
 		}
 		httpx.OK(c, http.StatusOK, report)
 	}
+}
+
+// ApplyContentReportDecision closes a content report as "upheld" or "rejected".
+// With closeSiblings, the other pending reports on the same target get the same decision.
+func ApplyContentReportDecision(db *gorm.DB, reviewerID, reportID uuid.UUID, decision, note string, closeSiblings bool) (model.ContentReport, error) {
+	var report model.ContentReport
+	if err := db.Where("id = ?", reportID).First(&report).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.ContentReport{}, apperr.NotFound("content.report_not_found", "report not found")
+		}
+		return model.ContentReport{}, err
+	}
+	updates := map[string]any{
+		"status":          decision,
+		"reviewer_id":     reviewerID,
+		"reviewed_at":     time.Now().UTC(),
+		"resolution_note": strings.TrimSpace(note),
+	}
+	if err := db.Model(&report).Updates(updates).Error; err != nil {
+		return model.ContentReport{}, err
+	}
+	if closeSiblings {
+		if err := db.Model(&model.ContentReport{}).
+			Where("target_type = ? AND target_id = ? AND status = ? AND id <> ?", report.TargetType, report.TargetID, "pending", reportID).
+			Updates(updates).Error; err != nil {
+			return model.ContentReport{}, err
+		}
+	}
+	if err := db.Where("id = ?", reportID).First(&report).Error; err != nil {
+		return model.ContentReport{}, err
+	}
+	return report, nil
 }

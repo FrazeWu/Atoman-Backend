@@ -21,6 +21,7 @@ import (
 	"atoman/internal/modules/forum_moderation"
 	"atoman/internal/modules/lifecycle"
 	"atoman/internal/modules/mail"
+	"atoman/internal/modules/moderation"
 	"atoman/internal/modules/monthlystats"
 	"atoman/internal/modules/movies"
 	"atoman/internal/modules/music"
@@ -157,13 +158,22 @@ func RegisterV1RoutesWithNotifications(
 	weeklysummary.RegisterRoutes(group, weeklysummary.NewService(db))
 	monthlystats.RegisterRoutes(group, db, monthlystats.NewService(db))
 	notification.RegisterAdminRoutes(group, notificationService)
-	dm.RegisterRoutes(group, dm.NewService(dm.NewRepo(db), dm.NewImageStoreFromEnv(s3Client), dm.UserHubPublisher{Hub: userHub}, notificationService))
+	dmService := dm.NewService(dm.NewRepo(db), dm.NewImageStoreFromEnv(s3Client), dm.UserHubPublisher{Hub: userHub}, notificationService)
+	dm.RegisterRoutes(group, dmService)
 	forumGroup := group.Group("/forum")
 	forum.RegisterRoutes(forumGroup, forumService)
 	forum_engagement.RegisterRoutes(forumGroup, forum_engagement.NewService(db))
 	forumModerationService := forum_moderation.NewService(db)
 	forum_moderation.RegisterLegacyRoutes(forumGroup, forumModerationService)
 	forum_moderation.RegisterRoutes(forumGroup.Group("/moderation"), forumModerationService)
+	moderation.RegisterRoutes(group, db, moderation.NewService(db,
+		moderation.NewForumSource(db, forumModerationService),
+		moderation.NewCommentSource(db, commentService),
+		moderation.NewBlogSource(db, blogService),
+		moderation.NewBookSource(db, bookService),
+		moderation.NewDMSource(db, dmService),
+		moderation.NewContentSource(db),
+	))
 	debateGroup := group.Group("")
 	debateGroup.Use(middleware.OptionalAuthMiddleware())
 	debateService := debate.NewService(db, commentService)

@@ -202,29 +202,60 @@ func (h *Handler) moderateBlogPostReport(c *gin.Context) {
 		httpx.Error(c, apperr.BadRequest("validation.invalid_request", "action must be restore, archive, or reject"))
 		return
 	}
-	if err := h.service.db.Transaction(func(tx *gorm.DB) error {
+	decision := ReportDecision{ReportStatus: "rejected"}
+	switch action {
+	case "restore":
+		decision.ReportStatus, decision.ContentStatus = "upheld", "published"
+	case "archive":
+		decision.ContentStatus = "archived"
+	}
+	if err := h.service.ApplyReportDecision(user, reportID, decision); err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// ReportDecision is how a blog post report is closed.
+type ReportDecision struct {
+	// ReportStatus is stored on the report.
+	ReportStatus string
+	// ContentStatus, when set, becomes the post's status.
+	ContentStatus string
+	// CloseSiblings applies ReportStatus to the other pending reports on the same post too.
+	CloseSiblings bool
+	// RestoreIfHidden republishes the post when it is currently moderated_hidden.
+	RestoreIfHidden bool
+}
+
+// ApplyReportDecision closes a report, optionally with the other pending reports on the same post.
+func (s *Service) ApplyReportDecision(actor authctx.CurrentUser, reportID uuid.UUID, d ReportDecision) error {
+	if !authctx.RoleAtLeast(actor.Role, authctx.RoleAdmin) {
+		return apperr.Forbidden("blog.moderation_forbidden", "moderator access required")
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
 		var report model.BlogPostReport
 		if err := tx.First(&report, "id = ?", reportID).Error; err != nil {
 			return apperr.NotFound("blog.report_not_found", "report not found")
 		}
 		now := time.Now().UTC()
-		status := "rejected"
-		if action == "restore" {
-			status = "upheld"
-		}
-		if err := tx.Model(&report).Updates(map[string]any{"status": status, "reviewer_id": user.ID, "reviewed_at": now}).Error; err != nil {
+		updates := map[string]any{"status": d.ReportStatus, "reviewer_id": actor.ID, "reviewed_at": now}
+		if err := tx.Model(&report).Updates(updates).Error; err != nil {
 			return err
 		}
-		if action == "restore" {
-			return tx.Model(&model.ContentEntry{}).Where("id = ?", report.ContentID).Update("status", "published").Error
+		if d.CloseSiblings {
+			if err := tx.Model(&model.BlogPostReport{}).
+				Where("content_id = ? AND status = ? AND id <> ?", report.ContentID, "pending", reportID).
+				Updates(updates).Error; err != nil {
+				return err
+			}
 		}
-		if action == "archive" {
-			return tx.Model(&model.ContentEntry{}).Where("id = ?", report.ContentID).Update("status", "archived").Error
+		if d.ContentStatus != "" {
+			return tx.Model(&model.ContentEntry{}).Where("id = ?", report.ContentID).Update("status", d.ContentStatus).Error
+		}
+		if d.RestoreIfHidden {
+			return tx.Model(&model.ContentEntry{}).Where("id = ? AND status = ?", report.ContentID, "moderated_hidden").Update("status", "published").Error
 		}
 		return nil
-	}); err != nil {
-		httpx.Error(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
+	})
 }
