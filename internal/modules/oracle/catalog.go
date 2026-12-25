@@ -130,10 +130,14 @@ func (s *Service) List(ctx context.Context, f Filter) (Page[Entry], error) {
 		db = db.Where("origin = ?", f.Origin)
 	}
 	if f.Status != "" && f.Status != "all" {
-		if !allowed(f.Status, "editorial_reference", "dataset_reference", "no_reference", "dataset_undeciphered", "dataset_other", "unlabeled") {
-			return out, invalid("标注状态无效")
+		if f.Status == "has_reference" {
+			db = db.Where("status IN ('editorial_reference','dataset_reference')")
+		} else {
+			if !allowed(f.Status, "editorial_reference", "dataset_reference", "no_reference", "dataset_undeciphered", "dataset_other", "unlabeled") {
+				return out, invalid("标注状态无效")
+			}
+			db = db.Where("status = ?", f.Status)
 		}
-		db = db.Where("status = ?", f.Status)
 	}
 	order := "occurrence_count DESC,id"
 	switch f.Sort {

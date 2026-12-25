@@ -43,6 +43,18 @@ func RegisterRoutes(g *gin.RouterGroup, s *Service) {
 		v, e := s.Inscription(c.Request.Context(), c.Query("id"), number(c, "n", 0))
 		send(c, v, e)
 	})
+	g.GET("/entry/inscriptions", func(c *gin.Context) {
+		v, e := s.EntryInscriptions(c.Request.Context(), c.Query("id"), number(c, "page", 1), number(c, "limit", 12))
+		send(c, v, e)
+	})
+	g.GET("/plates", func(c *gin.Context) {
+		v, e := s.Plates(c.Request.Context(), c.Query("q"), c.Query("sort"), number(c, "page", 1), number(c, "limit", 24))
+		send(c, v, e)
+	})
+	g.GET("/plate", func(c *gin.Context) {
+		v, e := s.Plate(c.Request.Context(), c.Query("document_id"))
+		send(c, v, e)
+	})
 	g.GET("/research", func(c *gin.Context) { v, e := s.Research(c.Request.Context()); send(c, v, e) })
 	g.GET("/quiz", func(c *gin.Context) {
 		stage := c.DefaultQuery("stage", "intro")
