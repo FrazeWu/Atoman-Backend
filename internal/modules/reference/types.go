@@ -99,6 +99,9 @@ type ResolvedReference struct {
 	Module      string     `json:"module,omitempty"`
 	Path        string     `json:"path,omitempty"`
 	Available   bool       `json:"available"`
+	// Status is ok, deleted, hidden or forbidden. For anything but ok, Label and Excerpt come from the snapshot taken when cited.
+	Status  string     `json:"status" enums:"ok,deleted,hidden,forbidden"`
+	CitedAt *time.Time `json:"cited_at,omitempty"`
 }
 
 type SearchResponse struct {

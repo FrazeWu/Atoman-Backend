@@ -215,5 +215,60 @@ func TestResolveStoredRowsPreservesMetadataAndUnavailablePlaceholders(t *testing
 	require.Equal(t, "article", afterItems[0].TargetType)
 	require.Equal(t, ids["article"], afterItems[0].TargetID)
 	require.False(t, afterItems[0].Available)
-	require.Empty(t, afterItems[0].Excerpt)
+	require.Equal(t, StatusDeleted, afterItems[0].Status)
+	require.Equal(t, "Feed Article", afterItems[0].Label, "the title saved when cited survives deletion")
+	require.Equal(t, "引用摘要内容", afterItems[0].Excerpt)
+	require.NotNil(t, afterItems[0].CitedAt)
+}
+
+func TestResolveStoredRowsReportsOkDeletedHiddenAndForbidden(t *testing.T) {
+	service, db, actor, ids := seededReferenceService(t)
+	sourceID := uuid.New()
+	source := Source{Type: "short_note", ID: sourceID, ActorID: actor.UUID, Audience: AudiencePublic}
+	content := "@article:" + ids["article"].String() + " @post:" + ids["post"].String() + " @thread:" + ids["thread"].String()
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		_, err := service.ReplacePublished(tx, source, []Field{{Name: "content", Content: content}})
+		return err
+	}))
+	var rows []model.ContentReference
+	require.NoError(t, db.Order("start_offset").Find(&rows, "source_id = ?", sourceID).Error)
+	require.Len(t, rows, 3)
+	for _, row := range rows {
+		require.NotEmpty(t, row.SnapshotTitle, row.TargetType)
+	}
+	statusByType := func() map[string]string {
+		resolved, err := service.ResolveStoredRows(db, Viewer{}, rows)
+		require.NoError(t, err)
+		result := map[string]string{}
+		for _, item := range resolved[sourceID] {
+			result[item.TargetType] = item.Status
+		}
+		return result
+	}
+	require.Equal(t, map[string]string{"article": StatusOK, "post": StatusOK, "thread": StatusOK}, statusByType())
+
+	// Soft-deleted and hard-deleted targets are both reported as deleted.
+	require.NoError(t, db.Delete(&model.FeedItem{}, "id = ?", ids["article"]).Error)
+	require.NoError(t, db.Unscoped().Delete(&model.ForumTopic{}, "id = ?", ids["thread"]).Error)
+	// A target that still exists but is no longer visible to the viewer is hidden.
+	require.NoError(t, db.Table("posts").Where("id = ?", ids["post"]).Update("status", "draft").Error)
+	got := statusByType()
+	require.Equal(t, StatusDeleted, got["article"])
+	require.Equal(t, StatusDeleted, got["thread"])
+	require.Equal(t, StatusHidden, got["post"])
+
+	// A private target is forbidden rather than hidden.
+	require.NoError(t, db.Table("posts").Where("id = ?", ids["post"]).Updates(map[string]any{"status": "published", "visibility": "private"}).Error)
+	require.Equal(t, StatusForbidden, statusByType()["post"])
+}
+
+func TestResolvePreviewReportsStatusForUnavailableTargets(t *testing.T) {
+	service, db, _, ids := seededReferenceService(t)
+	require.NoError(t, db.Delete(&model.FeedItem{}, "id = ?", ids["article"]).Error)
+	items, err := service.ResolvePreview(Viewer{}, "@article:"+ids["article"].String()+" @post:"+ids["post"].String())
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	require.Equal(t, StatusDeleted, items[0].Status)
+	require.False(t, items[0].Available)
+	require.Equal(t, StatusOK, items[1].Status)
 }

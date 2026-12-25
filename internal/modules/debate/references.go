@@ -182,6 +182,8 @@ func projectNonRelationReferences(tx *gorm.DB, debate model.Debate, revisionID, 
 		id   uuid.UUID
 	}
 	inherited := make(map[targetKey]struct{})
+	inheritedRows := make(map[targetKey]model.ContentReference)
+	snapshots := make(map[targetKey]reference.Target)
 	if baseRevisionID != uuid.Nil {
 		var priorRows []model.ContentReference
 		if err := tx.Where("source_type = ? AND source_id = ? AND source_field = ?", "debate_revision", baseRevisionID, "content").
@@ -190,6 +192,7 @@ func projectNonRelationReferences(tx *gorm.DB, debate model.Debate, revisionID, 
 		}
 		for _, row := range priorRows {
 			inherited[targetKey{kind: row.TargetType, id: row.TargetID}] = struct{}{}
+			inheritedRows[targetKey{kind: row.TargetType, id: row.TargetID}] = row
 		}
 	}
 
@@ -209,7 +212,10 @@ func projectNonRelationReferences(tx *gorm.DB, debate model.Debate, revisionID, 
 		}
 		key := targetKey{kind: item.TargetType, id: targetID}
 		if _, ok := validated[key]; !ok {
-			_, resolveErr := registry.Resolve(reference.Viewer{}, item.TargetType, targetID)
+			resolvedTarget, resolveErr := registry.Resolve(reference.Viewer{}, item.TargetType, targetID)
+			if resolveErr == nil {
+				snapshots[key] = resolvedTarget
+			}
 			if resolveErr != nil {
 				if errors.Is(resolveErr, reference.ErrTargetUnavailable) {
 					if _, keep := inherited[key]; !keep {
@@ -234,7 +240,7 @@ func projectNonRelationReferences(tx *gorm.DB, debate model.Debate, revisionID, 
 			}
 			validated[key] = struct{}{}
 		}
-		rows = append(rows, model.ContentReference{
+		row := model.ContentReference{
 			SourceType:  "debate_revision",
 			SourceID:    revisionID,
 			SourceField: "content",
@@ -242,7 +248,13 @@ func projectNonRelationReferences(tx *gorm.DB, debate model.Debate, revisionID, 
 			TargetID:    targetID,
 			StartOffset: item.Start,
 			EndOffset:   item.End,
-		})
+		}
+		if t, ok := snapshots[key]; ok {
+			reference.ApplySnapshot(&row, t)
+		} else if prior, ok := inheritedRows[key]; ok {
+			row.SnapshotTitle, row.SnapshotExcerpt = prior.SnapshotTitle, prior.SnapshotExcerpt
+		}
+		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
 		return nil
@@ -423,6 +435,8 @@ func (s *Service) referenceDTOs(debateID, revisionID uuid.UUID, refs []model.Deb
 					Module:      res.Module,
 					Path:        res.Path,
 					Available:   res.Available,
+					Status:      res.Status,
+					CitedAt:     res.CitedAt,
 				},
 				Relation:   nil,
 				ResourceID: res.TargetID,
