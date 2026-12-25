@@ -126,7 +126,15 @@ func TestTransparentHustPNGFlattensOverWhiteAndSupportsFullContext(t *testing.T)
 	cornerR, _, _, _ := hustImg.At(2, 2).RGBA()
 	require.Greater(t, cornerR>>8, uint32(235))
 
-	// Context supports full high-resolution 2000px plate (not capped to 1600px when size=full)
+	// Context thumb should stay lightweight (<= 420px) instead of forcing 1600px
+	tw := httptest.NewRecorder()
+	r.ServeHTTP(tw, httptest.NewRequest(http.MethodGet, "/oracle/context?id=o:mu&n=0&kind=rubbing&size=thumb", nil))
+	require.Equal(t, http.StatusOK, tw.Code)
+	thumbPlate, err := jpeg.Decode(bytes.NewReader(tw.Body.Bytes()))
+	require.NoError(t, err)
+	require.LessOrEqual(t, max(thumbPlate.Bounds().Dx(), thumbPlate.Bounds().Dy()), 420)
+
+	// Context supports full high-resolution 2400px plate (not capped to 1600px when size=full)
 	cw := httptest.NewRecorder()
 	r.ServeHTTP(cw, httptest.NewRequest(http.MethodGet, "/oracle/context?id=o:mu&n=0&kind=facsimile&size=full", nil))
 	require.Equal(t, http.StatusOK, cw.Code)
