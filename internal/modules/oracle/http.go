@@ -122,6 +122,26 @@ func RegisterRoutes(g *gin.RouterGroup, s *Service) {
 		})
 	}
 	private := g.Group("", middleware.AuthMiddleware())
+	private.GET("/export/packages", func(c *gin.Context) {
+		if _, ok := authctx.Current(c); !ok {
+			send(c, nil, apperr.Unauthorized("请登录"))
+			return
+		}
+		c.Header("Cache-Control", "private,no-store")
+		send(c, s.ExportPackages(), nil)
+	})
+	private.GET("/export", func(c *gin.Context) {
+		if _, ok := authctx.Current(c); !ok {
+			send(c, nil, apperr.Unauthorized("请登录"))
+			return
+		}
+		scope := c.DefaultQuery("scope", "metadata")
+		if !allowed(scope, "metadata", "rubbing", "facsimile", "hust") {
+			send(c, nil, invalid("下载范围无效"))
+			return
+		}
+		serveOracleExport(c.Writer, c.Request, s, scope)
+	})
 	private.GET("/profile", func(c *gin.Context) {
 		u, ok := authctx.Current(c)
 		if !ok {
