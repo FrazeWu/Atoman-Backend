@@ -144,3 +144,30 @@ func TestSelfChallengeCreatesNoNotification(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, debateNotifications(t, ctx, ctx.editor.ID, NotificationTypeChallenge))
 }
+
+func TestEvidenceCardKeepsSnapshotAfterTheCitedContentIsDeleted(t *testing.T) {
+	ctx := newStructuredDebateContext(t)
+	topic := createDebateForTest(t, ctx, "Snapshot debate", "body")
+	person := seedReferencePerson(t, ctx, "Snapshot Person")
+	entry, err := ctx.service.CreateEntry(ctx.editor, topic.ID, CreateDebateEntryRequest{
+		EntryType: model.DebateEntryTypeEvidence,
+		Stance:    model.DebateEntryStanceSupport,
+		Content:   "Evidence @person:" + person.ID.String(),
+	})
+	require.NoError(t, err)
+
+	live, err := ctx.service.loadSingleEntryDTO(topic.ID, entry.ID)
+	require.NoError(t, err)
+	require.Len(t, live.References, 1)
+	require.Equal(t, "ok", live.References[0].Status)
+
+	require.NoError(t, ctx.db.Delete(&model.TimelinePerson{}, "id = ?", person.ID).Error)
+	after, err := ctx.service.loadSingleEntryDTO(topic.ID, entry.ID)
+	require.NoError(t, err)
+	require.Len(t, after.References, 1)
+	card := after.References[0]
+	require.False(t, card.Available)
+	require.Equal(t, "deleted", card.Status)
+	require.Equal(t, "Snapshot Person", card.Label, "the title saved when cited is still shown")
+	require.NotNil(t, card.CitedAt)
+}

@@ -47428,6 +47428,9 @@
                 "available": {
                     "type": "boolean"
                 },
+                "cited_at": {
+                    "type": "string"
+                },
                 "excerpt": {
                     "type": "string"
                 },
@@ -47448,6 +47451,16 @@
                 },
                 "source_name": {
                     "type": "string"
+                },
+                "status": {
+                    "description": "Status is ok, deleted, hidden or forbidden; unavailable targets keep the title and excerpt saved when cited.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "deleted",
+                        "hidden",
+                        "forbidden"
+                    ]
                 },
                 "subtitle": {
                     "type": "string"
@@ -61624,6 +61637,9 @@
                 "available": {
                     "type": "boolean"
                 },
+                "cited_at": {
+                    "type": "string"
+                },
                 "end": {
                     "type": "integer"
                 },
@@ -61653,6 +61669,16 @@
                 },
                 "start": {
                     "type": "integer"
+                },
+                "status": {
+                    "description": "Status is ok, deleted, hidden or forbidden. For anything but ok, Label and Excerpt come from the snapshot taken when cited.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "deleted",
+                        "hidden",
+                        "forbidden"
+                    ]
                 },
                 "subtitle": {
                     "type": "string"

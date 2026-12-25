@@ -97,6 +97,9 @@ type DebateReferenceTargetDTO struct {
 	Module      string     `json:"module,omitempty"`
 	Path        string     `json:"path,omitempty"`
 	Available   bool       `json:"available"`
+	// Status is ok, deleted, hidden or forbidden; unavailable targets keep the title and excerpt saved when cited.
+	Status  string     `json:"status,omitempty" enums:"ok,deleted,hidden,forbidden"`
+	CitedAt *time.Time `json:"cited_at,omitempty"`
 }
 
 type DebateReferenceRelationDTO struct {

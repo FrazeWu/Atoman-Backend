@@ -47431,6 +47431,9 @@ const docTemplate = `{
                 "available": {
                     "type": "boolean"
                 },
+                "cited_at": {
+                    "type": "string"
+                },
                 "excerpt": {
                     "type": "string"
                 },
@@ -47451,6 +47454,16 @@ const docTemplate = `{
                 },
                 "source_name": {
                     "type": "string"
+                },
+                "status": {
+                    "description": "Status is ok, deleted, hidden or forbidden; unavailable targets keep the title and excerpt saved when cited.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "deleted",
+                        "hidden",
+                        "forbidden"
+                    ]
                 },
                 "subtitle": {
                     "type": "string"
@@ -61627,6 +61640,9 @@ const docTemplate = `{
                 "available": {
                     "type": "boolean"
                 },
+                "cited_at": {
+                    "type": "string"
+                },
                 "end": {
                     "type": "integer"
                 },
@@ -61656,6 +61672,16 @@ const docTemplate = `{
                 },
                 "start": {
                     "type": "integer"
+                },
+                "status": {
+                    "description": "Status is ok, deleted, hidden or forbidden. For anything but ok, Label and Excerpt come from the snapshot taken when cited.",
+                    "type": "string",
+                    "enum": [
+                        "ok",
+                        "deleted",
+                        "hidden",
+                        "forbidden"
+                    ]
                 },
                 "subtitle": {
                     "type": "string"

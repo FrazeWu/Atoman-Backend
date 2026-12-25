@@ -513,6 +513,7 @@ func resolveContentReferenceTokens(
 	registry := reference.NewRegistry(tx)
 	validated := make(map[referenceTargetKey]struct{})
 	rows := make([]model.ContentReference, 0, len(parsed))
+	snapshots := make(map[referenceTargetKey]reference.Target)
 	for _, item := range parsed {
 		if item.Kind != reference.KindResource {
 			continue
@@ -526,7 +527,10 @@ func resolveContentReferenceTokens(
 		}
 		key := referenceTargetKey{kind: item.TargetType, id: targetID}
 		if _, ok := validated[key]; !ok {
-			_, resolveErr := registry.Resolve(reference.Viewer{}, item.TargetType, targetID)
+			resolvedTarget, resolveErr := registry.Resolve(reference.Viewer{}, item.TargetType, targetID)
+			if resolveErr == nil {
+				snapshots[key] = resolvedTarget
+			}
 			if resolveErr != nil {
 				if errors.Is(resolveErr, reference.ErrTargetUnavailable) {
 					if _, keep := inherited[key]; !keep {
@@ -551,14 +555,18 @@ func resolveContentReferenceTokens(
 			}
 			validated[key] = struct{}{}
 		}
-		rows = append(rows, model.ContentReference{
+		row := model.ContentReference{
 			SourceType:  sourceType,
 			SourceField: sourceField,
 			TargetType:  item.TargetType,
 			TargetID:    targetID,
 			StartOffset: item.Start,
 			EndOffset:   item.End,
-		})
+		}
+		if t, ok := snapshots[key]; ok {
+			reference.ApplySnapshot(&row, t)
+		}
+		rows = append(rows, row)
 	}
 
 	if requireResource && len(rows) == 0 {
