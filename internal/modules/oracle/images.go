@@ -206,11 +206,21 @@ func scaled(src image.Image, b image.Rectangle, maxSide int) image.Image {
 }
 
 func (s *Service) documentDimensions(ctx context.Context, documentID string) (int, int) {
-	if s.db == nil || s.assets == nil || documentID == "" {
+	if s.db == nil || documentID == "" {
 		return 0, 0
 	}
-	var doc struct{ RubbingPath string }
-	if err := s.db.WithContext(ctx).Table("oracle_documents").Select("rubbing_path").Where("document_id=?", documentID).Take(&doc).Error; err != nil || doc.RubbingPath == "" {
+	var doc struct {
+		RubbingPath string
+		Width       int
+		Height      int
+	}
+	if err := s.db.WithContext(ctx).Table("oracle_documents").Select("rubbing_path, width, height").Where("document_id=?", documentID).Take(&doc).Error; err != nil {
+		return 0, 0
+	}
+	if doc.Width > 0 && doc.Height > 0 {
+		return doc.Width, doc.Height
+	}
+	if s.assets == nil || doc.RubbingPath == "" {
 		return 0, 0
 	}
 	select {

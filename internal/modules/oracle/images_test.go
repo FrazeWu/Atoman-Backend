@@ -69,7 +69,7 @@ func setupOracleTestFixture(t *testing.T) (*Service, *gin.Engine) {
 	for _, ddl := range []string{
 		`CREATE TABLE oracle_entries (id TEXT PRIMARY KEY, origin TEXT, partition TEXT, status TEXT, label TEXT, display TEXT, reference_json TEXT, image_count INTEGER, occurrence_count INTEGER, document_count INTEGER, note TEXT, search_blob TEXT, course_order INTEGER)`,
 		`CREATE TABLE oracle_samples (entry_id TEXT, ordinal INTEGER, member TEXT, token_id TEXT, document_id TEXT, bbox TEXT, rubbing_name TEXT, sentence_id TEXT, source_prefix TEXT)`,
-		`CREATE TABLE oracle_documents (document_id TEXT PRIMARY KEY, rubbing_name TEXT, rubbing_path TEXT, facsimile_path TEXT)`,
+		`CREATE TABLE oracle_documents (document_id TEXT PRIMARY KEY, rubbing_name TEXT, rubbing_path TEXT, facsimile_path TEXT, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE oracle_sentences (sentence_id TEXT PRIMARY KEY, document_id TEXT, group_category TEXT, token_count INTEGER)`,
 		`CREATE TABLE oracle_tokens (token_id TEXT PRIMARY KEY, sentence_id TEXT, token_index INTEGER, order_number INTEGER, label TEXT, sublabel TEXT, bbox TEXT, reference_json TEXT)`,
 		`CREATE TABLE oracle_glosses (char TEXT PRIMARY KEY, gloss TEXT NOT NULL, full_text TEXT NOT NULL, pinyin TEXT NOT NULL DEFAULT '', fanqie TEXT NOT NULL DEFAULT '', radical TEXT NOT NULL DEFAULT '', volume TEXT NOT NULL DEFAULT '', middle_chinese TEXT NOT NULL DEFAULT '', phonology_pos TEXT NOT NULL DEFAULT '', old_chinese TEXT NOT NULL DEFAULT '', variant_of TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, license TEXT NOT NULL)`,
@@ -78,7 +78,7 @@ func setupOracleTestFixture(t *testing.T) (*Service, *gin.Engine) {
 	}
 
 	require.NoError(t, db.Exec(`INSERT INTO oracle_entries VALUES ('o:mu','obimd','ref','editorial_reference','目','目','["目"]',1,1,1,'','','1'), ('o:ri','obimd','ref','editorial_reference','日','日','["日"]',1,1,1,'','','2'), ('h:test','hust','ref','dataset_reference','山','山','["山"]',1,1,1,'','','3')`).Error)
-	require.NoError(t, db.Exec(`INSERT INTO oracle_documents VALUES ('doc1','H20332','doc1_rub.png','doc1_fac.png')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO oracle_documents VALUES ('doc1','H20332','doc1_rub.png','doc1_fac.png',0,0)`).Error)
 	require.NoError(t, db.Exec(`INSERT INTO oracle_sentences VALUES ('sent1','doc1','賓組',2)`).Error)
 	require.NoError(t, db.Exec(`INSERT INTO oracle_tokens VALUES ('tok1','sent1',0,0,'目','','300,400,120,88','["目"]'), ('tok2','sent1',1,1,'日','','500,400,100,90','["日"]')`).Error)
 	require.NoError(t, db.Exec(`INSERT INTO oracle_samples VALUES ('o:mu',0,'','tok1','doc1','300,400,120,88','H20332','sent1','H'), ('o:ri',2,'','tok2','doc1','500,400,100,90','H20332','sent1','H'), ('h:test',0,'h1.png','','','','','','')`).Error)

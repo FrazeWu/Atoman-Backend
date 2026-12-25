@@ -11,7 +11,7 @@ import (
 
 func TestPlatesListNumericSortAndDetail(t *testing.T) {
 	svc, r := setupOracleTestFixture(t)
-	require.NoError(t, svc.db.Exec(`INSERT INTO oracle_documents VALUES ('doc2','H1012','doc1_rub.png','')`).Error)
+	require.NoError(t, svc.db.Exec(`INSERT INTO oracle_documents VALUES ('doc2','H1012','doc1_rub.png','',0,0)`).Error)
 	require.NoError(t, svc.db.Exec(`INSERT INTO oracle_sentences VALUES ('sent2','doc2','賓組',1)`).Error)
 	require.NoError(t, svc.db.Exec(`INSERT INTO oracle_tokens VALUES ('tok3','sent2',0,0,'日','','10,10,20,20','["日"]')`).Error)
 	require.NoError(t, svc.db.Exec(`INSERT INTO oracle_samples VALUES ('o:ri',0,'','tok3','doc2','10,10,20,20','H1012','sent2','H')`).Error)
@@ -43,6 +43,15 @@ func TestPlatesListNumericSortAndDetail(t *testing.T) {
 	require.Equal(t, 2000, detailResp.Data.DocumentWidth)
 	require.Len(t, detailResp.Data.Sentences, 1)
 	require.Len(t, detailResp.Data.Sentences[0].Tokens, 2)
+}
+
+func TestDocumentDimensionsUsesPersistedColumnsWithoutArchiveIO(t *testing.T) {
+	svc, _ := setupOracleTestFixture(t)
+	svc.assets = nil
+	require.NoError(t, svc.db.Exec(`UPDATE oracle_documents SET width=1234, height=5678 WHERE document_id='doc1'`).Error)
+	w, h := svc.documentDimensions(t.Context(), "doc1")
+	require.Equal(t, 1234, w)
+	require.Equal(t, 5678, h)
 }
 
 func TestEntryInscriptionsAndHasReferenceFilter(t *testing.T) {

@@ -119,6 +119,7 @@ func Run(db *gorm.DB) error {
 		{"oracle catalog migration", migrations.RunOracleMigration},
 		{"oracle search indexes migration", migrations.RunOracleSearchIndexes},
 		{"oracle glosses migration", migrations.RunOracleGlossesMigration},
+		{"oracle perf indexes migration", migrations.RunOraclePerfMigration},
 		{"video hls columns migration", migrations.RunVideoHLSMigration},
 	}
 	for _, step := range postSchemaSteps {
