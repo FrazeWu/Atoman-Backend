@@ -16578,6 +16578,15 @@ paths:
       - auth
   /api/v1/blog/admin/post-reports:
     get:
+      parameters:
+      - description: 页码，默认 1
+        in: query
+        name: page
+        type: integer
+      - description: 每页数量，默认 100，最大 100
+        in: query
+        name: page_size
+        type: integer
       responses:
         "200":
           description: OK

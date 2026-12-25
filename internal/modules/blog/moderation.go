@@ -2,6 +2,7 @@ package blog
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -155,6 +156,8 @@ func (h *Handler) appealBlogPost(c *gin.Context) {
 // @Tags blog
 // @Security BearerAuth
 // @Security CookieAuth
+// @Param page query int false "页码，默认 1"
+// @Param page_size query int false "每页数量，默认 100，最大 100"
 // @Success 200 {array} model.BlogPostReport
 // @Router /api/v1/blog/admin/post-reports [get]
 func (h *Handler) listBlogPostReports(c *gin.Context) {
@@ -163,8 +166,15 @@ func (h *Handler) listBlogPostReports(c *gin.Context) {
 		httpx.Error(c, apperr.Forbidden("blog.moderation_forbidden", "moderator access required"))
 		return
 	}
+	pageSize, page := 100, 1
+	if n, err := strconv.Atoi(c.Query("page_size")); err == nil && n >= 1 && n <= 100 {
+		pageSize = n
+	}
+	if n, err := strconv.Atoi(c.Query("page")); err == nil && n >= 1 {
+		page = n
+	}
 	var reports []model.BlogPostReport
-	if err := h.service.db.Order("created_at ASC").Limit(100).Find(&reports).Error; err != nil {
+	if err := h.service.db.Order("created_at ASC, id ASC").Limit(pageSize).Offset((page - 1) * pageSize).Find(&reports).Error; err != nil {
 		httpx.Error(c, err)
 		return
 	}

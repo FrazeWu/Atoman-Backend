@@ -124,3 +124,39 @@ func TestContentReportCreateListAndResolve(t *testing.T) {
 	require.Equal(t, "upheld", resolved.Status)
 	require.Equal(t, "confirmed spam", resolved.ResolutionNote)
 }
+
+func TestContentReportAcceptsDebateEntryAndRejectsSelfReport(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := testdb.Open(t)
+	testdb.Migrate(t, db, &model.User{}, &model.Debate{}, &model.DebateEntry{}, &model.ContentReport{})
+	owner := model.User{UUID: uuid.New(), Username: "entry_owner", Email: "entry-owner@example.com", Role: "user"}
+	reporter := model.User{UUID: uuid.New(), Username: "entry_reporter", Email: "entry-reporter@example.com", Role: "user"}
+	require.NoError(t, db.Create(&owner).Error)
+	require.NoError(t, db.Create(&reporter).Error)
+	debate := model.Debate{Base: model.Base{ID: uuid.New()}, UserID: owner.UUID, Title: "Topic"}
+	require.NoError(t, db.Create(&debate).Error)
+	entry := model.DebateEntry{DebateID: debate.ID, UserID: owner.UUID, EntryType: "claim", Stance: "pro", Content: "a claim", Status: "active"}
+	require.NoError(t, db.Create(&entry).Error)
+
+	r := gin.New()
+	r.POST("/reports", withReportAuth(reporter, CreateContentReport(db)))
+	r.POST("/own", withReportAuth(owner, CreateContentReport(db)))
+	body := `{"target_type":"debate_entry","target_id":"` + entry.ID.String() + `","reason":"spam"}`
+
+	post := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		return w
+	}
+	require.Equal(t, http.StatusBadRequest, post("/own").Code)
+	require.Equal(t, http.StatusCreated, post("/reports").Code)
+
+	missing := `{"target_type":"debate_entry","target_id":"` + uuid.NewString() + `","reason":"spam"}`
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/reports", bytes.NewBufferString(missing))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+}
