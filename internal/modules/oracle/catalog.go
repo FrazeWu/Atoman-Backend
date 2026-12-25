@@ -38,8 +38,10 @@ type Entry struct {
 	ImageCount      int      `json:"image_count"`
 	OccurrenceCount int      `json:"occurrence_count"`
 	DocumentCount   int      `json:"document_count"`
-	Note            string   `json:"note"`
-	CourseOrder     int      `json:"course_order"`
+	Note            string       `json:"note"`
+	CourseOrder     int          `json:"course_order"`
+	Gloss           *EntryGloss  `json:"gloss,omitempty" gorm:"-"`
+	Glosses         []EntryGloss `json:"glosses,omitempty" gorm:"-"`
 }
 
 func (Entry) TableName() string { return "oracle_entries" }
@@ -186,6 +188,9 @@ func (s *Service) List(ctx context.Context, f Filter) (Page[Entry], error) {
 	for i := range out.Items {
 		out.Items[i].decode()
 	}
+	if err := s.attachGlosses(ctx, out.Items); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 func (s *Service) Entry(ctx context.Context, id string) (Entry, error) {
@@ -197,8 +202,14 @@ func (s *Service) Entry(ctx context.Context, id string) (Entry, error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return e, missing()
 	}
+	if err != nil {
+		return e, err
+	}
 	e.decode()
-	return e, err
+	if err := s.attachEntryGlosses(ctx, &e); err != nil {
+		return e, err
+	}
+	return e, nil
 }
 func (s *Service) Samples(ctx context.Context, id string, page, limit int) (Page[Sample], error) {
 	p, l := safePage(page, limit)

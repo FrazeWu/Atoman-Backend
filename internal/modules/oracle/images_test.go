@@ -72,6 +72,7 @@ func setupOracleTestFixture(t *testing.T) (*Service, *gin.Engine) {
 		`CREATE TABLE oracle_documents (document_id TEXT PRIMARY KEY, rubbing_name TEXT, rubbing_path TEXT, facsimile_path TEXT)`,
 		`CREATE TABLE oracle_sentences (sentence_id TEXT PRIMARY KEY, document_id TEXT, group_category TEXT, token_count INTEGER)`,
 		`CREATE TABLE oracle_tokens (token_id TEXT PRIMARY KEY, sentence_id TEXT, token_index INTEGER, order_number INTEGER, label TEXT, sublabel TEXT, bbox TEXT, reference_json TEXT)`,
+		`CREATE TABLE oracle_glosses (char TEXT PRIMARY KEY, gloss TEXT NOT NULL, full_text TEXT NOT NULL, pinyin TEXT NOT NULL DEFAULT '', fanqie TEXT NOT NULL DEFAULT '', radical TEXT NOT NULL DEFAULT '', volume TEXT NOT NULL DEFAULT '', middle_chinese TEXT NOT NULL DEFAULT '', phonology_pos TEXT NOT NULL DEFAULT '', old_chinese TEXT NOT NULL DEFAULT '', variant_of TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, license TEXT NOT NULL)`,
 	} {
 		require.NoError(t, db.Exec(ddl).Error)
 	}
