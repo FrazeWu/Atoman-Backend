@@ -21,6 +21,7 @@ import (
 	"atoman/internal/modules/forum_moderation"
 	"atoman/internal/modules/lifecycle"
 	"atoman/internal/modules/mail"
+	"atoman/internal/modules/monthlystats"
 	"atoman/internal/modules/movies"
 	"atoman/internal/modules/music"
 	"atoman/internal/modules/notification"
@@ -154,6 +155,7 @@ func RegisterV1RoutesWithNotifications(
 	notificationService.SetEmailConfigured(notifOpts.EmailConfigured)
 	notification.RegisterRoutes(group, notificationService)
 	weeklysummary.RegisterRoutes(group, weeklysummary.NewService(db))
+	monthlystats.RegisterRoutes(group, db, monthlystats.NewService(db))
 	notification.RegisterAdminRoutes(group, notificationService)
 	dm.RegisterRoutes(group, dm.NewService(dm.NewRepo(db), dm.NewImageStoreFromEnv(s3Client), dm.UserHubPublisher{Hub: userHub}, notificationService))
 	forumGroup := group.Group("/forum")

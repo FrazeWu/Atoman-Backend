@@ -1498,6 +1498,66 @@
                 }
             }
         },
+        "/api/v1/admin/stats/monthly": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "管理员接口。返回截至 month 的最近 months 个月（新到旧），只含站点级计数，不含用户标识。最早 2026-12，当月实时计算，往月读取快照。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "获取月度聚合统计",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "月份，例如 2027-01，默认当月",
+                        "name": "month",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "返回月数，1 到 12，默认 1",
+                        "name": "months",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MonthlyStatsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/user-audit-logs": {
             "get": {
                 "security": [
@@ -51285,6 +51345,14 @@
                 }
             }
         },
+        "handlers.MonthlyStatsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/monthlystats.Report"
+                }
+            }
+        },
         "handlers.MusicEntryItem": {
             "type": "object",
             "properties": {
@@ -57965,6 +58033,90 @@
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "monthlystats.ClientErrors": {
+            "type": "object",
+            "properties": {
+                "by_kind": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "monthlystats.ContentStat": {
+            "type": "object",
+            "properties": {
+                "citation_rate": {
+                    "type": "number"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "with_citation": {
+                    "type": "integer"
+                }
+            }
+        },
+        "monthlystats.Report": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/monthlystats.Stats"
+                    }
+                }
+            }
+        },
+        "monthlystats.Stats": {
+            "type": "object",
+            "properties": {
+                "active_posters": {
+                    "type": "integer"
+                },
+                "client_errors": {
+                    "$ref": "#/definitions/monthlystats.ClientErrors"
+                },
+                "complete": {
+                    "type": "boolean"
+                },
+                "computed_at": {
+                    "type": "string"
+                },
+                "debate_entries": {
+                    "$ref": "#/definitions/monthlystats.ContentStat"
+                },
+                "month": {
+                    "type": "string"
+                },
+                "new_accounts": {
+                    "type": "integer"
+                },
+                "new_subscriptions": {
+                    "type": "integer"
+                },
+                "posts": {
+                    "$ref": "#/definitions/monthlystats.ContentStat"
+                },
+                "replies": {
+                    "$ref": "#/definitions/monthlystats.ContentStat"
+                },
+                "short_notes": {
+                    "$ref": "#/definitions/monthlystats.ContentStat"
+                },
+                "source_count": {
+                    "type": "integer"
+                },
+                "source_health": {
+                    "type": "number"
                 }
             }
         },

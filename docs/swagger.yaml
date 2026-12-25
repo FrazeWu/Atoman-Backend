@@ -4956,6 +4956,11 @@ definitions:
         example: Verification code sent
         type: string
     type: object
+  handlers.MonthlyStatsResponse:
+    properties:
+      data:
+        $ref: '#/definitions/monthlystats.Report'
+    type: object
   handlers.MusicEntryItem:
     properties:
       album_type:
@@ -9428,6 +9433,61 @@ definitions:
         type: string
       updated_at:
         type: string
+    type: object
+  monthlystats.ClientErrors:
+    properties:
+      by_kind:
+        additionalProperties:
+          format: int64
+          type: integer
+        type: object
+      total:
+        type: integer
+    type: object
+  monthlystats.ContentStat:
+    properties:
+      citation_rate:
+        type: number
+      count:
+        type: integer
+      with_citation:
+        type: integer
+    type: object
+  monthlystats.Report:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/monthlystats.Stats'
+        type: array
+    type: object
+  monthlystats.Stats:
+    properties:
+      active_posters:
+        type: integer
+      client_errors:
+        $ref: '#/definitions/monthlystats.ClientErrors'
+      complete:
+        type: boolean
+      computed_at:
+        type: string
+      debate_entries:
+        $ref: '#/definitions/monthlystats.ContentStat'
+      month:
+        type: string
+      new_accounts:
+        type: integer
+      new_subscriptions:
+        type: integer
+      posts:
+        $ref: '#/definitions/monthlystats.ContentStat'
+      replies:
+        $ref: '#/definitions/monthlystats.ContentStat'
+      short_notes:
+        $ref: '#/definitions/monthlystats.ContentStat'
+      source_count:
+        type: integer
+      source_health:
+        type: number
     type: object
   music.AlbumArtistCreditInput:
     properties:
@@ -14083,6 +14143,43 @@ paths:
         "200":
           description: 成功
       summary: 更新兼容站点访问设置
+      tags:
+      - admin
+  /api/v1/admin/stats/monthly:
+    get:
+      description: 管理员接口。返回截至 month 的最近 months 个月（新到旧），只含站点级计数，不含用户标识。最早 2026-12，当月实时计算，往月读取快照。
+      parameters:
+      - description: 月份，例如 2027-01，默认当月
+        in: query
+        name: month
+        type: string
+      - description: 返回月数，1 到 12，默认 1
+        in: query
+        name: months
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.MonthlyStatsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 获取月度聚合统计
       tags:
       - admin
   /api/v1/admin/user-audit-logs:
