@@ -75,13 +75,13 @@ func TestTimelineGeocodeAndTileProxy(t *testing.T) {
 	tileProxyCache.mu.Unlock()
 
 	r := gin.New()
-	r.GET("/api/v1/timeline/map/geocode", SearchTimelineMapLocations(db))
-	r.GET("/api/v1/timeline/map/reverse-geocode", ReverseGeocodeTimelinePoint(db))
-	r.GET("/api/v1/timeline/tiles/:style/:z/:x/:y", ProxyTimelineMapTile())
+	r.GET("/api/v1/history/map/geocode", SearchTimelineMapLocations(db))
+	r.GET("/api/v1/history/map/reverse-geocode", ReverseGeocodeTimelinePoint(db))
+	r.GET("/api/v1/history/tiles/:style/:z/:x/:y", ProxyTimelineMapTile())
 
 	// 1. Geocode search returns local gazetteer place and deduplicates nearby identical modern hit
 	w1 := httptest.NewRecorder()
-	r.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/map/geocode?q=%E6%B4%9B%E9%82%91&limit=5", nil))
+	r.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/api/v1/history/map/geocode?q=%E6%B4%9B%E9%82%91&limit=5", nil))
 	require.Equal(t, http.StatusOK, w1.Code)
 	var geoResp struct {
 		Data []MapLocationCandidateDTO `json:"data"`
@@ -94,7 +94,7 @@ func TestTimelineGeocodeAndTileProxy(t *testing.T) {
 
 	// 2. Reverse geocode returns nearest ancient place + modern admin path
 	w2 := httptest.NewRecorder()
-	r.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/map/reverse-geocode?lat=34.6836&lng=112.4536", nil))
+	r.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/api/v1/history/map/reverse-geocode?lat=34.6836&lng=112.4536", nil))
 	require.Equal(t, http.StatusOK, w2.Code)
 	var revResp struct {
 		Data ReverseGeocodeResultDTO `json:"data"`
@@ -106,25 +106,25 @@ func TestTimelineGeocodeAndTileProxy(t *testing.T) {
 
 	// 3. Invalid reverse geocode coordinates return 400
 	wBad := httptest.NewRecorder()
-	r.ServeHTTP(wBad, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/map/reverse-geocode?lat=120&lng=112", nil))
+	r.ServeHTTP(wBad, httptest.NewRequest(http.MethodGet, "/api/v1/history/map/reverse-geocode?lat=120&lng=112", nil))
 	require.Equal(t, http.StatusBadRequest, wBad.Code)
 
 	// 4. Tile proxy supports satellite + terrain-dem and rejects out-of-range coordinates
 	wSat := httptest.NewRecorder()
-	r.ServeHTTP(wSat, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/tiles/satellite/4/12/6.jpg", nil))
+	r.ServeHTTP(wSat, httptest.NewRequest(http.MethodGet, "/api/v1/history/tiles/satellite/4/12/6.jpg", nil))
 	require.Equal(t, http.StatusOK, wSat.Code)
 	require.Equal(t, "image/jpeg", wSat.Header().Get("Content-Type"))
 
 	wDem := httptest.NewRecorder()
-	r.ServeHTTP(wDem, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/tiles/terrain-dem/4/12/6.png", nil))
+	r.ServeHTTP(wDem, httptest.NewRequest(http.MethodGet, "/api/v1/history/tiles/terrain-dem/4/12/6.png", nil))
 	require.Equal(t, http.StatusOK, wDem.Code)
 	require.Equal(t, "image/png", wDem.Header().Get("Content-Type"))
 
 	wDemHigh := httptest.NewRecorder()
-	r.ServeHTTP(wDemHigh, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/tiles/terrain-dem/17/100/100.png", nil))
+	r.ServeHTTP(wDemHigh, httptest.NewRequest(http.MethodGet, "/api/v1/history/tiles/terrain-dem/17/100/100.png", nil))
 	require.Equal(t, http.StatusNoContent, wDemHigh.Code)
 
 	wOut := httptest.NewRecorder()
-	r.ServeHTTP(wOut, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/tiles/satellite/2/9/1", nil))
+	r.ServeHTTP(wOut, httptest.NewRequest(http.MethodGet, "/api/v1/history/tiles/satellite/2/9/1", nil))
 	require.Equal(t, http.StatusBadRequest, wOut.Code)
 }

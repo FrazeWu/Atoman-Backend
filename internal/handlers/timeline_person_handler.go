@@ -28,7 +28,7 @@ import (
 // @Param polity_id query string false "所属政权 UUID"
 // @Success 200 {object} TimelinePersonListResponse
 // @Failure 500 {object} ErrorResponse
-// @Router /api/v1/timeline/persons [get]
+// @Router /api/v1/history/persons [get]
 func GetTimelinePersons(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, limit := httpx.PageParamsWith(c, "limit", 20, 100)
@@ -120,7 +120,7 @@ func GetTimelinePersons(db *gorm.DB) gin.HandlerFunc {
 // @Param id path string true "人物 UUID"
 // @Success 200 {object} TimelinePersonResponse
 // @Failure 404 {object} ErrorResponse
-// @Router /api/v1/timeline/persons/{id} [get]
+// @Router /api/v1/history/persons/{id} [get]
 func GetTimelinePerson(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")
@@ -302,7 +302,7 @@ func buildPersonFusedTrajectory(db *gorm.DB, person model.TimelinePerson) ([]tim
 // @Success 200 {object} PersonLocationListResponse
 // @Failure 404 {object} ErrorResponse
 // @Failure 500 {object} ErrorResponse
-// @Router /api/v1/timeline/persons/{id}/locations [get]
+// @Router /api/v1/history/persons/{id}/locations [get]
 func GetPersonLocations(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")
@@ -360,7 +360,7 @@ type CreatePersonInput struct {
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/persons [post]
+// @Router /api/v1/history/persons [post]
 func CreateTimelinePerson(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _, ok := currentTimelineUser(c)
@@ -463,7 +463,7 @@ func CreateTimelinePerson(db *gorm.DB) gin.HandlerFunc {
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/persons/{id} [put]
+// @Router /api/v1/history/persons/{id} [put]
 func UpdateTimelinePerson(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -588,7 +588,7 @@ func UpdateTimelinePerson(db *gorm.DB) gin.HandlerFunc {
 // @Failure 404 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/persons/{id} [delete]
+// @Router /api/v1/history/persons/{id} [delete]
 func DeleteTimelinePerson(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")

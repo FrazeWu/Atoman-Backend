@@ -99,7 +99,7 @@ func placeTypeDisplayLabel(placeType string) string {
 // @Param limit query int false "返回条数上限"
 // @Success 200 {object} TimelineDataResponse
 // @Failure 400 {object} ErrorResponse
-// @Router /api/v1/timeline/map/geocode [get]
+// @Router /api/v1/history/map/geocode [get]
 func SearchTimelineMapLocations(db *gorm.DB) gin.HandlerFunc {
 	client := &http.Client{Timeout: 3500 * time.Millisecond}
 	return func(c *gin.Context) {
@@ -354,7 +354,7 @@ func buildChineseAdminPath(addr map[string]string, fallbackDisplay string) strin
 // @Param lng query number true "经度"
 // @Success 200 {object} TimelineDataResponse
 // @Failure 400 {object} ErrorResponse
-// @Router /api/v1/timeline/map/reverse-geocode [get]
+// @Router /api/v1/history/map/reverse-geocode [get]
 func ReverseGeocodeTimelinePoint(db *gorm.DB) gin.HandlerFunc {
 	client := &http.Client{Timeout: 3200 * time.Millisecond}
 	return func(c *gin.Context) {

@@ -47,7 +47,7 @@ type CreateLocationInput struct {
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/persons/{id}/locations [post]
+// @Router /api/v1/history/persons/{id}/locations [post]
 func AddPersonLocation(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -153,7 +153,7 @@ func AddPersonLocation(db *gorm.DB) gin.HandlerFunc {
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/locations/{id} [put]
+// @Router /api/v1/history/locations/{id} [put]
 func UpdatePersonLocation(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -261,7 +261,7 @@ func UpdatePersonLocation(db *gorm.DB) gin.HandlerFunc {
 // @Failure 404 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/locations/{id} [delete]
+// @Router /api/v1/history/locations/{id} [delete]
 func DeletePersonLocation(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")

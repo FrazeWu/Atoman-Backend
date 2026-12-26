@@ -45,7 +45,7 @@ type CollectionDetailViewDTO struct {
 // @Param limit query int false "每页数量"
 // @Param search query string false "标题搜索"
 // @Success 200 {object} TimelinePagedListResponse
-// @Router /api/v1/timeline/collections [get]
+// @Router /api/v1/history/collections [get]
 func GetTimelineCollections(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, limit := httpx.PageParamsWith(c, "limit", 20, 100)
@@ -78,7 +78,7 @@ func GetTimelineCollections(db *gorm.DB) gin.HandlerFunc {
 // @Produce json
 // @Param id path string true "专题年表 UUID 或 Slug"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/collections/{id} [get]
+// @Router /api/v1/history/collections/{id} [get]
 func GetTimelineCollection(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key := strings.TrimSpace(c.Param("id"))
@@ -305,7 +305,7 @@ type UpsertCollectionInput struct {
 // @Success 201 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/collections [post]
+// @Router /api/v1/history/collections [post]
 func CreateTimelineCollection(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _, ok := currentTimelineUser(c)
@@ -379,7 +379,7 @@ type UpsertTrackInput struct {
 // @Success 201 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/collections/{id}/tracks [post]
+// @Router /api/v1/history/collections/{id}/tracks [post]
 func UpsertTimelineCollectionTrack(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -446,7 +446,7 @@ type UpsertCollectionItemInput struct {
 // @Success 201 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/collections/{id}/items [post]
+// @Router /api/v1/history/collections/{id}/items [post]
 func UpsertTimelineCollectionItem(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -490,7 +490,7 @@ func UpsertTimelineCollectionItem(db *gorm.DB) gin.HandlerFunc {
 // @Success 200 {object} MessageResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/collections/{id}/items/{item_id} [delete]
+// @Router /api/v1/history/collections/{id}/items/{item_id} [delete]
 func DeleteTimelineCollectionItem(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)

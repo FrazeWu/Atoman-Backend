@@ -34,7 +34,7 @@ type timelineProposalRequest struct {
 // @Failure 401 {object} ErrorResponse
 // @Failure 403 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
-// @Router /api/v1/timeline/events/{id}/revision-proposals [post]
+// @Router /api/v1/history/events/{id}/revision-proposals [post]
 func CreateTimelineEventProposal(service *proposalservice.TimelineRevisionProposalService) gin.HandlerFunc {
 	return createTimelineProposal(service, comment.TargetKindTimelineEvent)
 }
@@ -52,7 +52,7 @@ func CreateTimelineEventProposal(service *proposalservice.TimelineRevisionPropos
 // @Failure 401 {object} ErrorResponse
 // @Failure 403 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
-// @Router /api/v1/timeline/persons/{id}/revision-proposals [post]
+// @Router /api/v1/history/persons/{id}/revision-proposals [post]
 func CreateTimelinePersonProposal(service *proposalservice.TimelineRevisionProposalService) gin.HandlerFunc {
 	return createTimelineProposal(service, comment.TargetKindTimelinePerson)
 }
@@ -67,7 +67,7 @@ func CreateTimelinePersonProposal(service *proposalservice.TimelineRevisionPropo
 // @Success 200 {object} TimelineProposalListResponse
 // @Failure 400 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
-// @Router /api/v1/timeline/events/{id}/revision-proposals [get]
+// @Router /api/v1/history/events/{id}/revision-proposals [get]
 func ListTimelineEventProposals(service *proposalservice.TimelineRevisionProposalService) gin.HandlerFunc {
 	return listTimelineProposals(service, comment.TargetKindTimelineEvent)
 }
@@ -82,7 +82,7 @@ func ListTimelineEventProposals(service *proposalservice.TimelineRevisionProposa
 // @Success 200 {object} TimelineProposalListResponse
 // @Failure 400 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
-// @Router /api/v1/timeline/persons/{id}/revision-proposals [get]
+// @Router /api/v1/history/persons/{id}/revision-proposals [get]
 func ListTimelinePersonProposals(service *proposalservice.TimelineRevisionProposalService) gin.HandlerFunc {
 	return listTimelineProposals(service, comment.TargetKindTimelinePerson)
 }
@@ -160,7 +160,7 @@ func createTimelineProposal(service *proposalservice.TimelineRevisionProposalSer
 // @Failure 403 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
 // @Failure 409 {object} ErrorResponse
-// @Router /api/v1/timeline/revision-proposals/{comment_id}/decision [put]
+// @Router /api/v1/history/revision-proposals/{comment_id}/decision [put]
 func DecideTimelineRevisionProposal(service *proposalservice.TimelineRevisionProposalService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := authctx.Current(c)

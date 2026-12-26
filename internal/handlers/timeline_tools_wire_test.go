@@ -15,9 +15,9 @@ import (
 func TestTimelineRegnalWireContract(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.GET("/api/v1/timeline/tools/era-convert", ConvertTimelineEra())
+	r.GET("/api/v1/history/tools/era-convert", ConvertTimelineEra())
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/timeline/tools/era-convert?query=%E9%B2%81%E5%83%96%E5%85%AC%E4%BA%8C%E5%8D%81%E5%85%AB%E5%B9%B4", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/history/tools/era-convert?query=%E9%B2%81%E5%83%96%E5%85%AC%E4%BA%8C%E5%8D%81%E5%85%AB%E5%B9%B4", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)

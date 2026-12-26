@@ -22,7 +22,7 @@ var handlePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,28}[a-z0-9]$`)
 
 var reservedHandles = map[string]struct{}{
 	"feed": {}, "media": {}, "music": {}, "blog": {}, "forum": {},
-	"debate": {}, "timeline": {}, "podcast": {}, "video": {},
+	"debate": {}, "timeline": {}, "history": {}, "podcast": {}, "video": {},
 	"www": {}, "api": {}, "admin": {}, "root": {}, "portal": {},
 	"auth": {}, "login": {}, "logout": {}, "register": {}, "signup": {}, "signin": {},
 	"account": {}, "accounts": {}, "setting": {}, "settings": {}, "profile": {}, "profiles": {},

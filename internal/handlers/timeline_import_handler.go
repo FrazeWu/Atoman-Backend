@@ -286,7 +286,7 @@ func validateImportPackage(db *gorm.DB, pkg *ImportPackagePayload) ([]string, []
 // @Success 200 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/import/validate [post]
+// @Router /api/v1/history/import/validate [post]
 func ValidateTimelineImport(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_, _, ok := currentTimelineUser(c)
@@ -326,7 +326,7 @@ func ValidateTimelineImport(db *gorm.DB) gin.HandlerFunc {
 // @Success 201 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/import/commit [post]
+// @Router /api/v1/history/import/commit [post]
 func CommitTimelineImport(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _, ok := currentTimelineUser(c)
@@ -563,7 +563,7 @@ func CommitTimelineImport(db *gorm.DB) gin.HandlerFunc {
 // @Success 200 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/import/batches [get]
+// @Router /api/v1/history/import/batches [get]
 func ListTimelineImportBatches(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var batches []model.TimelineImportBatch
@@ -580,7 +580,7 @@ func ListTimelineImportBatches(db *gorm.DB) gin.HandlerFunc {
 // @Success 200 {object} MessageResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/import/batches/{id}/rollback [post]
+// @Router /api/v1/history/import/batches/{id}/rollback [post]
 func RollbackTimelineImportBatch(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -643,7 +643,7 @@ func RollbackTimelineImportBatch(db *gorm.DB) gin.HandlerFunc {
 // @Param year_start query int false "起始年份"
 // @Param year_end query int false "结束年份"
 // @Success 200
-// @Router /api/v1/timeline/export [get]
+// @Router /api/v1/history/export [get]
 func ExportTimelineData(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		format := strings.TrimSpace(strings.ToLower(c.DefaultQuery("format", "json")))

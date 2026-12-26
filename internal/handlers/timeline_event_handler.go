@@ -36,7 +36,7 @@ import (
 // @Param include_relations query bool false "是否附带事件因果关系"
 // @Success 200 {object} TimelineEventListResponse
 // @Failure 500 {object} ErrorResponse
-// @Router /api/v1/timeline/events [get]
+// @Router /api/v1/history/events [get]
 func GetTimelineEvents(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, limit := httpx.PageParamsWith(c, "limit", 50, 200)
@@ -142,7 +142,7 @@ func GetTimelineEvents(db *gorm.DB) gin.HandlerFunc {
 // @Param id path string true "事件 UUID"
 // @Success 200 {object} TimelineEventResponse
 // @Failure 404 {object} ErrorResponse
-// @Router /api/v1/timeline/events/{id} [get]
+// @Router /api/v1/history/events/{id} [get]
 func GetTimelineEvent(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")
@@ -176,7 +176,7 @@ func GetTimelineEvent(db *gorm.DB) gin.HandlerFunc {
 // @Param title query string true "事件标题"
 // @Param year query int false "发生年份"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/events/check-duplicates [get]
+// @Router /api/v1/history/events/check-duplicates [get]
 func CheckTimelineEventDuplicates(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		title := strings.TrimSpace(c.Query("title"))
@@ -243,7 +243,7 @@ type CreateEventInput struct {
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/events [post]
+// @Router /api/v1/history/events [post]
 func CreateTimelineEvent(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _, ok := currentTimelineUser(c)
@@ -384,7 +384,7 @@ func CreateTimelineEvent(db *gorm.DB) gin.HandlerFunc {
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/events/{id} [put]
+// @Router /api/v1/history/events/{id} [put]
 func UpdateTimelineEvent(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -545,7 +545,7 @@ func UpdateTimelineEvent(db *gorm.DB) gin.HandlerFunc {
 // @Failure 404 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/events/{id} [delete]
+// @Router /api/v1/history/events/{id} [delete]
 func DeleteTimelineEvent(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")
@@ -586,7 +586,7 @@ type UpsertEventRelationInput struct {
 // @Failure 400 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/events/{id}/relations [post]
+// @Router /api/v1/history/events/{id}/relations [post]
 func UpsertTimelineEventRelation(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _, ok := currentTimelineUser(c)
@@ -655,7 +655,7 @@ func UpsertTimelineEventRelation(db *gorm.DB) gin.HandlerFunc {
 // @Success 200 {object} MessageResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/events/{id}/relations/{relation_id} [delete]
+// @Router /api/v1/history/events/{id}/relations/{relation_id} [delete]
 func DeleteTimelineEventRelation(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)

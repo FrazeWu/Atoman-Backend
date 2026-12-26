@@ -23,7 +23,7 @@ import (
 // @Param limit query int false "每页数量"
 // @Param kind query string false "类别筛选 all/event/person/place/polity/collection/geo_feature/import"
 // @Success 200 {object} TimelinePagedListResponse
-// @Router /api/v1/timeline/recent-changes [get]
+// @Router /api/v1/history/recent-changes [get]
 func GetTimelineRecentChanges(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, limit := httpx.PageParamsWith(c, "limit", 30, 100)
@@ -88,7 +88,7 @@ func GetTimelineRecentChanges(db *gorm.DB) gin.HandlerFunc {
 // @Param kind path string true "词条类型 event/person/place/polity/collection/geo_feature"
 // @Param id path string true "词条 UUID"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/entities/{kind}/{id}/revisions [get]
+// @Router /api/v1/history/entities/{kind}/{id}/revisions [get]
 func GetTimelineEntityRevisions(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		kind := strings.TrimSpace(c.Param("kind"))
@@ -136,7 +136,7 @@ type RevertEntityRevisionInput struct {
 // @Success 200 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/entities/{kind}/{id}/revisions/{revision_id}/revert [post]
+// @Router /api/v1/history/entities/{kind}/{id}/revisions/{revision_id}/revert [post]
 func RevertTimelineEntityRevision(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -390,7 +390,7 @@ type DuplicateReportInput struct {
 // @Success 201 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/duplicate-reports [post]
+// @Router /api/v1/history/duplicate-reports [post]
 func CreateTimelineDuplicateReport(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _, ok := currentTimelineUser(c)
@@ -439,7 +439,7 @@ type MergeEntitiesInput struct {
 // @Success 200 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/admin/merge [post]
+// @Router /api/v1/history/admin/merge [post]
 func MergeTimelineEntities(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -564,7 +564,7 @@ type TimelineSetProtectionInput struct {
 // @Success 200 {object} MessageResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/admin/protection/{kind}/{id} [put]
+// @Router /api/v1/history/admin/protection/{kind}/{id} [put]
 func SetTimelineProtection(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_, role, ok := currentTimelineUser(c)

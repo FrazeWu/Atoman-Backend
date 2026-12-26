@@ -23,7 +23,7 @@ import (
 // @Param limit query int false "每页数量"
 // @Param search query string false "政权名称或别名"
 // @Success 200 {object} TimelinePagedListResponse
-// @Router /api/v1/timeline/polities [get]
+// @Router /api/v1/history/polities [get]
 func GetTimelinePolities(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, limit := httpx.PageParamsWith(c, "limit", 50, 200)
@@ -65,7 +65,7 @@ func GetTimelinePolities(db *gorm.DB) gin.HandlerFunc {
 // @Produce json
 // @Param id path string true "政权 UUID"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/polities/{id} [get]
+// @Router /api/v1/history/polities/{id} [get]
 func GetTimelinePolity(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var pol model.TimelinePolity
@@ -109,7 +109,7 @@ type UpsertPolityInput struct {
 // @Success 201 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/polities [post]
+// @Router /api/v1/history/polities [post]
 func CreateTimelinePolity(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _, ok := currentTimelineUser(c)
@@ -174,7 +174,7 @@ func CreateTimelinePolity(db *gorm.DB) gin.HandlerFunc {
 // @Success 200 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/polities/{id} [put]
+// @Router /api/v1/history/polities/{id} [put]
 func UpdateTimelinePolity(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -248,7 +248,7 @@ func UpdateTimelinePolity(db *gorm.DB) gin.HandlerFunc {
 // @Param search query string false "地名关键字"
 // @Param place_type query string false "地名类型"
 // @Success 200 {object} TimelinePagedListResponse
-// @Router /api/v1/timeline/places [get]
+// @Router /api/v1/history/places [get]
 func GetTimelinePlaces(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, limit := httpx.PageParamsWith(c, "limit", 50, 200)
@@ -309,7 +309,7 @@ func GetTimelinePlaces(db *gorm.DB) gin.HandlerFunc {
 // @Produce json
 // @Param id path string true "地名 UUID"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/places/{id} [get]
+// @Router /api/v1/history/places/{id} [get]
 func GetTimelinePlace(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var place model.TimelinePlace
@@ -361,7 +361,7 @@ type UpsertPlaceInput struct {
 // @Success 201 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/places [post]
+// @Router /api/v1/history/places [post]
 func CreateTimelinePlace(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _, ok := currentTimelineUser(c)
@@ -426,7 +426,7 @@ func CreateTimelinePlace(db *gorm.DB) gin.HandlerFunc {
 // @Success 200 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/places/{id} [put]
+// @Router /api/v1/history/places/{id} [put]
 func UpdateTimelinePlace(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)

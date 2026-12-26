@@ -79,11 +79,11 @@ func TestTimelinePublicRoutesRejectPrivateRecords(t *testing.T) {
 		path           string
 		expectedStatus int
 	}{
-		{path: "/api/v1/timeline/events", expectedStatus: http.StatusOK},
-		{path: "/api/v1/timeline/events/" + event.ID.String(), expectedStatus: http.StatusNotFound},
-		{path: "/api/v1/timeline/persons", expectedStatus: http.StatusOK},
-		{path: "/api/v1/timeline/persons/" + person.ID.String(), expectedStatus: http.StatusNotFound},
-		{path: "/api/v1/timeline/persons/" + person.ID.String() + "/locations", expectedStatus: http.StatusNotFound},
+		{path: "/api/v1/history/events", expectedStatus: http.StatusOK},
+		{path: "/api/v1/history/events/" + event.ID.String(), expectedStatus: http.StatusNotFound},
+		{path: "/api/v1/history/persons", expectedStatus: http.StatusOK},
+		{path: "/api/v1/history/persons/" + person.ID.String(), expectedStatus: http.StatusNotFound},
+		{path: "/api/v1/history/persons/" + person.ID.String() + "/locations", expectedStatus: http.StatusNotFound},
 	}
 
 	for _, testCase := range cases {
@@ -137,9 +137,9 @@ func TestTimelinePublicRoutesReturnPublicRecords(t *testing.T) {
 	SetupTimelineRoutes(r, db)
 
 	cases := []string{
-		"/api/v1/timeline/events/" + event.ID.String(),
-		"/api/v1/timeline/persons/" + person.ID.String(),
-		"/api/v1/timeline/persons/" + person.ID.String() + "/locations",
+		"/api/v1/history/events/" + event.ID.String(),
+		"/api/v1/history/persons/" + person.ID.String(),
+		"/api/v1/history/persons/" + person.ID.String() + "/locations",
 	}
 
 	for _, path := range cases {
@@ -181,11 +181,11 @@ func TestGetTimelineEventsPaginatesSameDateWithStableOrdering(t *testing.T) {
 	}
 
 	r := gin.New()
-	r.GET("/api/v1/timeline/events", GetTimelineEvents(db))
+	r.GET("/api/v1/history/events", GetTimelineEvents(db))
 	requestPage := func(page int) []uuid.UUID {
 		t.Helper()
 		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/timeline/events?page=%d&limit=2", page), nil)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/history/events?page=%d&limit=2", page), nil)
 		r.ServeHTTP(w, req)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		var response struct {
@@ -268,9 +268,9 @@ func TestTimelineDatabaseFailuresReturnServerErrors(t *testing.T) {
 		path  string
 		table string
 	}{
-		{path: "/api/v1/timeline/events", table: "timeline_events"},
-		{path: "/api/v1/timeline/persons", table: "timeline_persons"},
-		{path: "/api/v1/timeline/persons/" + person.ID.String(), table: "person_locations"},
+		{path: "/api/v1/history/events", table: "timeline_events"},
+		{path: "/api/v1/history/persons", table: "timeline_persons"},
+		{path: "/api/v1/history/persons/" + person.ID.String(), table: "person_locations"},
 	} {
 		t.Run(testCase.path, func(t *testing.T) {
 			callbackName := "test:timeline-query-failure-" + uuid.NewString()
@@ -337,7 +337,7 @@ func TestTimelineBacklinksHideNonPublicSources(t *testing.T) {
 	SetupTimelineRoutes(router, db)
 
 	resp := httptest.NewRecorder()
-	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/backlinks?target_type=event&target_id="+event.ID.String(), nil))
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/history/backlinks?target_type=event&target_id="+event.ID.String(), nil))
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 	body := resp.Body.String()
 	require.Contains(t, body, "Published Public Post")
@@ -372,9 +372,9 @@ func TestDeleteTimelineEventRelationAuthorizationAndProtection(t *testing.T) {
 			c.Set("role", role)
 			c.Next()
 		})
-		r.DELETE("/api/v1/timeline/events/:id/relations/:relation_id", DeleteTimelineEventRelation(db))
+		r.DELETE("/api/v1/history/events/:id/relations/:relation_id", DeleteTimelineEventRelation(db))
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/timeline/events/%s/relations/%s", src.ID, rel.ID), nil)
+		req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/history/events/%s/relations/%s", src.ID, rel.ID), nil)
 		r.ServeHTTP(rec, req)
 		return rec
 	}
@@ -411,13 +411,13 @@ func TestGetTimelineEventsIncludeRelationsBatch(t *testing.T) {
 
 	// Without include_relations, links are omitted.
 	plainRec := httptest.NewRecorder()
-	router.ServeHTTP(plainRec, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/events", nil))
+	router.ServeHTTP(plainRec, httptest.NewRequest(http.MethodGet, "/api/v1/history/events", nil))
 	require.Equal(t, http.StatusOK, plainRec.Code, plainRec.Body.String())
 	require.NotContains(t, plainRec.Body.String(), "outgoing_links")
 
 	// With include_relations=true, outgoing_links & incoming_links are populated.
 	relRec := httptest.NewRecorder()
-	router.ServeHTTP(relRec, httptest.NewRequest(http.MethodGet, "/api/v1/timeline/events?include_relations=true", nil))
+	router.ServeHTTP(relRec, httptest.NewRequest(http.MethodGet, "/api/v1/history/events?include_relations=true", nil))
 	require.Equal(t, http.StatusOK, relRec.Code, relRec.Body.String())
 	var payload struct {
 		Data []struct {

@@ -22,7 +22,7 @@ import (
 // @Param year query int false "中心年份"
 // @Param window query int false "时间窗（年）"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/map/analysis/heatmap [get]
+// @Router /api/v1/history/map/analysis/heatmap [get]
 func AnalyzeTimelineHeatmap(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		year := -632
@@ -94,7 +94,7 @@ func AnalyzeTimelineHeatmap(db *gorm.DB) gin.HandlerFunc {
 // @Param year query int false "参考年份"
 // @Param window query int false "时间窗"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/map/analysis/polity/{feature_id} [get]
+// @Router /api/v1/history/map/analysis/polity/{feature_id} [get]
 func AnalyzeTimelinePolityTerritory(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var feat model.TimelineGeoFeature
@@ -212,7 +212,7 @@ type AnalyzeRegionInput struct {
 // @Produce json
 // @Param input body AnalyzeRegionInput true "区域多边形与年份区间"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/map/analysis/region [post]
+// @Router /api/v1/history/map/analysis/region [post]
 func AnalyzeTimelineRegion(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var input AnalyzeRegionInput
@@ -311,7 +311,7 @@ type EncounterHitDTO struct {
 // @Produce json
 // @Param input body AnalyzeEncountersInput true "待探测人物与时空阈值"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/map/analysis/encounters [post]
+// @Router /api/v1/history/map/analysis/encounters [post]
 func AnalyzeTimelineEncounters(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var input AnalyzeEncountersInput

@@ -49,7 +49,7 @@ func resolveYearWindowRange(year, window int) (int, int) {
 // @Tags timeline
 // @Produce json
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/map/layers [get]
+// @Router /api/v1/history/map/layers [get]
 func GetTimelineGeoLayers(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !db.Migrator().HasTable(&model.TimelineGeoLayer{}) {
@@ -111,7 +111,7 @@ type MapSnapshotGeoFeatureDTO struct {
 // @Param categories query string false "逗号分隔事件分类"
 // @Param person_ids query string false "逗号分隔人物 UUID"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/map/snapshot [get]
+// @Router /api/v1/history/map/snapshot [get]
 func GetTimelineMapSnapshot(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		year := -632
@@ -312,7 +312,7 @@ type PlaceTracePolityHit struct {
 // @Param year query int false "关注年份"
 // @Param radius_km query number false "检索半径（公里，默认 90）"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/places/trace [get]
+// @Router /api/v1/history/places/trace [get]
 func TraceTimelinePlace(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		lat, latErr := strconv.ParseFloat(c.Query("lat"), 64)
@@ -474,7 +474,7 @@ type UpdateGeoFeatureInput struct {
 // @Success 200 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/map/features/{id} [put]
+// @Router /api/v1/history/map/features/{id} [put]
 func UpdateTimelineGeoFeature(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -607,7 +607,7 @@ type AdminImportGeoJSONInput struct {
 // @Success 201 {object} TimelineDataResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/admin/geo-layers/import [post]
+// @Router /api/v1/history/admin/geo-layers/import [post]
 func AdminImportTimelineGeoLayer(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, role, ok := currentTimelineUser(c)
@@ -864,7 +864,7 @@ func startTimelineTileWarmup() {
 // @Param x path int true "瓦片 X"
 // @Param y path int true "瓦片 Y"
 // @Success 200
-// @Router /api/v1/timeline/tiles/{style}/{z}/{x}/{y} [get]
+// @Router /api/v1/history/tiles/{style}/{z}/{x}/{y} [get]
 func ProxyTimelineMapTile() gin.HandlerFunc {
 	startTimelineTileWarmup()
 	return func(c *gin.Context) {

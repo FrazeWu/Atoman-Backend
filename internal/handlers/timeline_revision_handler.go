@@ -53,7 +53,7 @@ func saveEventRevision(db *gorm.DB, event model.TimelineEvent, editorID uuid.UUI
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/events/{id}/history [get]
+// @Router /api/v1/history/events/{id}/history [get]
 func GetTimelineEventHistory(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")
@@ -104,7 +104,7 @@ func GetTimelineEventHistory(db *gorm.DB) gin.HandlerFunc {
 // @Failure 500 {object} ErrorResponse
 // @Security BearerAuth
 // @Security CookieAuth
-// @Router /api/v1/timeline/events/{id}/revert/{revision_id} [post]
+// @Router /api/v1/history/events/{id}/revert/{revision_id} [post]
 func RevertTimelineEvent(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !authctx.RoleAtLeast(c.GetString("role"), authctx.RoleAdmin) {

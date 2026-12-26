@@ -18,7 +18,7 @@ func parseDateTime(s string) (time.Time, error) {
 }
 
 func SetupTimelineRoutes(router *gin.Engine, db *gorm.DB) {
-	tl := router.Group("/api/v1/timeline")
+	tl := router.Group("/api/v1/history")
 	proposalService := proposalservice.NewTimelineRevisionProposalService(db)
 
 	// Events

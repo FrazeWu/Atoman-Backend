@@ -56,7 +56,7 @@ func toEraConversionItemDTOs(items []timelinecore.EraConversionResult) []eraConv
 // @Param query query string false "纪年原文或年份（如：鲁僖公二十八年 或 -632）"
 // @Param year query int false "直接传入公元年份"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/tools/era-convert [get]
+// @Router /api/v1/history/tools/era-convert [get]
 func ConvertTimelineEra() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := strings.TrimSpace(c.Query("query"))
@@ -88,7 +88,7 @@ func ConvertTimelineEra() gin.HandlerFunc {
 // @Produce json
 // @Param year query int false "目标年份（默认 -632）"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/tools/year-cross-section [get]
+// @Router /api/v1/history/tools/year-cross-section [get]
 func GetTimelineYearCrossSection(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		year := -632
@@ -164,7 +164,7 @@ func GetTimelineYearCrossSection(db *gorm.DB) gin.HandlerFunc {
 // @Produce json
 // @Param person_id query string false "中心人物 UUID（留空返回精选人物网络）"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/tools/person-graph [get]
+// @Router /api/v1/history/tools/person-graph [get]
 func GetTimelinePersonGraph(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		centerIDStr := strings.TrimSpace(c.Query("person_id"))
@@ -325,7 +325,7 @@ func absInt(v int) int {
 // @Param target_type query string true "引用资源类型 event / person / timeline_collection / timeline_place / timeline_polity"
 // @Param target_id query string true "资源 UUID"
 // @Success 200 {object} TimelineDataResponse
-// @Router /api/v1/timeline/backlinks [get]
+// @Router /api/v1/history/backlinks [get]
 func GetTimelineBacklinks(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		targetType := strings.TrimSpace(c.Query("target_type"))
