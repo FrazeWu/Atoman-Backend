@@ -261,6 +261,8 @@ func (s *Service) CreateBoard(userID uuid.UUID, in CreateBoardInput) (BoardDetai
 		ShareToken:        token,
 		Tags:              sanitizeStringSliceJSON(in.Tags),
 		TagColors:         sanitizeTagColorsJSON(in.TagColors),
+		FieldDefs:         json.RawMessage(`[]`),
+		SavedViews:        json.RawMessage(`[]`),
 	}
 
 	err = s.db.Transaction(func(tx *gorm.DB) error {
@@ -317,15 +319,25 @@ func (s *Service) GetBoardDetail(boardID, viewerID uuid.UUID, shareToken string)
 	if err := s.db.Where("board_id = ?", board.ID).Order("created_at ASC").Find(&links).Error; err != nil {
 		return BoardDetailDTO{}, err
 	}
+	var entities []TimelineBoardEntity
+	if err := s.db.Where("board_id = ?", board.ID).Order("created_at ASC").Find(&entities).Error; err != nil {
+		return BoardDetailDTO{}, err
+	}
+	var nodeEntities []TimelineBoardNodeEntity
+	if err := s.db.Where("board_id = ?", board.ID).Order("created_at ASC").Find(&nodeEntities).Error; err != nil {
+		return BoardDetailDTO{}, err
+	}
 	names := s.lookupUserNames([]uuid.UUID{board.UserID})
 	return BoardDetailDTO{
-		Board:     board,
-		OwnerName: names[board.UserID],
-		IsOwner:   isOwner,
-		Lanes:     lanes,
-		Nodes:     nodes,
-		Edges:     edges,
-		Links:     links,
+		Board:        board,
+		OwnerName:    names[board.UserID],
+		IsOwner:      isOwner,
+		Lanes:        lanes,
+		Nodes:        nodes,
+		Edges:        edges,
+		Links:        links,
+		Entities:     entities,
+		NodeEntities: nodeEntities,
 	}, nil
 }
 
@@ -340,6 +352,8 @@ type UpdateBoardInput struct {
 	RegenerateShareToken bool            `json:"regenerate_share_token"`
 	Tags                 json.RawMessage `json:"tags"`
 	TagColors            json.RawMessage `json:"tag_colors"`
+	FieldDefs            json.RawMessage `json:"field_defs"`
+	SavedViews           json.RawMessage `json:"saved_views"`
 }
 
 func (s *Service) UpdateBoard(boardID, userID uuid.UUID, in UpdateBoardInput) (BoardDetailDTO, error) {
@@ -395,6 +409,12 @@ func (s *Service) UpdateBoard(boardID, userID uuid.UUID, in UpdateBoardInput) (B
 	if len(in.TagColors) > 0 {
 		board.TagColors = sanitizeTagColorsJSON(in.TagColors)
 	}
+	if len(in.FieldDefs) > 0 {
+		board.FieldDefs = sanitizeJSONArray(in.FieldDefs)
+	}
+	if len(in.SavedViews) > 0 {
+		board.SavedViews = sanitizeJSONArray(in.SavedViews)
+	}
 
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Save(&board).Error; err != nil {
@@ -439,21 +459,25 @@ func (s *Service) DuplicateBoard(boardID, userID uuid.UUID, shareToken string) (
 		return BoardDetailDTO{}, err
 	}
 	return s.importFromPayload(userID, BoardExportPayload{
-		Board: src.Board,
-		Lanes: src.Lanes,
-		Nodes: src.Nodes,
-		Edges: src.Edges,
-		Links: src.Links,
+		Board:        src.Board,
+		Lanes:        src.Lanes,
+		Nodes:        src.Nodes,
+		Edges:        src.Edges,
+		Links:        src.Links,
+		Entities:     src.Entities,
+		NodeEntities: src.NodeEntities,
 	}, src.Board.Title+"（副本）")
 }
 
 type BoardExportPayload struct {
-	Version int                 `json:"version"`
-	Board   TimelineBoard       `json:"board"`
-	Lanes   []TimelineBoardLane `json:"lanes"`
-	Nodes   []TimelineBoardNode `json:"nodes"`
-	Edges   []TimelineBoardEdge `json:"edges"`
-	Links   []TimelineBoardLink `json:"links"`
+	Version      int                       `json:"version"`
+	Board        TimelineBoard             `json:"board"`
+	Lanes        []TimelineBoardLane       `json:"lanes"`
+	Nodes        []TimelineBoardNode       `json:"nodes"`
+	Edges        []TimelineBoardEdge       `json:"edges"`
+	Links        []TimelineBoardLink       `json:"links"`
+	Entities     []TimelineBoardEntity     `json:"entities,omitempty"`
+	NodeEntities []TimelineBoardNodeEntity `json:"node_entities,omitempty"`
 }
 
 func (s *Service) ExportBoardJSON(boardID, viewerID uuid.UUID, shareToken string) (BoardExportPayload, error) {
@@ -463,12 +487,14 @@ func (s *Service) ExportBoardJSON(boardID, viewerID uuid.UUID, shareToken string
 	}
 	detail.Board.ShareToken = ""
 	return BoardExportPayload{
-		Version: 1,
-		Board:   detail.Board,
-		Lanes:   detail.Lanes,
-		Nodes:   detail.Nodes,
-		Edges:   detail.Edges,
-		Links:   detail.Links,
+		Version:      2,
+		Board:        detail.Board,
+		Lanes:        detail.Lanes,
+		Nodes:        detail.Nodes,
+		Edges:        detail.Edges,
+		Links:        detail.Links,
+		Entities:     detail.Entities,
+		NodeEntities: detail.NodeEntities,
 	}, nil
 }
 
@@ -580,6 +606,8 @@ func (s *Service) importFromPayload(userID uuid.UUID, payload BoardExportPayload
 		Visibility:        VisibilityPrivate,
 		Tags:              sanitizeStringSliceJSON(payload.Board.Tags),
 		TagColors:         sanitizeTagColorsJSON(payload.Board.TagColors),
+		FieldDefs:         sanitizeJSONArray(payload.Board.FieldDefs),
+		SavedViews:        sanitizeJSONArray(payload.Board.SavedViews),
 	}
 	if newBoard.TemplateKey == "" {
 		newBoard.TemplateKey = "blank"
@@ -626,27 +654,86 @@ func (s *Service) importFromPayload(userID uuid.UUID, payload BoardExportPayload
 				endRaw = normalizeJSONObject(n.EndValue)
 			}
 			nn := TimelineBoardNode{
-				ID:           uuid.New(),
-				BoardID:      newBoard.ID,
-				LaneID:       laneID,
-				NodeKind:     normalizeNodeKind(n.NodeKind),
-				Title:        strings.TrimSpace(n.Title),
-				Body:         n.Body,
-				CoverURL:     sanitizeCover(n.CoverURL),
-				Scheduled:    n.Scheduled,
-				StartValue:   startRaw,
-				EndValue:     endRaw,
-				StartSortKey: ComputeSortKey(axisMode, calCfg, startRaw),
-				EndSortKey:   ComputeSortKey(axisMode, calCfg, endRaw),
-				SortOrder:    i + 1,
-				Color:        strings.TrimSpace(n.Color),
-				Tags:         sanitizeStringSliceJSON(n.Tags),
-				Sources:      sources,
+				ID:               uuid.New(),
+				BoardID:          newBoard.ID,
+				LaneID:           laneID,
+				AnchorOffsetDays: n.AnchorOffsetDays,
+				NodeKind:         normalizeNodeKind(n.NodeKind),
+				Title:            strings.TrimSpace(n.Title),
+				Body:             n.Body,
+				CoverURL:         sanitizeCover(n.CoverURL),
+				Scheduled:        n.Scheduled,
+				StartValue:       startRaw,
+				EndValue:         endRaw,
+				StartSortKey:     ComputeSortKey(axisMode, calCfg, startRaw),
+				EndSortKey:       ComputeSortKey(axisMode, calCfg, endRaw),
+				SortOrder:        i + 1,
+				NarrativeOrder:   n.NarrativeOrder,
+				Color:            strings.TrimSpace(n.Color),
+				Tags:             sanitizeStringSliceJSON(n.Tags),
+				Sources:          sources,
+				CustomFields:     normalizeJSONObject(n.CustomFields),
 			}
 			nodeMap[n.ID] = nn.ID
 			if err := tx.Create(&nn).Error; err != nil {
 				return err
 			}
+		}
+		for _, n := range payload.Nodes {
+			newID, ok := nodeMap[n.ID]
+			if !ok {
+				continue
+			}
+			updates := map[string]any{}
+			if n.ParentNodeID != nil {
+				if pid, ok := nodeMap[*n.ParentNodeID]; ok && pid != newID {
+					updates["parent_node_id"] = pid
+				}
+			}
+			if n.AnchorNodeID != nil {
+				if aid, ok := nodeMap[*n.AnchorNodeID]; ok && aid != newID {
+					updates["anchor_node_id"] = aid
+				}
+			}
+			if len(updates) > 0 {
+				_ = tx.Model(&TimelineBoardNode{}).Where("id = ?", newID).Updates(updates).Error
+			}
+		}
+		entityMap := map[uuid.UUID]uuid.UUID{}
+		for _, ent := range payload.Entities {
+			if strings.TrimSpace(ent.Name) == "" {
+				continue
+			}
+			kind := strings.TrimSpace(strings.ToLower(ent.Kind))
+			if !ValidEntityKinds[kind] {
+				kind = "person"
+			}
+			ne := TimelineBoardEntity{
+				ID:          uuid.New(),
+				BoardID:     newBoard.ID,
+				Kind:        kind,
+				Name:        strings.TrimSpace(ent.Name),
+				Description: strings.TrimSpace(ent.Description),
+				Color:       fallbackString(strings.TrimSpace(ent.Color), "#2563eb"),
+			}
+			entityMap[ent.ID] = ne.ID
+			if err := tx.Create(&ne).Error; err != nil {
+				return err
+			}
+		}
+		for _, b := range payload.NodeEntities {
+			nid, okN := nodeMap[b.NodeID]
+			eid, okE := entityMap[b.EntityID]
+			if !okN || !okE {
+				continue
+			}
+			_ = tx.Create(&TimelineBoardNodeEntity{
+				ID:       uuid.New(),
+				BoardID:  newBoard.ID,
+				NodeID:   nid,
+				EntityID: eid,
+				Role:     strings.TrimSpace(b.Role),
+			}).Error
 		}
 		for _, e := range payload.Edges {
 			srcID, okS := nodeMap[e.SourceNodeID]

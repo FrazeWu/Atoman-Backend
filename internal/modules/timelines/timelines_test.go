@@ -21,11 +21,13 @@ func openTestDB(t *testing.T) *gorm.DB {
 	}
 	stmts := []string{
 		`CREATE TABLE users (uuid TEXT PRIMARY KEY, username TEXT NOT NULL)`,
-		`CREATE TABLE timeline_boards (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', template_key TEXT NOT NULL DEFAULT 'blank', axis_mode TEXT NOT NULL DEFAULT 'gregorian', secondary_calendar TEXT NOT NULL DEFAULT 'none', timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai', calendar_config TEXT NOT NULL DEFAULT '{}', visibility TEXT NOT NULL DEFAULT 'private', share_token TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', tag_colors TEXT NOT NULL DEFAULT '{}', created_at DATETIME, updated_at DATETIME, deleted_at DATETIME)`,
+		`CREATE TABLE timeline_boards (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', template_key TEXT NOT NULL DEFAULT 'blank', axis_mode TEXT NOT NULL DEFAULT 'gregorian', secondary_calendar TEXT NOT NULL DEFAULT 'none', timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai', calendar_config TEXT NOT NULL DEFAULT '{}', visibility TEXT NOT NULL DEFAULT 'private', share_token TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', tag_colors TEXT NOT NULL DEFAULT '{}', field_defs TEXT NOT NULL DEFAULT '[]', saved_views TEXT NOT NULL DEFAULT '[]', created_at DATETIME, updated_at DATETIME, deleted_at DATETIME)`,
 		`CREATE TABLE timeline_board_lanes (id TEXT PRIMARY KEY, board_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#2563eb', sort_order INTEGER NOT NULL DEFAULT 0, collapsed INTEGER NOT NULL DEFAULT 0, created_at DATETIME, updated_at DATETIME)`,
-		`CREATE TABLE timeline_board_nodes (id TEXT PRIMARY KEY, board_id TEXT NOT NULL, lane_id TEXT, node_kind TEXT NOT NULL DEFAULT 'event', title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '', scheduled INTEGER NOT NULL DEFAULT 0, start_value TEXT NOT NULL DEFAULT '{}', end_value TEXT, start_sort_key REAL, end_sort_key REAL, sort_order INTEGER NOT NULL DEFAULT 0, color TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', sources TEXT NOT NULL DEFAULT '[]', created_at DATETIME, updated_at DATETIME)`,
+		`CREATE TABLE timeline_board_nodes (id TEXT PRIMARY KEY, board_id TEXT NOT NULL, lane_id TEXT, parent_node_id TEXT, anchor_node_id TEXT, anchor_offset_days INTEGER NOT NULL DEFAULT 0, node_kind TEXT NOT NULL DEFAULT 'event', title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '', scheduled INTEGER NOT NULL DEFAULT 0, start_value TEXT NOT NULL DEFAULT '{}', end_value TEXT, start_sort_key REAL, end_sort_key REAL, sort_order INTEGER NOT NULL DEFAULT 0, narrative_order INTEGER NOT NULL DEFAULT 0, color TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', sources TEXT NOT NULL DEFAULT '[]', custom_fields TEXT NOT NULL DEFAULT '{}', created_at DATETIME, updated_at DATETIME)`,
 		`CREATE TABLE timeline_board_edges (id TEXT PRIMARY KEY, board_id TEXT NOT NULL, source_node_id TEXT NOT NULL, target_node_id TEXT NOT NULL, relation_type TEXT NOT NULL DEFAULT 'causes', label TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at DATETIME, updated_at DATETIME, UNIQUE (board_id, source_node_id, target_node_id, relation_type))`,
 		`CREATE TABLE timeline_board_links (id TEXT PRIMARY KEY, board_id TEXT NOT NULL, node_id TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', created_at DATETIME)`,
+		`CREATE TABLE timeline_board_entities (id TEXT PRIMARY KEY, board_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'person', name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#2563eb', created_at DATETIME, updated_at DATETIME)`,
+		`CREATE TABLE timeline_board_node_entities (id TEXT PRIMARY KEY, board_id TEXT NOT NULL, node_id TEXT NOT NULL, entity_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT '', created_at DATETIME, UNIQUE (node_id, entity_id))`,
 	}
 	for _, stmt := range stmts {
 		if err := db.Exec(stmt).Error; err != nil {
@@ -169,5 +171,50 @@ func TestBoardCRUDVisibilityAndExportImport(t *testing.T) {
 	md, err := svc.ExportBoardMarkdown(board.Board.ID, ownerID, "")
 	if err != nil || len(md) == 0 {
 		t.Fatalf("export markdown failed: %v", err)
+	}
+}
+
+func TestP1QuickImportCyclesAndAnchors(t *testing.T) {
+	db := openTestDB(t)
+	ownerID := uuid.New()
+	db.Exec(`INSERT INTO users (uuid, username) VALUES (?, ?)`, ownerID.String(), "alice")
+	svc := NewService(db)
+
+	b, err := svc.CreateBoard(ownerID, CreateBoardInput{Title: "P1测试", TemplateKey: "blank"})
+	if err != nil {
+		t.Fatalf("create board: %v", err)
+	}
+	res, err := svc.QuickImportText(b.Board.ID, ownerID, "# 阶段一\n2020-01-01: 起点事件 #核心\n  补充说明\n2020-01-10 - 2020-02-01: 持续推进 #阶段\n# 阶段二\n- 待定节点 #待办")
+	if err != nil || res.CreatedLanes != 2 || res.CreatedNodes != 3 {
+		t.Fatalf("quick import unexpected: res=%+v err=%v", res, err)
+	}
+	detail, err := svc.GetBoardDetail(b.Board.ID, ownerID, "")
+	if err != nil || len(detail.Nodes) != 3 {
+		t.Fatalf("load detail: %v nodes=%d", err, len(detail.Nodes))
+	}
+
+	// Cycle check helpers
+	a, c, d := uuid.New(), uuid.New(), uuid.New()
+	if !wouldCreateCycle(map[uuid.UUID]uuid.UUID{c: a, d: c}, a, d) {
+		t.Fatalf("expected cycle detection a->d->c->a")
+	}
+	if wouldCreateCycle(map[uuid.UUID]uuid.UUID{c: a}, d, c) {
+		t.Fatalf("unexpected false cycle")
+	}
+
+	// Anchor shift & cascade
+	anchorNode := detail.Nodes[0]
+	childNode := detail.Nodes[1]
+	db.Model(&TimelineBoardNode{}).Where("id = ?", childNode.ID).Updates(map[string]any{
+		"anchor_node_id":     anchorNode.ID,
+		"anchor_offset_days": 5,
+	})
+	cfg, _ := ParseCalendarConfig(detail.Board.AxisMode, detail.Board.CalendarConfig)
+	svc.recomputeAnchoredNodes(detail.Board, cfg)
+	var shifted TimelineBoardNode
+	db.First(&shifted, "id = ?", childNode.ID)
+	EnrichNodeDisplay(detail.Board, cfg, &shifted)
+	if shifted.StartDisplay != "2020年1月6日" {
+		t.Fatalf("expected anchored date 2020年1月6日, got %q", shifted.StartDisplay)
 	}
 }
