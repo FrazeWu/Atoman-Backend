@@ -74,7 +74,7 @@ func TestForumSourceMergesReportsOnTheSameTopic(t *testing.T) {
 	require.Equal(t, "spam", item.TopReason)
 	require.True(t, item.FirstReportedAt.Equal(base))
 	require.True(t, item.LastReportedAt.Equal(base.Add(time.Hour)))
-	require.EqualValues(t, 2, item.Priority)
+	require.InDelta(t, 0.4, item.Priority, 1e-9, "no snapshots: 0.2 per reporter")
 
 	n, err := f.source.CountPending(context.Background())
 	require.NoError(t, err)
@@ -118,4 +118,23 @@ func TestForumResolveRejectLeavesTopicVisibleAndRemoveIsUnsupported(t *testing.T
 	require.NoError(t, f.db.Unscoped().First(&topic, "id = ?", f.topic.ID).Error)
 	require.False(t, topic.DeletedAt.Valid)
 	require.Error(t, f.svc.Resolve(context.Background(), f.admin, KindForum, uuid.New(), ResolveInput{Action: ActionReject}), "unknown report")
+}
+
+func TestForumPriorityWeighsReportersByReputation(t *testing.T) {
+	f := newForumFixture(t)
+	require.NoError(t, f.db.AutoMigrate(&model.ReputationRun{}, &model.UserReputationSnapshot{}))
+	base := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	f.report(t, "r1", "spam", base)
+	f.report(t, "r2", "spam", base.Add(time.Hour))
+	var r1 model.User
+	require.NoError(t, f.db.First(&r1, "username = ?", "r1").Error)
+	published := base
+	run := model.ReputationRun{Status: model.ReputationRunPublished, QualityAlgorithmVersion: "v", ContributionRuleVersion: "v", WeightAlgorithmVersion: "v", StartedAt: base, PublishedAt: &published}
+	require.NoError(t, f.db.Create(&run).Error)
+	require.NoError(t, f.db.Create(&model.UserReputationSnapshot{RunID: run.ID, UserID: r1.UUID, QualityState: "active", Quality: 80, EvaluationWeight: 0.8}).Error)
+
+	items, err := f.source.ListPending(context.Background(), Filter{Limit: 50})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.InDelta(t, 1.0, items[0].Priority, 1e-9, "0.8 for r1 plus 0.2 default for r2")
 }

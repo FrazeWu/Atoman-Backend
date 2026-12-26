@@ -179,3 +179,27 @@ func TestNewAccountLimitsApplyOnlyInsideTheWindowAndAtTheBoundary(t *testing.T) 
 	g.now = func() time.Time { return now.Add(51 * time.Minute) }
 	require.NoError(t, CheckNewAccount(ctx, newUser.UUID, ActionComment), "comments older than an hour no longer count")
 }
+
+func TestNewAccountLimitIsSkippedForHighReputationUsers(t *testing.T) {
+	g, db := newTestGuard(t)
+	require.NoError(t, db.AutoMigrate(&model.ReputationRun{}, &model.UserReputationSnapshot{}))
+	ctx := context.Background()
+	now := time.Date(2027, 3, 10, 12, 0, 0, 0, time.UTC)
+	g.now = func() time.Time { return now }
+	user := model.User{UUID: uuid.New(), Username: "trusted", Email: "trusted@example.com", Password: "x", IsActive: true}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Model(&user).UpdateColumn("created_at", now.Add(-24*time.Hour)).Error)
+	t.Setenv("CONTENTGUARD_NEW_ACCOUNT_COMMENTS_PER_HOUR", "1")
+	e := model.CommentEntry{TargetID: uuid.New(), AuthorID: user.UUID, Content: "c", ContentHash: uuid.NewString(), Status: "active"}
+	require.NoError(t, db.Create(&e).Error)
+	require.NoError(t, db.Model(&e).UpdateColumn("created_at", now.Add(-time.Minute)).Error)
+	require.Error(t, CheckNewAccount(ctx, user.UUID, ActionComment))
+
+	published := now
+	run := model.ReputationRun{Status: model.ReputationRunPublished, QualityAlgorithmVersion: "v", ContributionRuleVersion: "v", WeightAlgorithmVersion: "v", StartedAt: now, PublishedAt: &published}
+	require.NoError(t, db.Create(&run).Error)
+	require.NoError(t, db.Create(&model.UserReputationSnapshot{RunID: run.ID, UserID: user.UUID, QualityState: "active", Quality: 59.9, EvaluationWeight: 0.599}).Error)
+	require.Error(t, CheckNewAccount(ctx, user.UUID, ActionComment), "just below 60 is still limited")
+	require.NoError(t, db.Model(&model.UserReputationSnapshot{}).Where("user_id = ?", user.UUID).Update("quality", 60).Error)
+	require.NoError(t, CheckNewAccount(ctx, user.UUID, ActionComment), "quality 60 is exempt")
+}

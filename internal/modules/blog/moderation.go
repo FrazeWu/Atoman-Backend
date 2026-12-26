@@ -10,6 +10,7 @@ import (
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
 	"atoman/internal/platform/httpx"
+	"atoman/internal/platform/reportweight"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -86,11 +87,15 @@ func (h *Handler) reportBlogPost(c *gin.Context) {
 		if err := tx.Create(&report).Error; err != nil {
 			return err
 		}
-		var reporters int64
-		if err := tx.Model(&model.BlogPostReport{}).Where("content_id = ? AND status = ? AND created_at >= ?", content.ID, "pending", time.Now().UTC().Add(-7*24*time.Hour)).Distinct("reporter_id").Count(&reporters).Error; err != nil {
+		var reporterIDs []uuid.UUID
+		if err := tx.Model(&model.BlogPostReport{}).Where("content_id = ? AND status = ? AND created_at >= ?", content.ID, "pending", time.Now().UTC().Add(-7*24*time.Hour)).Distinct().Pluck("reporter_id", &reporterIDs).Error; err != nil {
 			return err
 		}
-		if reporters >= 3 {
+		hide := len(reporterIDs) >= 3
+		if reportweight.WeightedAutoHideEnabled() {
+			hide = reportweight.Sum(c.Request.Context(), tx, reporterIDs) >= reportweight.BlogHideWeight
+		}
+		if hide {
 			return tx.Model(&model.ContentEntry{}).Where("id = ? AND status = ?", content.ID, "published").Update("status", "moderated_hidden").Error
 		}
 		return nil

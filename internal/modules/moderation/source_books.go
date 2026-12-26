@@ -33,6 +33,7 @@ func (s *BookSource) ListPending(ctx context.Context, f Filter) ([]QueueItem, er
 		SELECT 'book_file' AS target_type, asset_id AS target_id,
 		       (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS report_id,
 		       COUNT(DISTINCT reporter_id) AS reporters,
+		       string_agg(DISTINCT reporter_id::text, ',') AS reporter_ids,
 		       mode() WITHIN GROUP (ORDER BY split_part(reason, E'\n', 1)) AS top_reason,
 		       MIN(created_at) AS first, MAX(created_at) AS last
 		FROM book_publication_reports
@@ -67,7 +68,7 @@ func (s *BookSource) ListPending(ctx context.Context, f Filter) ([]QueueItem, er
 			ReportID: r.ReportID, TargetType: r.TargetType, TargetID: r.TargetID, TargetTitle: title,
 			ReporterCount: r.Reporters, TopReason: r.TopReason,
 			FirstReportedAt: r.First, LastReportedAt: r.Last,
-			Priority: float64(r.Reporters),
+			Priority: priorityOf(ctx, s.db, r),
 		})
 	}
 	return items, nil

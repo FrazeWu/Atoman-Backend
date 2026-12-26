@@ -10,6 +10,7 @@ import (
 	"atoman/internal/modules/forum_moderation"
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/reportweight"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -30,14 +31,15 @@ func NewForumSource(db *gorm.DB, service *forum_moderation.Service) *ForumSource
 func (s *ForumSource) Kind() string { return KindForum }
 
 type groupedRow struct {
-	TargetType string
-	TargetID   uuid.UUID
-	ReportID   uuid.UUID
-	Reporters  int
-	TopReason  string
-	First      time.Time
-	Last       time.Time
-	Snapshot   string
+	TargetType  string
+	TargetID    uuid.UUID
+	ReportID    uuid.UUID
+	Reporters   int
+	ReporterIDs string
+	TopReason   string
+	First       time.Time
+	Last        time.Time
+	Snapshot    string
 }
 
 func (s *ForumSource) ListPending(ctx context.Context, f Filter) ([]QueueItem, error) {
@@ -46,6 +48,7 @@ func (s *ForumSource) ListPending(ctx context.Context, f Filter) ([]QueueItem, e
 		SELECT target_type, target_id,
 		       (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS report_id,
 		       COUNT(DISTINCT user_id) AS reporters,
+		       string_agg(DISTINCT user_id::text, ',') AS reporter_ids,
 		       mode() WITHIN GROUP (ORDER BY reason) AS top_reason,
 		       MIN(created_at) AS first, MAX(created_at) AS last
 		FROM forum_reports
@@ -78,7 +81,7 @@ func (s *ForumSource) ListPending(ctx context.Context, f Filter) ([]QueueItem, e
 			TargetTitle: topic.Title, TargetExcerpt: excerpt(topic.Content),
 			ReporterCount: r.Reporters, TopReason: r.TopReason,
 			FirstReportedAt: r.First, LastReportedAt: r.Last,
-			Priority: float64(r.Reporters),
+			Priority: priorityOf(ctx, s.db, r),
 		})
 	}
 	return items, nil
@@ -134,4 +137,9 @@ func truncate(text string, limit int) string {
 		return text
 	}
 	return string([]rune(text)[:limit])
+}
+
+// priorityOf is the sum of the distinct reporters' evaluation weights.
+func priorityOf(ctx context.Context, db *gorm.DB, r groupedRow) float64 {
+	return reportweight.Sum(ctx, db, reportweight.ParseIDs(r.ReporterIDs))
 }

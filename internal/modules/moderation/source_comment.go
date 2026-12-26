@@ -34,6 +34,7 @@ func (s *CommentSource) ListPending(ctx context.Context, f Filter) ([]QueueItem,
 		SELECT 'comment' AS target_type, comment_id AS target_id,
 		       (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS report_id,
 		       COUNT(DISTINCT reporter_id) AS reporters,
+		       string_agg(DISTINCT reporter_id::text, ',') AS reporter_ids,
 		       mode() WITHIN GROUP (ORDER BY reason) AS top_reason,
 		       MIN(created_at) AS first, MAX(created_at) AS last
 		FROM comment_reports
@@ -66,7 +67,7 @@ func (s *CommentSource) ListPending(ctx context.Context, f Filter) ([]QueueItem,
 			TargetTitle: truncate(text, 40), TargetExcerpt: excerpt(text),
 			ReporterCount: r.Reporters, TopReason: r.TopReason,
 			FirstReportedAt: r.First, LastReportedAt: r.Last,
-			Priority: float64(r.Reporters),
+			Priority: priorityOf(ctx, s.db, r),
 		})
 	}
 	return items, nil

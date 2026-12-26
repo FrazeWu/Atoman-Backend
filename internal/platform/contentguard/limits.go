@@ -10,6 +10,7 @@ import (
 
 	"atoman/internal/model"
 	"atoman/internal/platform/apperr"
+	"atoman/internal/platform/reportweight"
 
 	"github.com/google/uuid"
 )
@@ -72,6 +73,9 @@ func CheckNewAccount(ctx context.Context, userID uuid.UUID, action string) error
 	now := g.now()
 	if now.Sub(user.CreatedAt) >= NewAccountWindow() {
 		return nil
+	}
+	if reportweight.IsEstablished(ctx, g.db, userID) {
+		return nil // reputation at or above the threshold exempts the account
 	}
 	max := envInt(spec.env, spec.max)
 	since := now.Add(-spec.window)

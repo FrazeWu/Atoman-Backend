@@ -1,6 +1,7 @@
 package comment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/platform/audit"
 	"atoman/internal/platform/authctx"
+	"atoman/internal/platform/reportweight"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -372,18 +374,24 @@ func (s *Service) recalibrateReports(tx *gorm.DB, entry model.CommentEntry) erro
 		return err
 	}
 	count := 0
+	var reporterIDs []uuid.UUID
 	for _, report := range reports {
 		if report.Status == ReportStatusPending || report.Status == ReportStatusUpheld {
 			count++
+			reporterIDs = append(reporterIDs, report.ReporterID)
 		}
+	}
+	shouldFold := count >= 4
+	if reportweight.WeightedAutoHideEnabled() {
+		shouldFold = reportweight.Sum(context.Background(), tx, reporterIDs) >= reportweight.CommentFoldWeight
 	}
 	status := entry.Status
 	transitionedToFolded := false
-	if count >= 4 && status == CommentStatusActive {
+	if shouldFold && status == CommentStatusActive {
 		status = CommentStatusAutoFolded
 		transitionedToFolded = true
 	}
-	if count < 4 && status == CommentStatusAutoFolded {
+	if !shouldFold && status == CommentStatusAutoFolded {
 		status = CommentStatusActive
 	}
 	if transitionedToFolded && entry.RootID == nil {

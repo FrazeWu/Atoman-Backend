@@ -33,6 +33,7 @@ func (s *DMSource) ListPending(ctx context.Context, f Filter) ([]QueueItem, erro
 		SELECT 'dm_message' AS target_type, message_id AS target_id,
 		       (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS report_id,
 		       COUNT(DISTINCT reporter_user_id) AS reporters,
+		       string_agg(DISTINCT reporter_user_id::text, ',') AS reporter_ids,
 		       mode() WITHIN GROUP (ORDER BY reason) AS top_reason,
 		       MIN(created_at) AS first, MAX(created_at) AS last,
 		       (array_agg(snapshot_content ORDER BY created_at DESC, id DESC))[1] AS snapshot
@@ -51,7 +52,7 @@ func (s *DMSource) ListPending(ctx context.Context, f Filter) ([]QueueItem, erro
 			TargetTitle: "私信", TargetExcerpt: excerpt(r.Snapshot),
 			ReporterCount: r.Reporters, TopReason: r.TopReason,
 			FirstReportedAt: r.First, LastReportedAt: r.Last,
-			Priority: float64(r.Reporters),
+			Priority: priorityOf(ctx, s.db, r),
 		})
 	}
 	return items, nil
