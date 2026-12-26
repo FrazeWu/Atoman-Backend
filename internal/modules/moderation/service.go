@@ -183,6 +183,9 @@ func (s *Service) Resolve(ctx context.Context, actor authctx.CurrentUser, kind s
 	if err := src.Resolve(ctx, actor, reportID, in); err != nil {
 		return err
 	}
+	if _, ok := publicLogActions[in.Action]; ok {
+		recordPublicLog(ctx, s.db, kind, guidelineSlugByID(ctx, s.db, in.GuidelineID), string(in.Action))
+	}
 	meta := map[string]any{"kind": kind}
 	if in.GuidelineID != nil {
 		meta["guideline_id"] = in.GuidelineID.String()

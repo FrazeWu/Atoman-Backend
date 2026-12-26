@@ -180,6 +180,7 @@ func RegisterV1RoutesWithNotifications(
 	))
 	contentGuard := contentguard.Init(db)
 	contentguard.RegisterRoutes(group, db, contentGuard)
+	moderation.RegisterGuidelineRoutes(group, db, moderation.NewGuidelineService(db))
 	moderation.RegisterAppealRoutes(group, db, moderation.NewAppealService(db,
 		[]moderation.AppealTarget{
 			moderation.NewShortNoteAppealTarget(db),

@@ -7731,6 +7731,25 @@ definitions:
       updated_at:
         type: string
     type: object
+  model.CommunityGuideline:
+    properties:
+      body_md:
+        type: string
+      created_at:
+        type: string
+      effective_at:
+        type: string
+      id:
+        type: string
+      slug:
+        type: string
+      title:
+        type: string
+      updated_at:
+        type: string
+      version:
+        type: integer
+    type: object
   model.ContentGuardRule:
     properties:
       created_at:
@@ -9674,6 +9693,90 @@ definitions:
               type: integer
             type: object
         type: object
+    type: object
+  moderation.GuidelineDetail:
+    properties:
+      body_md:
+        type: string
+      created_at:
+        type: string
+      effective_at:
+        type: string
+      id:
+        type: string
+      slug:
+        type: string
+      title:
+        type: string
+      updated_at:
+        type: string
+      version:
+        type: integer
+      versions:
+        items:
+          $ref: '#/definitions/moderation.GuidelineVersion'
+        type: array
+    type: object
+  moderation.GuidelineInput:
+    properties:
+      body_md:
+        type: string
+      effective_at:
+        type: string
+      title:
+        type: string
+    type: object
+  moderation.GuidelineListResponse:
+    properties:
+      data:
+        properties:
+          items:
+            items:
+              $ref: '#/definitions/model.CommunityGuideline'
+            type: array
+        type: object
+    type: object
+  moderation.GuidelineResponse:
+    properties:
+      data:
+        $ref: '#/definitions/moderation.GuidelineDetail'
+    type: object
+  moderation.GuidelineSavedResponse:
+    properties:
+      data:
+        $ref: '#/definitions/model.CommunityGuideline'
+    type: object
+  moderation.GuidelineVersion:
+    properties:
+      effective_at:
+        type: string
+      version:
+        type: integer
+    type: object
+  moderation.PublicLogItem:
+    properties:
+      action:
+        type: string
+      created_at:
+        type: string
+      guideline_slug:
+        type: string
+      target_type:
+        type: string
+    type: object
+  moderation.PublicLogPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/moderation.PublicLogItem'
+        type: array
+      next_cursor:
+        type: string
+    type: object
+  moderation.PublicLogResponse:
+    properties:
+      data:
+        $ref: '#/definitions/moderation.PublicLogPage'
     type: object
   moderation.QueueItem:
     properties:
@@ -14506,6 +14609,72 @@ paths:
       security:
       - BearerAuth: []
       summary: 预览订阅源永久删除影响
+      tags:
+      - admin
+  /api/v1/admin/guidelines:
+    get:
+      description: 管理员接口。包含尚未生效的版本。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.GuidelineListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 社区规范全部版本
+      tags:
+      - admin
+  /api/v1/admin/guidelines/{slug}:
+    put:
+      consumes:
+      - application/json
+      description: 管理员接口。每次保存生成新版本，旧版本保留。
+      parameters:
+      - description: 规范标识
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: 规范内容
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/moderation.GuidelineInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.GuidelineSavedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 保存社区规范新版本
       tags:
       - admin
   /api/v1/admin/moderation/appeals:
@@ -27789,6 +27958,50 @@ paths:
       summary: 重新评估用户论坛信任等级
       tags:
       - forum
+  /api/v1/guidelines:
+    get:
+      description: 公开接口。返回每条规范当前生效的版本。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.GuidelineListResponse'
+      summary: 社区规范列表
+      tags:
+      - moderation
+  /api/v1/guidelines/{slug}:
+    get:
+      description: 公开接口。默认返回当前生效版本，version 指定历史版本。
+      parameters:
+      - description: 规范标识
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: 版本号
+        in: query
+        name: version
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.GuidelineResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: 社区规范详情
+      tags:
+      - moderation
   /api/v1/lifecycle/{module}/{id}/schedule:
     get:
       parameters:
@@ -28352,6 +28565,32 @@ paths:
       summary: Undo a queued email before the 5-second delivery deadline
       tags:
       - mail
+  /api/v1/moderation-log:
+    get:
+      description: 公开接口。只含处置类别、所依规范和时间，不含用户与内容。游标分页。
+      parameters:
+      - description: 上一页返回的 next_cursor
+        in: query
+        name: cursor
+        type: string
+      - description: 每页数量，默认 20，最大 100
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.PublicLogResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: 公开处置记录
+      tags:
+      - moderation
   /api/v1/moderation/appeals:
     post:
       consumes:

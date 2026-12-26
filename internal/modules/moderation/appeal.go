@@ -255,6 +255,9 @@ func (s *AppealService) Resolve(ctx context.Context, actor authctx.CurrentUser, 
 	if err != nil {
 		return err
 	}
+	if decision == AppealApproved {
+		recordPublicLog(ctx, s.db, kind, "", PublicActionRestored)
+	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := audit.Record(tx, audit.Entry{
 			ActorID: &actor.ID, Action: "moderation." + kind + ".appeal_" + decision,
