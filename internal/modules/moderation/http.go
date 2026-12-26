@@ -3,6 +3,7 @@ package moderation
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"atoman/internal/middleware"
 	"atoman/internal/platform/apperr"
@@ -22,6 +23,7 @@ func RegisterRoutes(group *gin.RouterGroup, db *gorm.DB, service *Service) {
 	admin.Use(middleware.AuthMiddleware(), middleware.AdminMiddleware(db))
 	admin.GET("/queue", h.queue)
 	admin.GET("/counts", h.counts)
+	admin.GET("/stats", h.stats)
 	admin.POST("/queue/:kind/:reportID/resolve", h.resolve)
 	admin.POST("/batch", h.batch)
 	admin.GET("/users/:id/footprint", h.footprint)
@@ -230,4 +232,30 @@ func (h *Handler) footprint(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "private, no-store")
 	httpx.OK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// StatsResponse wraps the dashboard summary.
+type StatsResponse struct {
+	Data Stats `json:"data"`
+}
+
+// stats godoc
+// @Summary 审核看板统计
+// @Description 管理员接口。今日与近 7 天已处理数、平均处理耗时（从首次举报到处置）、近 7 天关键词待审命中数。
+// @Tags admin
+// @Produce json
+// @Success 200 {object} StatsResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Failure 403 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/admin/moderation/stats [get]
+func (h *Handler) stats(c *gin.Context) {
+	out, err := h.service.Stats(c.Request.Context(), time.Now())
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	httpx.OK(c, http.StatusOK, out)
 }

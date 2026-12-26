@@ -9922,6 +9922,30 @@ definitions:
             type: boolean
         type: object
     type: object
+  moderation.Stats:
+    properties:
+      avg_handling_seconds:
+        description: |-
+          AvgHandlingSeconds is the mean time from first report to resolution over the last 7 days.
+          It is null until resolutions that recorded the first report time exist.
+        type: number
+      resolved_today:
+        description: ResolvedToday counts queue items resolved since local midnight.
+        type: integer
+      resolved_week:
+        description: ResolvedWeek counts queue items resolved in the last 7 days.
+        type: integer
+      rule_hits_week:
+        description: |-
+          RuleHitsWeek counts content flagged by review keyword rules in the last 7 days.
+          Block rules reject the write and leave no record, so they are not included.
+        type: integer
+    type: object
+  moderation.StatsResponse:
+    properties:
+      data:
+        $ref: '#/definitions/moderation.Stats'
+    type: object
   monthlystats.ClientErrors:
     properties:
       by_kind:
@@ -15015,6 +15039,30 @@ paths:
       - BearerAuth: []
       - CookieAuth: []
       summary: 处置审核队列中的一项
+      tags:
+      - admin
+  /api/v1/admin/moderation/stats:
+    get:
+      description: 管理员接口。今日与近 7 天已处理数、平均处理耗时（从首次举报到处置）、近 7 天关键词待审命中数。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.StatsResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 审核看板统计
       tags:
       - admin
   /api/v1/admin/moderation/users/{id}/footprint:

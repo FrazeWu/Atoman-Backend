@@ -181,6 +181,7 @@ func (s *Service) Resolve(ctx context.Context, actor authctx.CurrentUser, kind s
 		return apperr.BadRequest("validation.invalid_request", "action must be uphold, reject, hide, remove or restore")
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
+	first, hasFirst := firstReportedAt(ctx, src, reportID)
 	if err := src.Resolve(ctx, actor, reportID, in); err != nil {
 		return err
 	}
@@ -188,6 +189,9 @@ func (s *Service) Resolve(ctx context.Context, actor authctx.CurrentUser, kind s
 		recordPublicLog(ctx, s.db, kind, guidelineSlugByID(ctx, s.db, in.GuidelineID), string(in.Action))
 	}
 	meta := map[string]any{"kind": kind}
+	if hasFirst {
+		meta["first_reported_at"] = first.UTC().Format(time.RFC3339Nano)
+	}
 	if in.GuidelineID != nil {
 		meta["guideline_id"] = in.GuidelineID.String()
 	}
