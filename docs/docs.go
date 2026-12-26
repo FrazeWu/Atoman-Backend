@@ -59439,7 +59439,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "priority": {
-                    "description": "Priority orders the queue, highest first. It is the number of distinct reporters.",
+                    "description": "Priority orders the queue, highest first. It is the sum of the distinct reporters' reputation weights.",
                     "type": "number"
                 },
                 "report_id": {
