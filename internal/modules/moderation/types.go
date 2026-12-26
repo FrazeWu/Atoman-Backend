@@ -44,6 +44,9 @@ type QueueItem struct {
 	FirstReportedAt time.Time `json:"first_reported_at"`
 	LastReportedAt  time.Time `json:"last_reported_at"`
 	Status          string    `json:"status"`
+	// AuthorID is the author of the reported content when it can be resolved; it is
+	// set for forum, comment, blog_post, short_note and debate-entry items.
+	AuthorID *uuid.UUID `json:"author_id,omitempty"`
 	// Priority orders the queue, highest first. It is the sum of the distinct reporters' reputation weights.
 	Priority float64 `json:"priority"`
 }

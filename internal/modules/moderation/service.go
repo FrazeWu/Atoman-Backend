@@ -139,6 +139,7 @@ func (s *Service) Queue(ctx context.Context, kind, status, cursorValue string, p
 	} else {
 		page.Items = append(page.Items, all...)
 	}
+	s.fillAuthors(ctx, page.Items)
 	return page, nil
 }
 

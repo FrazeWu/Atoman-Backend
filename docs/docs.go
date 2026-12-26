@@ -60030,6 +60030,10 @@ const docTemplate = `{
         "moderation.QueueItem": {
             "type": "object",
             "properties": {
+                "author_id": {
+                    "description": "AuthorID is the author of the reported content when it can be resolved; it is\nset for forum, comment, blog_post, short_note and debate-entry items.",
+                    "type": "string"
+                },
                 "first_reported_at": {
                     "type": "string"
                 },

@@ -2,7 +2,9 @@ package moderation
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"log"
 	"sort"
 	"time"
 
@@ -141,4 +143,46 @@ func (s *Service) pendingByTarget(ctx context.Context) map[uuid.UUID]QueueItem {
 		}
 	}
 	return out
+}
+
+// authorKinds are the queue kinds whose targets live in a table with an author column.
+var authorKinds = map[string]struct{}{KindForum: {}, KindComment: {}, KindBlogPost: {}, KindShortNote: {}, KindContent: {}}
+
+// fillAuthors sets AuthorID on the items of one page. It is best effort: a lookup
+// failure leaves the items without an author and never fails the queue.
+func (s *Service) fillAuthors(ctx context.Context, items []QueueItem) {
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		if _, ok := authorKinds[it.Kind]; ok {
+			ids = append(ids, it.TargetID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var rows []struct {
+		ID     uuid.UUID
+		Author uuid.UUID
+	}
+	err := s.db.WithContext(ctx).Raw(`
+		SELECT id, user_id AS author FROM forum_topics WHERE id IN @ids AND deleted_at IS NULL
+		UNION ALL SELECT id, author_id FROM comment_entries WHERE id IN @ids
+		UNION ALL SELECT id, author_id FROM content_entries WHERE id IN @ids AND author_id IS NOT NULL
+		UNION ALL SELECT id, user_id FROM short_notes WHERE id IN @ids
+		UNION ALL SELECT id, user_id FROM debate_entries WHERE id IN @ids`,
+		sql.Named("ids", ids)).Scan(&rows).Error
+	if err != nil {
+		log.Printf("moderation: queue authors: %v", err)
+		return
+	}
+	authors := make(map[uuid.UUID]uuid.UUID, len(rows))
+	for _, r := range rows {
+		authors[r.ID] = r.Author
+	}
+	for i := range items {
+		if a, ok := authors[items[i].TargetID]; ok {
+			author := a
+			items[i].AuthorID = &author
+		}
+	}
 }

@@ -124,3 +124,29 @@ func TestBatchAndFootprintRoutesRejectAnonymousRequests(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, w.Code, c.method+" "+c.path)
 	}
 }
+
+func TestQueueItemsCarryTheReportedContentAuthor(t *testing.T) {
+	db := testdb.Open(t)
+	testdb.Migrate(t, db, &model.User{}, &model.ForumCategory{}, &model.ForumTopic{}, &model.ForumReport{},
+		&model.CommentEntry{}, &model.ShortNote{}, &model.ShortNoteReport{}, &model.AuditLog{},
+		&model.ContentEntry{}, &model.DebateEntry{})
+	_, users := makeUsers(t, db)
+	author, reporter := users[1], users[2]
+	category := model.ForumCategory{Name: "General", Color: "#111111"}
+	require.NoError(t, db.Create(&category).Error)
+	topic := model.ForumTopic{UserID: author.UUID, CategoryID: category.ID, Title: "广告帖", Content: "x"}
+	require.NoError(t, db.Create(&topic).Error)
+	note := model.ShortNote{UserID: author.UUID, Content: "加我"}
+	require.NoError(t, db.Create(&note).Error)
+	require.NoError(t, db.Create(&model.ForumReport{UserID: reporter.UUID, TargetType: "topic", TargetID: topic.ID, Reason: "spam", Status: "open"}).Error)
+	require.NoError(t, db.Create(&model.ShortNoteReport{ShortNoteID: note.ID, ReporterID: reporter.UUID, Reason: "spam", Status: "pending"}).Error)
+
+	svc := NewService(db, NewForumSource(db, nil), NewShortNoteSource(db))
+	page, err := svc.Queue(context.Background(), "", "", "", 20)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 2)
+	for _, it := range page.Items {
+		require.NotNil(t, it.AuthorID, it.Kind)
+		require.Equal(t, author.UUID, *it.AuthorID)
+	}
+}
