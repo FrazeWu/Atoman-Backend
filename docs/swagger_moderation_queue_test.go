@@ -35,6 +35,8 @@ func TestModerationQueueSwaggerDocumentsEndpoints(t *testing.T) {
 		"/api/v1/moderation-log":                                     "get",
 		"/api/v1/admin/guidelines":                                   "get",
 		"/api/v1/admin/guidelines/{slug}":                            "put",
+		"/api/v1/admin/moderation/batch":                             "post",
+		"/api/v1/admin/moderation/users/{id}/footprint":              "get",
 	}
 	expectedList := spec.Paths["/api/v1/admin/content-guard/rules"]
 	if _, ok := expectedList["get"]; !ok {

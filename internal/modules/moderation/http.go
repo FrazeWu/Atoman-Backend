@@ -23,6 +23,8 @@ func RegisterRoutes(group *gin.RouterGroup, db *gorm.DB, service *Service) {
 	admin.GET("/queue", h.queue)
 	admin.GET("/counts", h.counts)
 	admin.POST("/queue/:kind/:reportID/resolve", h.resolve)
+	admin.POST("/batch", h.batch)
+	admin.GET("/users/:id/footprint", h.footprint)
 }
 
 // queue godoc
@@ -145,4 +147,87 @@ func (h *Handler) resolve(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, http.StatusOK, gin.H{"resolved": true})
+}
+
+// BatchBody is a decision applied to many queue items.
+type BatchBody struct {
+	Items       []BatchItem `json:"items"`
+	Action      Action      `json:"action"`
+	Reason      string      `json:"reason"`
+	GuidelineID *uuid.UUID  `json:"guideline_id,omitempty"`
+}
+
+// BatchResponse wraps the per-item outcomes.
+type BatchResponse struct {
+	Data struct {
+		Results []BatchResult `json:"results"`
+	} `json:"data"`
+}
+
+// FootprintResponse wraps a user's recent public content.
+type FootprintResponse struct {
+	Data struct {
+		Items []FootprintItem `json:"items"`
+	} `json:"data"`
+}
+
+// batch godoc
+// @Summary 批量处置审核队列
+// @Description 管理员接口。单次最多 50 项，按顺序逐项调用 Resolve，返回逐项结果；个别失败不回滚其他项。
+// @Tags admin
+// @Accept json
+// @Produce json
+// @Param body body BatchBody true "批量处置"
+// @Success 200 {object} BatchResponse
+// @Failure 400 {object} handlers.ErrorResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Failure 403 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/admin/moderation/batch [post]
+func (h *Handler) batch(c *gin.Context) {
+	actor, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	var body BatchBody
+	if !httpx.BindRequiredJSON(c, &body) {
+		return
+	}
+	results, err := h.service.Batch(c.Request.Context(), actor, body.Items, ResolveInput{
+		Action: body.Action, Reason: body.Reason, GuidelineID: body.GuidelineID,
+	})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	httpx.OK(c, http.StatusOK, gin.H{"results": results})
+}
+
+// footprint godoc
+// @Summary 用户近 30 天公开内容
+// @Description 管理员接口。列出该用户近 30 天在论坛、评论、博客、短话、辩论中的公开内容，并标出带有待处理举报的项，便于一次处置。
+// @Tags admin
+// @Produce json
+// @Param id path string true "用户 UUID"
+// @Success 200 {object} FootprintResponse
+// @Failure 400 {object} handlers.ErrorResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Failure 403 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/admin/moderation/users/{id}/footprint [get]
+func (h *Handler) footprint(c *gin.Context) {
+	id, ok := httpx.UUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.service.Footprint(c.Request.Context(), id)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	httpx.OK(c, http.StatusOK, gin.H{"items": items})
 }

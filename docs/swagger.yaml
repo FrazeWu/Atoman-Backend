@@ -9683,6 +9683,49 @@ definitions:
       data:
         $ref: '#/definitions/model.ModerationAppeal'
     type: object
+  moderation.BatchBody:
+    properties:
+      action:
+        $ref: '#/definitions/moderation.Action'
+      guideline_id:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/moderation.BatchItem'
+        type: array
+      reason:
+        type: string
+    type: object
+  moderation.BatchItem:
+    properties:
+      kind:
+        type: string
+      report_id:
+        type: string
+    type: object
+  moderation.BatchResponse:
+    properties:
+      data:
+        properties:
+          results:
+            items:
+              $ref: '#/definitions/moderation.BatchResult'
+            type: array
+        type: object
+    type: object
+  moderation.BatchResult:
+    properties:
+      code:
+        type: string
+      kind:
+        type: string
+      message:
+        type: string
+      ok:
+        type: boolean
+      report_id:
+        type: string
+    type: object
   moderation.CountsResponse:
     properties:
       data:
@@ -9692,6 +9735,35 @@ definitions:
               format: int64
               type: integer
             type: object
+        type: object
+    type: object
+  moderation.FootprintItem:
+    properties:
+      created_at:
+        type: string
+      excerpt:
+        type: string
+      kind:
+        type: string
+      report_id:
+        type: string
+      report_kind:
+        type: string
+      target_id:
+        type: string
+      target_type:
+        type: string
+      title:
+        type: string
+    type: object
+  moderation.FootprintResponse:
+    properties:
+      data:
+        properties:
+          items:
+            items:
+              $ref: '#/definitions/moderation.FootprintItem'
+            type: array
         type: object
     type: object
   moderation.GuidelineDetail:
@@ -14784,6 +14856,43 @@ paths:
       summary: 各类待处理申诉数
       tags:
       - admin
+  /api/v1/admin/moderation/batch:
+    post:
+      consumes:
+      - application/json
+      description: 管理员接口。单次最多 50 项，按顺序逐项调用 Resolve，返回逐项结果；个别失败不回滚其他项。
+      parameters:
+      - description: 批量处置
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/moderation.BatchBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.BatchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 批量处置审核队列
+      tags:
+      - admin
   /api/v1/admin/moderation/counts:
     get:
       produces:
@@ -14901,6 +15010,40 @@ paths:
       - BearerAuth: []
       - CookieAuth: []
       summary: 处置审核队列中的一项
+      tags:
+      - admin
+  /api/v1/admin/moderation/users/{id}/footprint:
+    get:
+      description: 管理员接口。列出该用户近 30 天在论坛、评论、博客、短话、辩论中的公开内容，并标出带有待处理举报的项，便于一次处置。
+      parameters:
+      - description: 用户 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/moderation.FootprintResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 用户近 30 天公开内容
       tags:
       - admin
   /api/v1/admin/music/entries:
