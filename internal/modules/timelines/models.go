@@ -65,6 +65,8 @@ type TimelineBoard struct {
 	ShareToken        string          `json:"share_token,omitempty" gorm:"not null;default:''"`
 	Tags              json.RawMessage `json:"tags" gorm:"type:jsonb;not null;default:'[]'"`
 	TagColors         json.RawMessage `json:"tag_colors" gorm:"type:jsonb;not null;default:'{}'"`
+	FieldDefs         json.RawMessage `json:"field_defs" gorm:"type:jsonb;not null;default:'[]'"`
+	SavedViews        json.RawMessage `json:"saved_views" gorm:"type:jsonb;not null;default:'[]'"`
 	CreatedAt         time.Time       `json:"created_at"`
 	UpdatedAt         time.Time       `json:"updated_at"`
 	DeletedAt         gorm.DeletedAt  `json:"-" gorm:"index"`
@@ -89,20 +91,25 @@ func (TimelineBoardLane) TableName() string { return "timeline_board_lanes" }
 type TimelineBoardNode struct {
 	ID           uuid.UUID       `json:"id" gorm:"type:uuid;primaryKey"`
 	BoardID      uuid.UUID       `json:"board_id" gorm:"type:uuid;not null;index"`
-	LaneID       *uuid.UUID      `json:"lane_id,omitempty" gorm:"type:uuid"`
-	NodeKind     string          `json:"node_kind" gorm:"not null;default:'event'"`
-	Title        string          `json:"title" gorm:"not null"`
-	Body         string          `json:"body" gorm:"not null;default:''"`
-	CoverURL     string          `json:"cover_url" gorm:"not null;default:''"`
-	Scheduled    bool            `json:"scheduled" gorm:"not null;default:false"`
-	StartValue   json.RawMessage `json:"start_value" gorm:"type:jsonb;not null;default:'{}'"`
-	EndValue     json.RawMessage `json:"end_value,omitempty" gorm:"type:jsonb"`
-	StartSortKey *float64        `json:"start_sort_key,omitempty"`
-	EndSortKey   *float64        `json:"end_sort_key,omitempty"`
-	SortOrder    int             `json:"sort_order" gorm:"not null;default:0"`
-	Color        string          `json:"color" gorm:"not null;default:''"`
-	Tags         json.RawMessage `json:"tags" gorm:"type:jsonb;not null;default:'[]'"`
-	Sources      json.RawMessage `json:"sources" gorm:"type:jsonb;not null;default:'[]'"`
+	LaneID           *uuid.UUID      `json:"lane_id,omitempty" gorm:"type:uuid"`
+	ParentNodeID     *uuid.UUID      `json:"parent_node_id,omitempty" gorm:"type:uuid"`
+	AnchorNodeID     *uuid.UUID      `json:"anchor_node_id,omitempty" gorm:"type:uuid"`
+	AnchorOffsetDays int             `json:"anchor_offset_days" gorm:"not null;default:0"`
+	NodeKind         string          `json:"node_kind" gorm:"not null;default:'event'"`
+	Title            string          `json:"title" gorm:"not null"`
+	Body             string          `json:"body" gorm:"not null;default:''"`
+	CoverURL         string          `json:"cover_url" gorm:"not null;default:''"`
+	Scheduled        bool            `json:"scheduled" gorm:"not null;default:false"`
+	StartValue       json.RawMessage `json:"start_value" gorm:"type:jsonb;not null;default:'{}'"`
+	EndValue         json.RawMessage `json:"end_value,omitempty" gorm:"type:jsonb"`
+	StartSortKey     *float64        `json:"start_sort_key,omitempty"`
+	EndSortKey       *float64        `json:"end_sort_key,omitempty"`
+	SortOrder        int             `json:"sort_order" gorm:"not null;default:0"`
+	NarrativeOrder   int             `json:"narrative_order" gorm:"not null;default:0"`
+	Color            string          `json:"color" gorm:"not null;default:''"`
+	Tags             json.RawMessage `json:"tags" gorm:"type:jsonb;not null;default:'[]'"`
+	Sources          json.RawMessage `json:"sources" gorm:"type:jsonb;not null;default:'[]'"`
+	CustomFields     json.RawMessage `json:"custom_fields" gorm:"type:jsonb;not null;default:'{}'"`
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
 
@@ -143,6 +150,56 @@ type TimelineBoardLink struct {
 
 func (TimelineBoardLink) TableName() string { return "timeline_board_links" }
 
+var ValidEntityKinds = map[string]bool{
+	"person":  true,
+	"org":     true,
+	"place":   true,
+	"object":  true,
+	"concept": true,
+}
+
+type TimelineBoardEntity struct {
+	ID          uuid.UUID `json:"id" gorm:"type:uuid;primaryKey"`
+	BoardID     uuid.UUID `json:"board_id" gorm:"type:uuid;not null;index"`
+	Kind        string    `json:"kind" gorm:"not null;default:'person'"`
+	Name        string    `json:"name" gorm:"not null"`
+	Description string    `json:"description" gorm:"not null;default:''"`
+	Color       string    `json:"color" gorm:"not null;default:'#2563eb'"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (TimelineBoardEntity) TableName() string { return "timeline_board_entities" }
+
+type TimelineBoardNodeEntity struct {
+	ID        uuid.UUID `json:"id" gorm:"type:uuid;primaryKey"`
+	BoardID   uuid.UUID `json:"board_id" gorm:"type:uuid;not null;index"`
+	NodeID    uuid.UUID `json:"node_id" gorm:"type:uuid;not null;index"`
+	EntityID  uuid.UUID `json:"entity_id" gorm:"type:uuid;not null;index"`
+	Role      string    `json:"role" gorm:"not null;default:''"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (TimelineBoardNodeEntity) TableName() string { return "timeline_board_node_entities" }
+
+type FieldDef struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Type    string   `json:"type"` // text | number | select | bool | url
+	Options []string `json:"options,omitempty"`
+}
+
+type SavedView struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ViewMode    string `json:"view_mode"`
+	OrderMode   string `json:"order_mode,omitempty"`
+	LaneFilter  string `json:"lane_filter,omitempty"`
+	TagFilter   string `json:"tag_filter,omitempty"`
+	RelFilter   string `json:"rel_filter,omitempty"`
+	SearchQuery string `json:"search_query,omitempty"`
+}
+
 // SourceItem stores lightweight source citations (no evidence grading).
 type SourceItem struct {
 	Title   string `json:"title"`
@@ -159,13 +216,15 @@ type BoardSummaryDTO struct {
 }
 
 type BoardDetailDTO struct {
-	Board     TimelineBoard       `json:"board"`
-	OwnerName string              `json:"owner_name,omitempty"`
-	IsOwner   bool                `json:"is_owner"`
-	Lanes     []TimelineBoardLane `json:"lanes"`
-	Nodes     []TimelineBoardNode `json:"nodes"`
-	Edges     []TimelineBoardEdge `json:"edges"`
-	Links     []TimelineBoardLink `json:"links"`
+	Board        TimelineBoard             `json:"board"`
+	OwnerName    string                    `json:"owner_name,omitempty"`
+	IsOwner      bool                      `json:"is_owner"`
+	Lanes        []TimelineBoardLane       `json:"lanes"`
+	Nodes        []TimelineBoardNode       `json:"nodes"`
+	Edges        []TimelineBoardEdge       `json:"edges"`
+	Links        []TimelineBoardLink       `json:"links"`
+	Entities     []TimelineBoardEntity     `json:"entities"`
+	NodeEntities []TimelineBoardNodeEntity `json:"node_entities"`
 }
 
 type LinkSearchItem struct {

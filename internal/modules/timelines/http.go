@@ -57,9 +57,11 @@ func RegisterRoutes(g *gin.RouterGroup, s *Service) {
 
 	auth.POST("/boards", createBoard(s))
 	auth.POST("/boards/import", importBoard(s))
+	auth.POST("/boards/from-history/:collectionId", fromHistoryCollectionHandler(s))
 	auth.PUT("/boards/:id", updateBoard(s))
 	auth.DELETE("/boards/:id", deleteBoard(s))
 	auth.POST("/boards/:id/duplicate", duplicateBoard(s))
+	auth.POST("/boards/:id/quick-import", quickImportHandler(s))
 
 	auth.POST("/boards/:id/lanes", createLane(s))
 	auth.PUT("/boards/:id/lanes/reorder", reorderLanes(s))
@@ -77,6 +79,12 @@ func RegisterRoutes(g *gin.RouterGroup, s *Service) {
 
 	auth.POST("/nodes/:nodeId/links", createLink(s))
 	auth.DELETE("/links/:linkId", deleteLink(s))
+
+	auth.POST("/boards/:id/entities", createEntityHandler(s))
+	auth.PUT("/entities/:entityId", updateEntityHandler(s))
+	auth.DELETE("/entities/:entityId", deleteEntityHandler(s))
+	auth.POST("/nodes/:nodeId/entities", bindNodeEntityHandler(s))
+	auth.DELETE("/node-entities/:bindingId", deleteNodeEntityHandler(s))
 }
 
 func listTemplates() gin.HandlerFunc {
@@ -430,19 +438,26 @@ func reorderLanes(s *Service) gin.HandlerFunc {
 }
 
 type nodeMutationInput struct {
-	LaneID     *string         `json:"lane_id"`
-	ClearLane  bool            `json:"clear_lane"`
-	NodeKind   *string         `json:"node_kind"`
-	Title      *string         `json:"title"`
-	Body       *string         `json:"body"`
-	CoverURL   *string         `json:"cover_url"`
-	Scheduled  *bool           `json:"scheduled"`
-	StartValue json.RawMessage `json:"start_value"`
-	EndValue   json.RawMessage `json:"end_value"`
-	SortOrder  *int            `json:"sort_order"`
-	Color      *string         `json:"color"`
-	Tags       json.RawMessage `json:"tags"`
-	Sources    json.RawMessage `json:"sources"`
+	LaneID           *string         `json:"lane_id"`
+	ClearLane        bool            `json:"clear_lane"`
+	ParentNodeID     *string         `json:"parent_node_id"`
+	ClearParent      bool            `json:"clear_parent"`
+	AnchorNodeID     *string         `json:"anchor_node_id"`
+	ClearAnchor      bool            `json:"clear_anchor"`
+	AnchorOffsetDays *int            `json:"anchor_offset_days"`
+	NodeKind         *string         `json:"node_kind"`
+	Title            *string         `json:"title"`
+	Body             *string         `json:"body"`
+	CoverURL         *string         `json:"cover_url"`
+	Scheduled        *bool           `json:"scheduled"`
+	StartValue       json.RawMessage `json:"start_value"`
+	EndValue         json.RawMessage `json:"end_value"`
+	SortOrder        *int            `json:"sort_order"`
+	NarrativeOrder   *int            `json:"narrative_order"`
+	Color            *string         `json:"color"`
+	Tags             json.RawMessage `json:"tags"`
+	Sources          json.RawMessage `json:"sources"`
+	CustomFields     json.RawMessage `json:"custom_fields"`
 }
 
 func createNode(s *Service) gin.HandlerFunc {
@@ -502,23 +517,62 @@ func createNode(s *Service) gin.HandlerFunc {
 		if in.NodeKind != nil {
 			kind = normalizeNodeKind(*in.NodeKind)
 		}
+		var parentID *uuid.UUID
+		if in.ParentNodeID != nil && strings.TrimSpace(*in.ParentNodeID) != "" {
+			parsed, err := uuid.Parse(strings.TrimSpace(*in.ParentNodeID))
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "父节点 ID 无效"})
+				return
+			}
+			parentID = &parsed
+		}
+		var anchorID *uuid.UUID
+		anchorOffset := 0
+		if in.AnchorOffsetDays != nil {
+			anchorOffset = *in.AnchorOffsetDays
+		}
+		if in.AnchorNodeID != nil && strings.TrimSpace(*in.AnchorNodeID) != "" {
+			parsed, err := uuid.Parse(strings.TrimSpace(*in.AnchorNodeID))
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "锚点节点 ID 无效"})
+				return
+			}
+			anchorID = &parsed
+			var anchor TimelineBoardNode
+			if err := s.db.First(&anchor, "id = ? AND board_id = ?", parsed, boardID).Error; err == nil {
+				if shifted, ok := shiftTimePointDays(board.AxisMode, cfg, anchor.StartValue, anchorOffset); ok {
+					startRaw = shifted
+					startKey = ComputeSortKey(board.AxisMode, cfg, startRaw)
+					scheduled = true
+				}
+			}
+		}
+		narrativeOrder := order
+		if in.NarrativeOrder != nil {
+			narrativeOrder = *in.NarrativeOrder
+		}
 		node := TimelineBoardNode{
-			ID:           uuid.New(),
-			BoardID:      boardID,
-			LaneID:       laneID,
-			NodeKind:     kind,
-			Title:        strings.TrimSpace(*in.Title),
-			Body:         derefString(in.Body),
-			CoverURL:     sanitizeCover(derefString(in.CoverURL)),
-			Scheduled:    scheduled,
-			StartValue:   startRaw,
-			EndValue:     endRaw,
-			StartSortKey: startKey,
-			EndSortKey:   endKey,
-			SortOrder:    order,
-			Color:        strings.TrimSpace(derefString(in.Color)),
-			Tags:         sanitizeStringSliceJSON(in.Tags),
-			Sources:      sources,
+			ID:               uuid.New(),
+			BoardID:          boardID,
+			LaneID:           laneID,
+			ParentNodeID:     parentID,
+			AnchorNodeID:     anchorID,
+			AnchorOffsetDays: anchorOffset,
+			NodeKind:         kind,
+			Title:            strings.TrimSpace(*in.Title),
+			Body:             derefString(in.Body),
+			CoverURL:         sanitizeCover(derefString(in.CoverURL)),
+			Scheduled:        scheduled,
+			StartValue:       startRaw,
+			EndValue:         endRaw,
+			StartSortKey:     startKey,
+			EndSortKey:       endKey,
+			SortOrder:        order,
+			NarrativeOrder:   narrativeOrder,
+			Color:            strings.TrimSpace(derefString(in.Color)),
+			Tags:             sanitizeStringSliceJSON(in.Tags),
+			Sources:          sources,
+			CustomFields:     normalizeJSONObject(in.CustomFields),
 		}
 		if err := s.db.Create(&node).Error; err != nil {
 			writeServiceError(c, err)
@@ -604,6 +658,69 @@ func updateNode(s *Service) gin.HandlerFunc {
 		if in.SortOrder != nil {
 			node.SortOrder = *in.SortOrder
 		}
+		if in.NarrativeOrder != nil {
+			node.NarrativeOrder = *in.NarrativeOrder
+		}
+		if in.ClearParent {
+			node.ParentNodeID = nil
+		} else if in.ParentNodeID != nil {
+			raw := strings.TrimSpace(*in.ParentNodeID)
+			if raw == "" {
+				node.ParentNodeID = nil
+			} else {
+				parsed, err := uuid.Parse(raw)
+				if err != nil {
+					c.JSON(http.StatusBadRequest, gin.H{"error": "父节点 ID 无效"})
+					return
+				}
+				if err := s.checkParentCycle(board.ID, node.ID, parsed); err != nil {
+					writeServiceError(c, err)
+					return
+				}
+				node.ParentNodeID = &parsed
+			}
+		}
+		anchorChanged := false
+		if in.ClearAnchor {
+			node.AnchorNodeID = nil
+			node.AnchorOffsetDays = 0
+		} else {
+			if in.AnchorOffsetDays != nil {
+				node.AnchorOffsetDays = *in.AnchorOffsetDays
+				anchorChanged = true
+			}
+			if in.AnchorNodeID != nil {
+				raw := strings.TrimSpace(*in.AnchorNodeID)
+				if raw == "" {
+					node.AnchorNodeID = nil
+				} else {
+					parsed, err := uuid.Parse(raw)
+					if err != nil {
+						c.JSON(http.StatusBadRequest, gin.H{"error": "锚点节点 ID 无效"})
+						return
+					}
+					if err := s.checkAnchorCycle(board.ID, node.ID, parsed); err != nil {
+						writeServiceError(c, err)
+						return
+					}
+					node.AnchorNodeID = &parsed
+					anchorChanged = true
+				}
+			}
+		}
+		if len(in.CustomFields) > 0 {
+			node.CustomFields = normalizeJSONObject(in.CustomFields)
+		}
+		if anchorChanged && node.AnchorNodeID != nil {
+			var anchor TimelineBoardNode
+			if err := s.db.First(&anchor, "id = ? AND board_id = ?", *node.AnchorNodeID, board.ID).Error; err == nil {
+				if shifted, ok := shiftTimePointDays(board.AxisMode, cfg, anchor.StartValue, node.AnchorOffsetDays); ok {
+					node.StartValue = shifted
+					node.StartSortKey = ComputeSortKey(board.AxisMode, cfg, shifted)
+					node.Scheduled = true
+				}
+			}
+		}
 		if in.Color != nil {
 			node.Color = strings.TrimSpace(*in.Color)
 		}
@@ -621,6 +738,9 @@ func updateNode(s *Service) gin.HandlerFunc {
 		if err := s.db.Save(&node).Error; err != nil {
 			writeServiceError(c, err)
 			return
+		}
+		if len(in.StartValue) > 0 || anchorChanged {
+			s.recomputeAnchoredNodes(board, cfg)
 		}
 		EnrichNodeDisplay(board, cfg, &node)
 		touchBoard(s.db, board.ID)
@@ -666,10 +786,11 @@ func reorderNodes(s *Service) gin.HandlerFunc {
 		}
 		var in struct {
 			Items []struct {
-				ID        uuid.UUID `json:"id"`
-				LaneID    *string   `json:"lane_id"`
-				Scheduled *bool     `json:"scheduled"`
-				SortOrder int       `json:"sort_order"`
+				ID             uuid.UUID `json:"id"`
+				LaneID         *string   `json:"lane_id"`
+				Scheduled      *bool     `json:"scheduled"`
+				SortOrder      *int      `json:"sort_order"`
+				NarrativeOrder *int      `json:"narrative_order"`
 			} `json:"items"`
 		}
 		if err := c.ShouldBindJSON(&in); err != nil {
@@ -678,7 +799,13 @@ func reorderNodes(s *Service) gin.HandlerFunc {
 		}
 		err = s.db.Transaction(func(tx *gorm.DB) error {
 			for _, it := range in.Items {
-				updates := map[string]any{"sort_order": it.SortOrder}
+				updates := map[string]any{}
+				if it.SortOrder != nil {
+					updates["sort_order"] = *it.SortOrder
+				}
+				if it.NarrativeOrder != nil {
+					updates["narrative_order"] = *it.NarrativeOrder
+				}
 				if it.Scheduled != nil {
 					updates["scheduled"] = *it.Scheduled
 				}
@@ -689,6 +816,9 @@ func reorderNodes(s *Service) gin.HandlerFunc {
 					} else if parsed, err := uuid.Parse(raw); err == nil {
 						updates["lane_id"] = parsed
 					}
+				}
+				if len(updates) == 0 {
+					continue
 				}
 				if err := tx.Model(&TimelineBoardNode{}).Where("id = ? AND board_id = ?", it.ID, boardID).Updates(updates).Error; err != nil {
 					return err
