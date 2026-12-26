@@ -913,7 +913,7 @@ type rssSyncWorkerResult struct {
 
 func listDueRSSSourceGroups(db *gorm.DB, now time.Time) ([]rssSourceGroup, error) {
 	var sources []model.FeedSource
-	if err := db.Where("source_type = ? AND hidden = ?", "external_rss", false).
+	if err := db.Where("source_type = ? AND hidden = ?", model.SourceTypeExternalRSS, false).
 		Where("fetch_next_at IS NULL OR fetch_next_at <= ?", now).
 		Where("fetch_lease_until IS NULL OR fetch_lease_until <= ?", now).
 		Order("fetch_next_at ASC NULLS FIRST, created_at ASC").Find(&sources).Error; err != nil {
@@ -1334,7 +1334,7 @@ func SyncSingleRSSWithResult(db *gorm.DB, src model.FeedSource) (RSSSyncResult, 
 func SyncSingleRSSWithResultContext(ctx context.Context, db *gorm.DB, src model.FeedSource) (RSSSyncResult, error) {
 	db = db.WithContext(ctx)
 	result := RSSSyncResult{FeedSourceID: src.ID, SyncedAt: time.Now().UTC()}
-	if src.SourceType != "external_rss" || src.RssURL == "" {
+	if !src.Kind().IsPolledByRSSCron() || src.RssURL == "" {
 		return result, errors.New("source is not an external RSS feed")
 	}
 	if err := ValidateFullTextTargetURL(src.RssURL); err != nil {

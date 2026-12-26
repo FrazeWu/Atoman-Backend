@@ -29,11 +29,11 @@ func CalculateNextFullTextRetryAt(now time.Time, attempt int) (time.Time, bool) 
 }
 
 func DefaultFullTextEnabled(sourceType string) bool {
-	return sourceType == "external_rss"
+	return model.SourceKind(sourceType).SupportsFullText()
 }
 
 func IsFeedItemEligibleForFullText(source model.FeedSource, item model.FeedItem) bool {
-	if source.SourceType != "external_rss" || !source.FullTextEnabled {
+	if !source.Kind().SupportsFullText() || !source.FullTextEnabled {
 		return false
 	}
 	if isPodcastLikeFeedItem(item) {

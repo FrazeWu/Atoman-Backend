@@ -198,7 +198,7 @@ WITH priority_items AS MATERIALIZED (
 		AND feed_sources.deleted_at IS NULL
 		AND feed_items.full_text_status IN (?, ?)
 		AND (feed_items.next_full_text_attempt_at IS NULL OR feed_items.next_full_text_attempt_at <= ?)
-		AND feed_sources.source_type = 'external_rss'
+		AND feed_sources.source_type = ?
 		AND feed_sources.full_text_enabled = TRUE
 		AND (feed_sources.full_text_lease_until IS NULL OR feed_sources.full_text_lease_until <= ?)
 		AND feed_sources.rss_url NOT LIKE '%/feed/rss/%'
@@ -217,7 +217,7 @@ SELECT feed_items.id, feed_items.feed_source_id, feed_items.full_text_attempt_co
 FROM feed_items
 JOIN prioritized ON prioritized.id = feed_items.id
 ORDER BY prioritized.priority, prioritized.created_at ASC, prioritized.published_at ASC
-FOR UPDATE OF feed_items SKIP LOCKED`, FullTextStatusPending, FullTextStatusRetry, now, now, limit).Scan(&candidates).Error
+FOR UPDATE OF feed_items SKIP LOCKED`, FullTextStatusPending, FullTextStatusRetry, now, model.SourceTypeExternalRSS, now, limit).Scan(&candidates).Error
 	return candidates, err
 }
 

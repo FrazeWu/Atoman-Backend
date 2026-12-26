@@ -20,7 +20,7 @@ func CollectChanges(db *gorm.DB) ([]Change, error) {
 	if err := db.
 		Where("deleted_at IS NULL").
 		Where("hidden = ?", false).
-		Where("source_type = ?", "external_rss").
+		Where("source_type = ?", model.SourceTypeExternalRSS).
 		Find(&sources).Error; err != nil {
 		return nil, err
 	}

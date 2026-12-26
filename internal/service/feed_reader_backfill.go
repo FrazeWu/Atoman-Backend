@@ -36,7 +36,7 @@ func feedReaderBackfillQuery(db *gorm.DB, options FeedReaderBackfillOptions) *go
 	query := db.Model(&model.FeedItem{}).
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
 		Where("feed_sources.deleted_at IS NULL").
-		Where("feed_sources.source_type = ?", "external_rss").
+		Where("feed_sources.source_type = ?", model.SourceTypeExternalRSS).
 		Where("feed_sources.rss_url NOT LIKE ?", "%/feed/rss/%").
 		Where(queryFilter, queryArgs...)
 	if !options.PublishedAfter.IsZero() {
