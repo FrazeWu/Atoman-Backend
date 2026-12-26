@@ -35,6 +35,7 @@ import (
 	"atoman/internal/modules/shortnote"
 	"atoman/internal/modules/studio"
 	"atoman/internal/modules/timeline"
+	"atoman/internal/modules/timelines"
 	"atoman/internal/modules/user_theme"
 	"atoman/internal/modules/video"
 	"atoman/internal/modules/weeklysummary"
@@ -242,6 +243,7 @@ func RegisterV1RoutesWithNotifications(
 	lifecycle.RegisterRoutes(group.Group("/content"), lifecycle.NewService(db))
 	user_theme.RegisterRoutes(group, user_theme.NewHandler(user_theme.NewService(db)))
 	timeline.RegisterRoutes(r, db)
+	timelines.RegisterRoutes(group.Group("/timeline"), timelines.NewService(db))
 	video.RegisterRoutes(r, db, s3Client)
 	podcast.RegisterRoutes(r, db, s3Client)
 
