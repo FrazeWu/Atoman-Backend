@@ -100,6 +100,7 @@ func Run(db *gorm.DB) error {
 		{"music standalone songs constraints migration", migrations.RunMusicStandaloneSongsConstraintsMigration},
 		{"music revision baselines migration", runMusicRevisionBaselinesMigration},
 		{"unified studio migration", migrations.RunUnifiedStudioMigration},
+		{"content progress channel nullable migration", migrations.RunContentProgressChannelNullableMigration},
 		{"user default resources migration", backfillUserDefaultResources},
 		{"legacy default channel cleanup", cleanupLegacyDefaultChannels},
 		{"resource management migration", migrations.RunResourceManagementMigration},

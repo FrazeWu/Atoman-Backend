@@ -1298,3 +1298,65 @@ func TestPublishDueDoesNotEnqueueCanceledVideo(t *testing.T) {
 		t.Fatalf("canceled video must not reserve the publication event (found %d)", eventCount)
 	}
 }
+
+func TestFeedItemProgressSyncsAndLeavesContinueListWhenCompleted(t *testing.T) {
+	fixture := newLifecycleFixture(t)
+	testdb.Migrate(t, fixture.db, &model.FeedItem{})
+	source := model.FeedSource{SourceType: model.SourceTypeExternalRSS, RssURL: "https://example.com/feed.xml", Hash: "progress-source", Title: "Example"}
+	if err := fixture.db.Create(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	item := model.FeedItem{FeedSourceID: source.ID, GUID: "g1", Title: "长文", ImageURL: "https://example.com/c.jpg", PublishedAt: time.Now(), FetchedAt: time.Now()}
+	if err := fixture.db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := fixture.service.SaveProgress(fixture.viewer, ProgressInput{Module: "feed_item", ContentID: item.ID, Progress: 0.4, Source: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.ChannelID != nil || saved.Progress != 0.4 {
+		t.Fatalf("unexpected saved progress: %#v", saved)
+	}
+	got, err := fixture.service.GetProgress(fixture.viewer, "feed_item", item.ID)
+	if err != nil || got == nil || got.Progress != 0.4 {
+		t.Fatalf("GetProgress = %#v, %v", got, err)
+	}
+	items, err := fixture.service.ListContinue(fixture.viewer, "feed_item", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].ContentID != item.ID || items[0].Title != "长文" || items[0].Path != "/item/"+item.ID.String() {
+		t.Fatalf("unexpected continue items: %#v", items)
+	}
+	// 另一个用户看不到。
+	if other, err := fixture.service.ListContinue(fixture.owner, "feed_item", 10); err != nil || len(other) != 0 {
+		t.Fatalf("progress leaked across users: %#v %v", other, err)
+	}
+
+	if _, err := fixture.service.SaveProgress(fixture.viewer, ProgressInput{Module: "feed_item", ContentID: item.ID, Progress: 0.97}); err != nil {
+		t.Fatal(err)
+	}
+	if items, _ := fixture.service.ListContinue(fixture.viewer, "feed_item", 10); len(items) != 0 {
+		t.Fatalf("finished article must leave continue list: %#v", items)
+	}
+}
+
+func TestFeedItemProgressRejectsHiddenSourceAndLifecycleEvents(t *testing.T) {
+	fixture := newLifecycleFixture(t)
+	testdb.Migrate(t, fixture.db, &model.FeedItem{})
+	source := model.FeedSource{SourceType: model.SourceTypeExternalRSS, RssURL: "https://example.com/hidden.xml", Hash: "hidden-source", Title: "Hidden", Hidden: true}
+	if err := fixture.db.Create(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	item := model.FeedItem{FeedSourceID: source.ID, GUID: "g2", Title: "隐藏", PublishedAt: time.Now(), FetchedAt: time.Now()}
+	if err := fixture.db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.SaveProgress(fixture.viewer, ProgressInput{Module: "feed_item", ContentID: item.ID, Progress: 0.3}); err == nil {
+		t.Fatal("hidden source must not accept progress")
+	}
+	if err := fixture.service.RecordEvent(fixture.viewer, EventInput{Module: "feed_item", ContentID: item.ID, Event: "open"}); err == nil {
+		t.Fatal("feed_item must not be accepted as a lifecycle event module")
+	}
+}

@@ -296,7 +296,7 @@ func (s *Service) SaveProgress(user authctx.CurrentUser, input ProgressInput) (m
 		return model.ContentProgress{}, apperr.Unauthorized("Login required")
 	}
 	input.Module = normalizeModule(input.Module)
-	content, err := s.resolveContent(input.Module, input.ContentID)
+	content, err := s.resolveProgressContent(input.Module, input.ContentID)
 	if err != nil {
 		return model.ContentProgress{}, err
 	}
@@ -312,8 +312,13 @@ func (s *Service) SaveProgress(user authctx.CurrentUser, input ProgressInput) (m
 	}
 	progress := clampProgress(input.Progress)
 	completed := input.Completed || progress >= 0.95
+	var channelID *uuid.UUID
+	if content.ChannelID != uuid.Nil {
+		id := content.ChannelID
+		channelID = &id
+	}
 	record := model.ContentProgress{
-		UserID: user.ID, ChannelID: content.ChannelID, ContentType: input.Module, ContentID: input.ContentID,
+		UserID: user.ID, ChannelID: channelID, ContentType: input.Module, ContentID: input.ContentID,
 		PositionSec: max(0, input.PositionSec), DurationSec: max(0, input.DurationSec), Progress: progress,
 		Completed: completed, Source: normalizeSource(input.Source),
 	}
@@ -346,7 +351,7 @@ func (s *Service) ListContinue(user authctx.CurrentUser, module string, limit in
 	}
 	items := make([]ContinueItem, 0, len(rows))
 	for _, row := range rows {
-		content, err := s.resolveContent(module, row.ContentID)
+		content, err := s.resolveProgressContent(module, row.ContentID)
 		if err != nil || content.Status != "published" {
 			continue
 		}
@@ -367,7 +372,7 @@ func (s *Service) GetProgress(user authctx.CurrentUser, module string, contentID
 		return nil, apperr.Unauthorized("Login required")
 	}
 	module = normalizeModule(module)
-	content, err := s.resolveContent(module, contentID)
+	content, err := s.resolveProgressContent(module, contentID)
 	if err != nil {
 		return nil, err
 	}
@@ -1024,6 +1029,34 @@ func (s *Service) resolveContent(module string, id uuid.UUID) (contentSummary, e
 	default:
 		return contentSummary{}, apperr.BadRequest("lifecycle.invalid_module", "module must be blog, podcast, or video")
 	}
+}
+
+// moduleFeedItem 是订阅文章的进度模块。它只用于阅读进度，不参与生命周期事件、通知和发布流程。
+const moduleFeedItem = "feed_item"
+
+// resolveProgressContent 在 resolveContent 的基础上支持订阅文章；其他调用方不受影响。
+func (s *Service) resolveProgressContent(module string, id uuid.UUID) (contentSummary, error) {
+	if normalizeModule(module) != moduleFeedItem {
+		return s.resolveContent(module, id)
+	}
+	if id == uuid.Nil {
+		return contentSummary{}, apperr.BadRequest("validation.invalid_request", "content_id is required")
+	}
+	var item model.FeedItem
+	err := s.db.Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
+		Preload("FeedSource").
+		First(&item, "feed_items.id = ? AND feed_sources.hidden = ? AND feed_sources.deleted_at IS NULL", id, false).Error
+	if err != nil {
+		return contentSummary{}, contentError(err)
+	}
+	// 只记录公开的外部订阅文章。
+	if item.FeedSource == nil || !item.FeedSource.Kind().IsExternal() {
+		return contentSummary{}, apperr.NotFound("lifecycle.content_not_found", "Content not found")
+	}
+	return contentSummary{
+		Module: moduleFeedItem, ContentID: id, Title: item.Title, Path: "/item/" + id.String(),
+		CoverURL: item.ImageURL, Status: "published", Visibility: "public",
+	}, nil
 }
 
 func normalizeModule(value string) string { return strings.TrimSpace(strings.ToLower(value)) }
