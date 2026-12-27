@@ -29,6 +29,10 @@ func platformSubscriptionTarget(u *url.URL) (autoSubscriptionTarget, bool) {
 	parts := splitURLPath(u)
 	switch host {
 	case "youtube.com", "m.youtube.com":
+		// 优先用 YouTube 官方 feed；解析不出来时退回下面的 rsshub 模板。
+		if target, ok := youtubeOfficialTarget(parts, u); ok {
+			return target, true
+		}
 		if len(parts) >= 2 && parts[0] == "channel" && validPlatformSegment(parts[1]) {
 			return buildPlatformTarget("youtube", "video", "youtube/channel", parts[1], u.String(), "YouTube "+parts[1])
 		}

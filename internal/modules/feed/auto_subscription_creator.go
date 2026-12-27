@@ -172,6 +172,9 @@ func autoSubscriptionTargetForAdd(db *gorm.DB, userID uuid.UUID, input AutoSubsc
 	if platformName != "" {
 		provider = "rsshub"
 	}
+	if platformName == "youtube" && strings.HasPrefix(feedURL, youtubeOfficialFeedBase) {
+		provider = "youtube"
+	}
 	return autoSubscriptionTarget{
 		Provider:    provider,
 		Platform:    platformName,
