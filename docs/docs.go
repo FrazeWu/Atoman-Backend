@@ -17528,6 +17528,124 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/feed/items/{id}/summary": {
+            "get": {
+                "description": "返回当前正文对应的已生成摘要；每个要点带正文段落编号。没有时返回 404。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "feed"
+                ],
+                "summary": "读取订阅文章摘要",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Feed item UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "short 或 keypoints，默认 short",
+                        "name": "kind",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/feed.FeedItemSummaryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/feed.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/feed.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "按需生成摘要并缓存，已有摘要直接返回。每个用户每日最多生成 30 次；模型不可用或当日预算用尽时返回 503。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "feed"
+                ],
+                "summary": "生成订阅文章摘要",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Feed item UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "short 或 keypoints，默认 short",
+                        "name": "kind",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/feed.FeedItemSummaryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/feed.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/feed.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/feed.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/feed.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/feed.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/feed/items/{p}/rating": {
             "put": {
                 "security": [
@@ -49923,6 +50041,37 @@ const docTemplate = `{
                 }
             }
         },
+        "feed.FeedItemSummaryResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "short",
+                        "keypoints"
+                    ]
+                },
+                "model": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/feed.SummaryPoint"
+                    }
+                },
+                "variant": {
+                    "type": "string",
+                    "enum": [
+                        "rss",
+                        "full_text"
+                    ]
+                }
+            }
+        },
         "feed.FeedReaderContentResponse": {
             "type": "object",
             "properties": {
@@ -50489,6 +50638,20 @@ const docTemplate = `{
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "feed.SummaryPoint": {
+            "type": "object",
+            "properties": {
+                "paragraph_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "text": {
+                    "type": "string"
                 }
             }
         },

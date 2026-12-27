@@ -1,6 +1,8 @@
 package feed
 
 import (
+	"atoman/internal/platform/llm"
+	"atoman/internal/platform/ratelimit"
 	"context"
 
 	"atoman/internal/model"
@@ -16,6 +18,8 @@ type Service struct {
 	syncSource          func(context.Context, *gorm.DB, model.FeedSource) (legacyfeed.RSSSyncResult, error)
 	recommendationCache recommendationCache
 	recommendationLoads singleflight.Group
+	llm                 *llm.Service
+	summaryLimiter      *ratelimit.Limiter
 }
 
 func NewService(db *gorm.DB) *Service {

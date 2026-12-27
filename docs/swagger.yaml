@@ -3071,6 +3071,27 @@ definitions:
       rss:
         $ref: '#/definitions/feed.FeedReaderContentResponse'
     type: object
+  feed.FeedItemSummaryResponse:
+    properties:
+      created_at:
+        type: string
+      kind:
+        enum:
+        - short
+        - keypoints
+        type: string
+      model:
+        type: string
+      points:
+        items:
+          $ref: '#/definitions/feed.SummaryPoint'
+        type: array
+      variant:
+        enum:
+        - rss
+        - full_text
+        type: string
+    type: object
   feed.FeedReaderContentResponse:
     properties:
       html:
@@ -3453,6 +3474,15 @@ definitions:
         type: integer
       total:
         type: integer
+    type: object
+  feed.SummaryPoint:
+    properties:
+      paragraph_ids:
+        items:
+          type: integer
+        type: array
+      text:
+        type: string
     type: object
   feed.TimelineChannelDTO:
     properties:
@@ -24805,6 +24835,82 @@ paths:
       summary: 设置订阅文章评分
       tags:
       - feed
+      - feed
+  /api/v1/feed/items/{id}/summary:
+    get:
+      description: 返回当前正文对应的已生成摘要；每个要点带正文段落编号。没有时返回 404。
+      parameters:
+      - description: Feed item UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: short 或 keypoints，默认 short
+        in: query
+        name: kind
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/feed.FeedItemSummaryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/feed.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/feed.ErrorResponse'
+      summary: 读取订阅文章摘要
+      tags:
+      - feed
+    post:
+      description: 按需生成摘要并缓存，已有摘要直接返回。每个用户每日最多生成 30 次；模型不可用或当日预算用尽时返回 503。
+      parameters:
+      - description: Feed item UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: short 或 keypoints，默认 short
+        in: query
+        name: kind
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/feed.FeedItemSummaryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/feed.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/feed.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/feed.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/feed.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/feed.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 生成订阅文章摘要
+      tags:
       - feed
   /api/v1/feed/items/{p}/rating:
     delete:

@@ -47,6 +47,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	group.GET("/recommend/channels", middleware.OptionalAuthMiddleware(), h.getRecommendedChannels)
 
 	group.GET("/items/:id", middleware.OptionalAuthMiddleware(), GetFeedItem(service.db))
+	group.GET("/items/:id/summary", middleware.OptionalAuthMiddleware(), h.getFeedItemSummary)
 	group.GET("/media/image", proxyFeedImage)
 
 	protected := group.Group("")
@@ -68,6 +69,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 		protected.POST("/items/:id/content-feedback", h.recordContentFeedback)
 		protected.POST("/recommendation-feedback", h.recordRecommendationFeedback)
 		protected.DELETE("/recommendation-feedback/:target_type/:id", h.deleteRecommendationFeedback)
+		protected.POST("/items/:id/summary", h.createFeedItemSummary)
 		protected.PUT("/items/:id/rating", h.setFeedItemRating)
 		protected.DELETE("/items/:id/rating", h.deleteFeedItemRating)
 		protected.GET("/reading-list", h.listReadingList)

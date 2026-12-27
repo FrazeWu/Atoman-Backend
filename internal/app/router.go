@@ -40,6 +40,7 @@ import (
 	"atoman/internal/modules/video"
 	"atoman/internal/modules/weeklysummary"
 	"atoman/internal/platform/contentguard"
+	"atoman/internal/platform/llm"
 	"atoman/internal/service"
 
 	"github.com/aws/aws-sdk-go/service/s3"
@@ -93,7 +94,7 @@ func RegisterV1RoutesWithNotifications(
 	}
 	portalService := portal.NewService(db)
 	bookService := books.NewService(db).WithS3(s3Client)
-	feedService := feed.NewService(db)
+	feedService := feed.NewService(db).SetLLM(llm.NewServiceFromEnv(db))
 	r.Use(func(c *gin.Context) {
 		c.Next()
 		method := c.Request.Method
