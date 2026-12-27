@@ -50057,6 +50057,10 @@ const docTemplate = `{
                 "model": {
                     "type": "string"
                 },
+                "paragraph_count": {
+                    "description": "ParagraphCount 是该正文的段落总数，前端用它校验自己的编号与后端一致。",
+                    "type": "integer"
+                },
                 "points": {
                     "type": "array",
                     "items": {

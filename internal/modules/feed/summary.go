@@ -42,11 +42,13 @@ type summaryContent struct {
 
 // FeedItemSummaryResponse 是摘要接口的返回。Variant 说明段落编号对应哪种正文。
 type FeedItemSummaryResponse struct {
-	Kind      string         `json:"kind" enums:"short,keypoints"`
-	Variant   string         `json:"variant" enums:"rss,full_text"`
-	Points    []SummaryPoint `json:"points"`
-	Model     string         `json:"model"`
-	CreatedAt time.Time      `json:"created_at"`
+	Kind    string `json:"kind" enums:"short,keypoints"`
+	Variant string `json:"variant" enums:"rss,full_text"`
+	// ParagraphCount 是该正文的段落总数，前端用它校验自己的编号与后端一致。
+	ParagraphCount int            `json:"paragraph_count"`
+	Points         []SummaryPoint `json:"points"`
+	Model          string         `json:"model"`
+	CreatedAt      time.Time      `json:"created_at"`
 }
 
 // SetLLM 注入摘要用的模型服务。
@@ -96,7 +98,7 @@ func (s *Service) loadSummarizableItem(itemID uuid.UUID) (model.FeedItem, error)
 	return item, nil
 }
 
-func summaryResponse(row model.FeedItemSummary, variant string) (FeedItemSummaryResponse, error) {
+func summaryResponse(row model.FeedItemSummary, variant string, paragraphCount int) (FeedItemSummaryResponse, error) {
 	var content summaryContent
 	if err := json.Unmarshal(row.Content, &content); err != nil {
 		return FeedItemSummaryResponse{}, err
@@ -104,7 +106,7 @@ func summaryResponse(row model.FeedItemSummary, variant string) (FeedItemSummary
 	if content.Points == nil {
 		content.Points = []SummaryPoint{}
 	}
-	return FeedItemSummaryResponse{Kind: row.Kind, Variant: variant, Points: content.Points, Model: row.Model, CreatedAt: row.CreatedAt}, nil
+	return FeedItemSummaryResponse{Kind: row.Kind, Variant: variant, ParagraphCount: paragraphCount, Points: content.Points, Model: row.Model, CreatedAt: row.CreatedAt}, nil
 }
 
 // GetItemSummary 读取当前正文对应的已生成摘要；没有时返回 404。
@@ -128,7 +130,7 @@ func (s *Service) GetItemSummary(itemID uuid.UUID, kind string) (FeedItemSummary
 	if err != nil {
 		return FeedItemSummaryResponse{}, err
 	}
-	return summaryResponse(row, variant)
+	return summaryResponse(row, variant, len(paragraphs))
 }
 
 // GenerateItemSummary 按需生成摘要。已有摘要直接返回，不占用户额度。
@@ -185,7 +187,7 @@ func (s *Service) GenerateItemSummary(ctx context.Context, user authctx.CurrentU
 	if err := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 		return FeedItemSummaryResponse{}, err
 	}
-	return summaryResponse(row, variant)
+	return summaryResponse(row, variant, len(paragraphs))
 }
 
 func summarySystemPrompt(kind string) string {
