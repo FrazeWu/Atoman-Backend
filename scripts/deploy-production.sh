@@ -31,7 +31,7 @@ TEMP_WORKER_BINARY=""
 TEMP_VIDEO_WORKER_BINARY=""
 TEMP_MIGRATE_BINARY=""
 TEMP_MAIL_BIN_DIR=""
-MAIL_COMPONENTS=(mail_outbox_worker mail_maintenance_worker mail_external_sync_worker mail_followup_worker mail_admin)
+MAIL_COMPONENTS=(mail_outbox_worker mail_maintenance_worker mail_external_sync_worker mail_followup_worker newsletter_worker mail_admin)
 BACKUP_BINARY=""
 BACKUP_WORKER_BINARY=""
 

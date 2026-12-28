@@ -43,12 +43,16 @@ class OperationsContracts(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'incomplete mail-enabled backend release'):
                 runtime.release_binary_names('backend',path,True)
             for name in ('mail_outbox_worker','mail_maintenance_worker','mail_admin',
-                         'mail_external_sync_worker','mail_followup_worker'):
+                         'mail_external_sync_worker','mail_followup_worker','newsletter_worker'):
                 (path/name).write_bytes(b'fixture')
             names=runtime.release_binary_names('backend',path,True)
-            self.assertEqual(len(names),7)
+            self.assertEqual(len(names),8)
             (path/'mail_followup_worker').unlink()
             with self.assertRaisesRegex(RuntimeError,'mail_followup_worker'):
+                runtime.release_binary_names('backend',path,True)
+            (path/'mail_followup_worker').write_bytes(b'fixture')
+            (path/'newsletter_worker').unlink()
+            with self.assertRaisesRegex(RuntimeError,'newsletter_worker'):
                 runtime.release_binary_names('backend',path,True)
 
     def test_managed_environment_overrides_unsafe_old_paths(self):

@@ -113,7 +113,7 @@ def release_binary_names(kind, binary_directory, mail_enabled=False):
     if (binary_directory / 'video_worker').is_file():
         names.append('video_worker')
     mail_components = ['mail_outbox_worker', 'mail_maintenance_worker',
-                       'mail_admin', 'mail_external_sync_worker', 'mail_followup_worker']
+                       'mail_admin', 'mail_external_sync_worker', 'mail_followup_worker', 'newsletter_worker']
     missing = [name for name in mail_components if not (binary_directory/name).is_file()]
     if mail_enabled and missing:
         raise RuntimeError('Refusing incomplete mail-enabled backend release: ' + ', '.join(missing))

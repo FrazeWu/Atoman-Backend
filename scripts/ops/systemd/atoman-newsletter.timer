@@ -1,0 +1,11 @@
+[Unit]
+Description=Import newsletter mail every two minutes
+
+[Timer]
+OnBootSec=4min
+OnUnitInactiveSec=2min
+RandomizedDelaySec=10s
+Unit=atoman-newsletter.service
+
+[Install]
+WantedBy=timers.target
