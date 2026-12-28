@@ -32,13 +32,15 @@ func DeliverApprovalMail(ctx context.Context, db *gorm.DB, mailer ApprovalMailer
 		if err := tx.Model(&model.PaperAccessApplication{}).Where("status='approved' AND notification_status IN ('pending','sending') AND notification_first_at IS NOT NULL AND notification_first_at < ?", now.Add(-23*time.Hour)).Updates(map[string]any{"notification_status": "failed", "notification_lease": nil, "notification_lease_until": nil}).Error; err != nil {
 			return err
 		}
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("status='approved' AND ((notification_status='pending' AND notification_next_at<=?) OR (notification_status='sending' AND notification_lease_until<=?))", now, now).Order("notification_next_at ASC,id ASC").Take(&a).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
+		var rows []model.PaperAccessApplication
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("status='approved' AND ((notification_status='pending' AND notification_next_at<=?) OR (notification_status='sending' AND notification_lease_until<=?))", now, now).Order("notification_next_at ASC,id ASC").Limit(1).Find(&rows).Error
 		if err != nil {
 			return err
 		}
+		if len(rows) == 0 {
+			return nil
+		}
+		a = rows[0]
 		if a.NotificationFirstAt == nil {
 			a.NotificationFirstAt = &now
 		}
