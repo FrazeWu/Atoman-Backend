@@ -41,7 +41,7 @@ func buildSubscribedFeedSources(subscriptions []model.Subscription, followedUser
 			if source.SourceID != nil {
 				sources.collectionIDs = append(sources.collectionIDs, *source.SourceID)
 			}
-		case "external_rss":
+		case model.SourceTypeExternalRSS, model.SourceTypeNewsletter:
 			if query.ContentType != "blog" {
 				sources.feedSourceIDs = append(sources.feedSourceIDs, source.ID)
 				if subscription.ResumedAfter != nil {

@@ -100,8 +100,17 @@ func GetFeedItem(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		var viewerID *uuid.UUID
+		viewer := uuid.Nil
 		if user, ok := authctx.Current(c); ok {
 			viewerID = &user.ID
+			viewer = user.ID
+		}
+		if blocked, blockErr := privateItemBlocked(db, id, viewer); blockErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch feed item"})
+			return
+		} else if blocked {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Feed item not found"})
+			return
 		}
 		summary, err := NewService(db).FeedItemRatingSummary(id, viewerID)
 		if err != nil {

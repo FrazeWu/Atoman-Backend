@@ -340,7 +340,15 @@ func (s *Service) ToggleReadingList(user authctx.CurrentUser, targetType string,
 func (s *Service) ensureReadingListTarget(user authctx.CurrentUser, targetType string, targetID uuid.UUID) error {
 	switch targetType {
 	case "feed_item":
-		return s.ensureFeedItemExists(targetID)
+		if err := s.ensureFeedItemExists(targetID); err != nil {
+			return err
+		}
+		if blocked, err := privateItemBlocked(s.db, targetID, user.ID); err != nil {
+			return err
+		} else if blocked {
+			return apperr.NotFound("feed.feed_item_not_found", "Feed item not found")
+		}
+		return nil
 	case "post":
 		var entry model.ContentEntry
 		if err := s.db.Where("id = ? AND kind = ?", targetID, "blog").First(&entry).Error; err != nil {
@@ -403,6 +411,11 @@ func (s *Service) RecordContentFeedback(user authctx.CurrentUser, feedItemID uui
 			return false, apperr.NotFound("feed.feed_item_not_found", "Feed item not found")
 		}
 		return false, err
+	}
+	if blocked, err := privateItemBlocked(s.db, feedItemID, user.ID); err != nil {
+		return false, err
+	} else if blocked {
+		return false, apperr.NotFound("feed.feed_item_not_found", "Feed item not found")
 	}
 	readerSource := FeedReaderVariant(variant)
 	if readerSource == "" {

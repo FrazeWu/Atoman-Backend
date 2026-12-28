@@ -25039,6 +25039,73 @@ paths:
       summary: 获取当前用户的订阅星标、稍后读与文章收藏 ID 列表
       tags:
       - feed
+  /api/v1/feed/newsletter:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties: true
+            type: object
+      summary: 查看 newsletter 收件地址
+      tags:
+      - feed
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties: true
+            type: object
+      summary: 创建 newsletter 收件地址
+      tags:
+      - feed
+  /api/v1/feed/newsletter/reset:
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties: true
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties: true
+            type: object
+      summary: 重置 newsletter 收件地址，旧地址立即停用
+      tags:
+      - feed
   /api/v1/feed/onboarding/recommendations:
     get:
       produces:

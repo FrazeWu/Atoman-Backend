@@ -6,6 +6,7 @@ const (
 	SourceTypeInternalChannel    = "internal_channel"
 	SourceTypeInternalCollection = "internal_collection"
 	SourceTypeExternalRSS        = "external_rss"
+	SourceTypeNewsletter         = "newsletter"
 )
 
 // SourceKind 封装对来源类型的判断，避免各处直接比较字符串。
@@ -23,5 +24,5 @@ func (k SourceKind) IsPolledByRSSCron() bool { return k == SourceTypeExternalRSS
 // SupportsFullText 表示来源支持全文抓取。
 func (k SourceKind) SupportsFullText() bool { return k == SourceTypeExternalRSS }
 
-// IsPrivate 表示来源仅订阅者可见。当前没有私有来源。
-func (k SourceKind) IsPrivate() bool { return false }
+// IsPrivate 表示来源仅订阅者可见。
+func (k SourceKind) IsPrivate() bool { return k == SourceTypeNewsletter }

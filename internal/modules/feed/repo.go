@@ -588,7 +588,8 @@ func (r *Repo) buildFeedItemsBySourceIDQuery(feedSourceID uuid.UUID, query FeedQ
 	db := r.db.Model(&model.FeedItem{}).
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
 		Where("feed_items.feed_source_id = ?", feedSourceID).
-		Where("feed_sources.hidden = ?", false)
+		Where("feed_sources.hidden = ?", false).
+		Where("feed_sources.source_type <> ?", model.SourceTypeNewsletter)
 	return applyRecommendationSearchFilter(db, []string{
 		"feed_items.title", "feed_items.summary", "feed_items.author",
 	}, query.Search)
@@ -671,12 +672,15 @@ func (r *Repo) MarkRead(userID uuid.UUID, ids []uuid.UUID) error {
 	}).CreateInBatches(&reads, 200).Error
 }
 
+// subscribedReadableSourceTypes 是订阅时间线里以 feed_items 呈现的来源类型。
+var subscribedReadableSourceTypes = []string{model.SourceTypeExternalRSS, model.SourceTypeNewsletter}
+
 func (r *Repo) ListSubscribedExternalFeedItemIDs(userID uuid.UUID) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
 	err := r.db.Table("feed_items").
 		Joins("JOIN subscriptions ON subscriptions.feed_source_id = feed_items.feed_source_id").
 		Joins("JOIN feed_sources ON feed_sources.id = subscriptions.feed_source_id").
-		Where("subscriptions.user_id = ? AND feed_sources.source_type = ? AND feed_sources.hidden = ? AND subscriptions.deleted_at IS NULL AND feed_sources.deleted_at IS NULL AND feed_items.deleted_at IS NULL", userID, "external_rss", false).
+		Where("subscriptions.user_id = ? AND feed_sources.source_type IN ? AND feed_sources.hidden = ? AND subscriptions.deleted_at IS NULL AND feed_sources.deleted_at IS NULL AND feed_items.deleted_at IS NULL", userID, subscribedReadableSourceTypes, false).
 		Pluck("feed_items.id", &ids).Error
 	return ids, err
 }
@@ -686,7 +690,7 @@ func (r *Repo) ListSubscribedExternalFeedItems(userID uuid.UUID) ([]model.FeedIt
 	err := r.db.
 		Joins("JOIN subscriptions ON subscriptions.feed_source_id = feed_items.feed_source_id").
 		Joins("JOIN feed_sources ON feed_sources.id = subscriptions.feed_source_id").
-		Where("subscriptions.user_id = ? AND feed_sources.source_type = ? AND feed_sources.hidden = ?", userID, "external_rss", false).
+		Where("subscriptions.user_id = ? AND feed_sources.source_type IN ? AND feed_sources.hidden = ?", userID, subscribedReadableSourceTypes, false).
 		Preload("FeedSource").
 		Find(&items).Error
 	return items, err
@@ -870,6 +874,7 @@ func (r *Repo) ListRecommendationArticleFeedItems(includeText bool, category str
 		Select(columns).
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
 		Where("feed_sources.hidden = ?", false).
+		Where("feed_sources.source_type <> ?", model.SourceTypeNewsletter).
 		Where("feed_items.deleted_at IS NULL").
 		Where("feed_items.published_at >= ?", publishedAfter).
 		Where(recommendationFeedItemQualityPredicate(), recommendationFeedReaderQualityThreshold, recommendationFeedFallbackWordCount, recommendationFeedFallbackSummaryLength)
@@ -1125,7 +1130,8 @@ func (r *Repo) ListExploreFeedItems(sort string, limit int, offset int) ([]model
 func (r *Repo) buildExploreFeedItemsQuery(query FeedQuery) *gorm.DB {
 	db := r.db.Model(&model.FeedItem{}).
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
-		Where("feed_sources.hidden = ?", false)
+		Where("feed_sources.hidden = ?", false).
+		Where("feed_sources.source_type <> ?", model.SourceTypeNewsletter)
 	if query.SourceType != "" {
 		db = db.Where("feed_sources.source_type = ?", query.SourceType)
 	}
@@ -1211,6 +1217,7 @@ func (r *Repo) countExploreFeedItemsSearch(search string) (int64, error) {
 			FROM feed_items
 			JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id
 			WHERE feed_sources.hidden = false
+			  AND feed_sources.source_type <> 'newsletter'
 			  AND feed_sources.deleted_at IS NULL
 			  AND feed_items.deleted_at IS NULL
 			  AND (LOWER(feed_items.title) LIKE ? ESCAPE '\' OR LOWER(feed_items.summary) LIKE ? ESCAPE '\')
@@ -1219,6 +1226,7 @@ func (r *Repo) countExploreFeedItemsSearch(search string) (int64, error) {
 			FROM feed_items
 			JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id
 			WHERE feed_sources.hidden = false
+			  AND feed_sources.source_type <> 'newsletter'
 			  AND feed_sources.deleted_at IS NULL
 			  AND feed_items.deleted_at IS NULL
 			  AND (LOWER(feed_sources.title) LIKE ? ESCAPE '\' OR LOWER(feed_sources.rss_url) LIKE ? ESCAPE '\')

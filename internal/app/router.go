@@ -25,6 +25,7 @@ import (
 	"atoman/internal/modules/monthlystats"
 	"atoman/internal/modules/movies"
 	"atoman/internal/modules/music"
+	"atoman/internal/modules/newsletter"
 	"atoman/internal/modules/notification"
 	"atoman/internal/modules/oracle"
 	"atoman/internal/modules/papers"
@@ -152,6 +153,7 @@ func RegisterV1RoutesWithNotifications(
 	mail.RegisterAccountRoutes(group.Group("/mail"), db)
 	shortnote.RegisterRoutes(group.Group("/short-notes"), shortnote.NewService(db, refService))
 	feed.RegisterRoutes(group.Group("/feed"), feedService)
+	newsletter.RegisterRoutes(group.Group("/feed/newsletter"), db)
 	feed.RegisterPublicRSSRoutes(group.Group("/rss"), db)
 	notificationService := notification.NewService(db)
 	notificationService.SetNotificationPublisher(combinedPublish)
