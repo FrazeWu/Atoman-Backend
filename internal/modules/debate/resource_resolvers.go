@@ -45,12 +45,13 @@ func NewResourceRegistry(db *gorm.DB) *resourceref.Registry {
 	register(resourceref.KindFeed, func(_ context.Context, _ resourceref.Viewer, id uuid.UUID) (resourceref.Resolved, error) {
 		var item model.FeedSource
 		err := db.First(&item, "id = ?", id).Error
-		return resolved(kindTitle(resourceref.KindFeed, id, item.Title), err == nil && !item.Hidden), err
+		// 私有来源（newsletter、保存的网页）不能在公开场合被引用。
+		return resolved(kindTitle(resourceref.KindFeed, id, item.Title), err == nil && !item.Hidden && !item.Kind().IsPrivate()), err
 	})
 	register(resourceref.KindArticle, func(_ context.Context, _ resourceref.Viewer, id uuid.UUID) (resourceref.Resolved, error) {
 		var item model.FeedItem
 		err := db.Preload("FeedSource").First(&item, "id = ?", id).Error
-		visible := err == nil && item.FeedSource != nil && !item.FeedSource.Hidden
+		visible := err == nil && item.FeedSource != nil && !item.FeedSource.Hidden && !item.FeedSource.Kind().IsPrivate()
 		return resolved(kindTitle(resourceref.KindArticle, id, item.Title), visible), err
 	})
 	register(resourceref.KindArtist, func(_ context.Context, _ resourceref.Viewer, id uuid.UUID) (resourceref.Resolved, error) {
@@ -170,7 +171,7 @@ func publicCommentTargetVisible(db *gorm.DB, target model.DiscussionTarget) (boo
 	case "feed_article":
 		var item model.FeedItem
 		err := db.Preload("FeedSource").First(&item, "id = ?", target.ResourceID).Error
-		return err == nil && item.FeedSource != nil && !item.FeedSource.Hidden, err
+		return err == nil && item.FeedSource != nil && !item.FeedSource.Hidden && !item.FeedSource.Kind().IsPrivate(), err
 	case "music_artist":
 		var item model.Artist
 		err := db.First(&item, "id = ?", target.ResourceID).Error

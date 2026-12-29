@@ -126,7 +126,8 @@ func (r *databaseTargetResolvers) resolveFeedArticle(_ Viewer, resourceID uuid.U
 		Kind:        TargetKindFeedArticle,
 		ResourceID:  resourceID,
 		ResourceKey: resourceKey,
-		Visible:     !item.FeedSource.Hidden,
+		// 私有来源的条目不开放公开评论。
+		Visible:     !item.FeedSource.Hidden && !item.FeedSource.Kind().IsPrivate(),
 	}, nil
 }
 

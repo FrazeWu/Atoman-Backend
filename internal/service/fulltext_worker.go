@@ -323,7 +323,7 @@ func processFullTextItem(db *gorm.DB, item *model.FeedItem, source *model.FeedSo
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		if shouldTryFullTextRenderer(resp.StatusCode) {
-			if renderedBody, attempted, rendererErr := fetchRenderedFullText(item.Link); attempted {
+			if renderedBody, attempted, rendererErr := fetchRenderedFullTextFor(source, item.Link); attempted {
 				if rendererErr == nil {
 					return processFullTextDocument(db, item, source, renderedBody, now, false)
 				}
@@ -333,7 +333,7 @@ func processFullTextItem(db *gorm.DB, item *model.FeedItem, source *model.FeedSo
 		return markFullTextFailure(db, item, source, FullTextErrorHTTPStatus, fmt.Sprintf("status=%d", resp.StatusCode), now)
 	}
 	if contentType := strings.ToLower(resp.Header.Get("Content-Type")); !strings.Contains(contentType, "text/html") {
-		if renderedBody, attempted, rendererErr := fetchRenderedFullText(item.Link); attempted {
+		if renderedBody, attempted, rendererErr := fetchRenderedFullTextFor(source, item.Link); attempted {
 			if rendererErr == nil {
 				return processFullTextDocument(db, item, source, renderedBody, now, false)
 			}
@@ -353,6 +353,15 @@ func processFullTextItem(db *gorm.DB, item *model.FeedItem, source *model.FeedSo
 	return processFullTextDocument(db, item, source, body, now, true)
 }
 
+// fetchRenderedFullTextFor 跳过用户自己提交网址的来源（保存的网页）：
+// 渲染服务会在自己的网络里跟随跳转，绕过拨号时的内网地址检查。
+func fetchRenderedFullTextFor(source *model.FeedSource, link string) ([]byte, bool, error) {
+	if source != nil && source.Kind() == model.SourceTypeSavedPage {
+		return nil, false, nil
+	}
+	return fetchRenderedFullText(link)
+}
+
 func shouldTryFullTextRenderer(statusCode int) bool {
 	return statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || statusCode == http.StatusTooManyRequests
 }
@@ -366,7 +375,7 @@ func processFullTextDocument(db *gorm.DB, item *model.FeedItem, source *model.Fe
 
 	result, errCode, err := ExtractAndSanitizeFullText(item.Link, bytes.NewReader(body))
 	if err != nil && allowRenderer {
-		if renderedBody, attempted, rendererErr := fetchRenderedFullText(item.Link); attempted {
+		if renderedBody, attempted, rendererErr := fetchRenderedFullTextFor(source, item.Link); attempted {
 			if rendererErr == nil {
 				return processFullTextDocument(db, item, source, renderedBody, now, false)
 			}

@@ -23,16 +23,21 @@ func TestRouteTableNeverListsAdminOrPrivilegedRoutes(t *testing.T) {
 	}
 }
 
-func TestClipScopesExistWithoutRoutesYet(t *testing.T) {
-	for _, scope := range []string{ScopeClipRead, ScopeClipWrite} {
-		if !ValidScope(scope) {
-			t.Fatalf("%s must be grantable", scope)
+func TestClipRoutesMapToClipScopes(t *testing.T) {
+	want := map[string]string{
+		"POST /api/v1/feed/saved-pages": ScopeClipWrite,
+		"POST /api/v1/clippings":        ScopeClipWrite,
+		"DELETE /api/v1/clippings/:id":  ScopeClipWrite,
+		"GET /api/v1/clippings":         ScopeClipRead,
+	}
+	table := RouteTable()
+	for route, scope := range want {
+		if table[route] != scope {
+			t.Fatalf("%s maps to %q, want %q", route, table[route], scope)
 		}
-		for route, mapped := range RouteTable() {
-			if mapped == scope {
-				t.Fatalf("%s has no endpoint yet but %q maps to it", scope, route)
-			}
-		}
+	}
+	if class, limit, window := RateClass(table["POST /api/v1/feed/saved-pages"], "POST"); class != ClassClip || limit != ClipLimitPerToken || window.Hours() != 24 {
+		t.Fatalf("saved pages must use the daily clip quota, got %s %d %v", class, limit, window)
 	}
 }
 

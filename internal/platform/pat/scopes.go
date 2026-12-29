@@ -54,7 +54,6 @@ var allScopes = []string{
 }
 
 // routeScopes maps "METHOD gin-full-path" to the scope it requires.
-// clip:write and clip:read routes are added together with their endpoints.
 var routeScopes = map[string]string{
 	"GET /api/v1/feed/subscriptions": ScopeFeedRead,
 	"GET /api/v1/feed/timeline":      ScopeFeedRead,
@@ -68,6 +67,12 @@ var routeScopes = map[string]string{
 
 	"POST /api/v1/feed/reading-list":                    ScopeReadLaterWrite,
 	"DELETE /api/v1/feed/reading-list/:target_type/:id": ScopeReadLaterWrite,
+
+	// 保存网页按“保存摘录”计额度（每令牌每天 200 次），与摘录共用 clip:write。
+	"POST /api/v1/feed/saved-pages": ScopeClipWrite,
+	"POST /api/v1/clippings":        ScopeClipWrite,
+	"DELETE /api/v1/clippings/:id":  ScopeClipWrite,
+	"GET /api/v1/clippings":         ScopeClipRead,
 
 	"GET /api/v1/content/progress/:module/:id": ScopeContentRead,
 	"GET /api/v1/content/continue":             ScopeContentRead,
