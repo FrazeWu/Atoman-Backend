@@ -142,4 +142,22 @@ if ( stage_mail_components "$workspace/broken-stage" ) 2>/dev/null; then
   echo "incomplete mail release was accepted" >&2
   exit 1
 fi
+# After a fast-forward the deployment must restart with the updated script,
+# and only once: a second change after the restart aborts.
+git -C "$repo" init -q
+git -C "$repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m one
+reexec_head="$(git -C "$repo" rev-parse HEAD)"
+exec() { printf '%s\n' "$*" >"$workspace/reexec-call"; }
+( restart_if_source_changed "$reexec_head" )
+[ ! -f "$workspace/reexec-call" ] || { echo "restarted without a source change" >&2; exit 1; }
+git -C "$repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m two
+MODE=update
+( restart_if_source_changed "$reexec_head" ) >/dev/null
+grep -qx "$repo/scripts/deploy-production.sh update" "$workspace/reexec-call"
+if ( ATOMAN_DEPLOY_REEXEC=1 restart_if_source_changed "$reexec_head" ) >/dev/null 2>&1; then
+  echo "expected a second source change after restart to abort" >&2
+  exit 1
+fi
+unset -f exec
+
 echo "deployment environment and mail release checks passed"

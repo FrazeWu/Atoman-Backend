@@ -163,6 +163,17 @@ sync_source() {
   git -C "$REPO_DIR" merge --ff-only origin/main
 }
 
+# 拉到新代码后，用新版本的脚本重新执行一遍部署。
+# 否则本进程里还是旧脚本的变量和函数（例如 MAIL_COMPONENTS），会和新版 activate-runtime.py 对不上。
+restart_if_source_changed() {
+  local before="$1" after
+  after="$(git -C "$REPO_DIR" rev-parse HEAD)"
+  [[ "$after" != "$before" ]] || return 0
+  [[ "${ATOMAN_DEPLOY_REEXEC:-}" != "1" ]] || die "source changed again after restart; aborting"
+  log "Source updated to ${after:0:12}; restarting with the updated deployment script"
+  ATOMAN_DEPLOY_REEXEC=1 exec "$REPO_DIR/scripts/deploy-production.sh" "$MODE"
+}
+
 wait_for_postgres() {
   local container_id state
   container_id="$(run_compose ps -q postgres)"
@@ -543,7 +554,10 @@ case "$MODE" in
     ;;
 esac
 
-exec 9>"$LOCK_FILE"
+# 重新执行时继承了已经持有锁的 9 号描述符，不能重新打开，否则会先释放锁。
+if [[ "${ATOMAN_DEPLOY_REEXEC:-}" != "1" ]]; then
+  exec 9>"$LOCK_FILE"
+fi
 flock -n 9 || die "another deployment is running"
 
 if [[ "$MODE" == "check" ]]; then
@@ -552,7 +566,9 @@ if [[ "$MODE" == "check" ]]; then
 fi
 
 check_prerequisites
+SOURCE_BEFORE_SYNC="$(git -C "$REPO_DIR" rev-parse HEAD)"
 sync_source
+restart_if_source_changed "$SOURCE_BEFORE_SYNC"
 start_postgres
 build_backend
 run_database_migrations
