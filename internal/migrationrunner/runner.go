@@ -18,10 +18,15 @@ func Run(db *gorm.DB) error {
 	if err := preparePostgresExtensions(db); err != nil {
 		return err
 	}
-	steps := []struct {
-		name string
-		run  func(*gorm.DB) error
-	}{
+	if err := ensureSchemaMigrationsTable(db); err != nil {
+		return err
+	}
+	applied, err := loadAppliedMigrations(db)
+	if err != nil {
+		return err
+	}
+	forceAll := shouldForceAllMigrations()
+	steps := []migrationStep{
 		{"feed source fetch state migration", migrations.RunFeedSourceFetchStateMigration},
 		{"feed crawl optimization migration", migrations.RunFeedCrawlOptimizationMigration},
 		{"deduplicate subscriptions", migrations.DeduplicateSubscriptions},
@@ -39,18 +44,14 @@ func Run(db *gorm.DB) error {
 		{"music standalone songs pre-schema migration", migrations.RunMusicStandaloneSongsPreSchemaMigration},
 		{"rating ten-point migration", migrations.RunRatingTenPointMigration},
 	}
-	for _, step := range steps {
-		if err := step.run(db); err != nil {
-			return fmt.Errorf("%s: %w", step.name, err)
-		}
+	preRan, preSkipped, err := runTrackedSteps(db, "pre_schema", steps, applied, forceAll)
+	if err != nil {
+		return err
 	}
 	if err := MigrateSchema(db); err != nil {
 		return err
 	}
-	postSchemaSteps := []struct {
-		name string
-		run  func(*gorm.DB) error
-	}{
+	postSchemaSteps := []migrationStep{
 		{"auth security migration", migrations.RunAuthSecurityMigration},
 		{"unified reading list post-schema migration", migrations.RunUnifiedReadingListMigration},
 		{"blog single collection migration", migrations.RunBlogSingleCollectionMigration},
@@ -125,11 +126,11 @@ func Run(db *gorm.DB) error {
 		{"timeline boards p1 migration", migrations.RunTimelineBoardsP1Migration},
 		{"video hls columns migration", migrations.RunVideoHLSMigration},
 	}
-	for _, step := range postSchemaSteps {
-		if err := step.run(db); err != nil {
-			return fmt.Errorf("%s: %w", step.name, err)
-		}
+	postRan, postSkipped, err := runTrackedSteps(db, "post_schema", postSchemaSteps, applied, forceAll)
+	if err != nil {
+		return err
 	}
+	logMigrationLedgerSummary(preRan+postRan, preSkipped+postSkipped, forceAll)
 	return nil
 }
 
