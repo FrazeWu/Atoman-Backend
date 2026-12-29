@@ -96,6 +96,9 @@ func RegisterV1RoutesWithNotifications(
 	portalService := portal.NewService(db)
 	bookService := books.NewService(db).WithS3(s3Client)
 	feedService := feed.NewService(db).SetLLM(llm.NewServiceFromEnv(db))
+	// Personal access tokens may only reach routes listed in the pat route
+	// table; this also covers routes that have no auth middleware.
+	r.Use(middleware.PATRouteGuard())
 	r.Use(func(c *gin.Context) {
 		c.Next()
 		method := c.Request.Method

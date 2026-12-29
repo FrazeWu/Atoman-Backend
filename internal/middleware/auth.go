@@ -14,6 +14,7 @@ import (
 	"atoman/internal/platform/authctx"
 	"atoman/internal/platform/authsession"
 	"atoman/internal/platform/httpx"
+	"atoman/internal/platform/pat"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -59,6 +60,9 @@ type requestCredential struct {
 
 func credentialFromRequest(c *gin.Context) requestCredential {
 	if token, present := APITokenFromRequest(c.Request); present {
+		if pat.IsToken(token) {
+			return requestCredential{token: token, kind: authsession.KindPAT, present: true}
+		}
 		return requestCredential{token: token, kind: authsession.KindAPI, present: true}
 	}
 	cookie, err := c.Cookie(AuthSessionCookieName)
@@ -277,6 +281,9 @@ func verifyWebRequest(c *gin.Context, resolved authsession.Resolved, credential 
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		resolved, credential, ok := resolveRequestSession(c)
+		if !authorizePAT(c, resolved, credential, ok) {
+			return
+		}
 		if !credential.present {
 			httpx.Error(c, apperr.Unauthorized("Authorization required"))
 			c.Abort()
@@ -298,6 +305,9 @@ func AuthMiddleware() gin.HandlerFunc {
 func StableAuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		resolved, credential, ok := resolveRequestSession(c)
+		if !authorizePAT(c, resolved, credential, ok) {
+			return
+		}
 		if !credential.present {
 			httpx.Error(c, apperr.Unauthorized("Authorization required"))
 			c.Abort()
@@ -319,6 +329,9 @@ func StableAuthMiddleware() gin.HandlerFunc {
 func OptionalAuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		resolved, credential, ok := resolveRequestSession(c)
+		if !authorizePAT(c, resolved, credential, ok) {
+			return
+		}
 		if !credential.present {
 			c.Next()
 			return

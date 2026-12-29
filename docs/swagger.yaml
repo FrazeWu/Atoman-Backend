@@ -1,5 +1,24 @@
 basePath: /api/v1
 definitions:
+  authsession.PATItem:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      last_used_at:
+        type: string
+      name:
+        type: string
+      scopes:
+        items:
+          type: string
+        type: array
+      token_prefix:
+        type: string
+    type: object
   blog.BlogBookmarkDTO:
     properties:
       bookmark_folder_id:
@@ -4529,6 +4548,33 @@ definitions:
     required:
     - name
     type: object
+  handlers.CreatePersonalAccessTokenInput:
+    properties:
+      expires_in_days:
+        enum:
+        - 30
+        - 90
+        - 365
+        example: 90
+        type: integer
+      name:
+        example: 浏览器扩展
+        type: string
+      password:
+        type: string
+      scopes:
+        example:
+        - feed:read
+        - readlater:write
+        items:
+          type: string
+        type: array
+    required:
+    - expires_in_days
+    - name
+    - password
+    - scopes
+    type: object
   handlers.CreateRevisionInput:
     properties:
       base_revision:
@@ -5257,6 +5303,25 @@ definitions:
     properties:
       data:
         $ref: '#/definitions/model.PersonLocation'
+    type: object
+  handlers.PersonalAccessTokenCreatedResponse:
+    properties:
+      item:
+        $ref: '#/definitions/authsession.PATItem'
+      token:
+        example: atp_...
+        type: string
+    type: object
+  handlers.PersonalAccessTokenListResponse:
+    properties:
+      available_scopes:
+        items:
+          type: string
+        type: array
+      tokens:
+        items:
+          $ref: '#/definitions/authsession.PATItem'
+        type: array
     type: object
   handlers.PlaceNamePeriodInput:
     properties:
@@ -17396,6 +17461,104 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       summary: 获取 API Token
+      tags:
+      - auth
+  /api/v1/auth/tokens:
+    get:
+      description: 只接受网页登录会话。返回令牌名称、前缀、权限、创建时间、最近使用时间与过期时间，不返回令牌值。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.PersonalAccessTokenListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - CookieAuth: []
+      summary: 列出访问令牌
+      tags:
+      - auth
+    post:
+      consumes:
+      - application/json
+      description: 只接受网页登录会话（需要 CSRF），并要求重新输入密码。有效期只能是 30、90 或 365 天；每个用户最多 10 个有效令牌。响应中的
+        token 只返回这一次。
+      parameters:
+      - description: 令牌信息
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreatePersonalAccessTokenInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.PersonalAccessTokenCreatedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - CookieAuth: []
+      summary: 创建访问令牌
+      tags:
+      - auth
+  /api/v1/auth/tokens/{id}:
+    delete:
+      description: 只接受网页登录会话（需要 CSRF）。撤销后立即失效。
+      parameters:
+      - description: 令牌 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: 成功
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - CookieAuth: []
+      summary: 撤销访问令牌
       tags:
       - auth
   /api/v1/auth/verify-email:

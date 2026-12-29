@@ -12,14 +12,17 @@ import (
 	"time"
 
 	"atoman/internal/model"
+	"atoman/internal/platform/pat"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"gorm.io/gorm"
 )
 
 const (
 	KindWeb                 = "web"
 	KindAPI                 = "api"
+	KindPAT                 = "pat"
 	TTL                     = 30 * 24 * time.Hour
 	MaxActiveSessions       = 10
 	lastActiveWriteInterval = 5 * time.Minute
@@ -75,7 +78,10 @@ func (service *Service) Create(userID uuid.UUID, kind string, metadata ...Metada
 }
 
 func (service *Service) CreateAtVersion(userID uuid.UUID, kind string, authVersion uint, metadata ...Metadata) (Credentials, error) {
-	token, err := randomCredential()
+	if kind == KindPAT {
+		return Credentials{}, errors.New("personal access tokens must be created with CreatePAT")
+	}
+	token, err := randomSessionCredential()
 	if err != nil {
 		return Credentials{}, err
 	}
@@ -98,6 +104,7 @@ func (service *Service) CreateAtVersion(userID uuid.UUID, kind string, authVersi
 		TokenHash:    Hash(token),
 		CSRFHash:     hashOptional(csrfToken),
 		Kind:         kind,
+		Scopes:       pq.StringArray{},
 		UserAgent:    truncate(strings.TrimSpace(meta.UserAgent), 512),
 		IPAddress:    truncate(strings.TrimSpace(meta.IPAddress), 45),
 		IPPrefix:     truncate(strings.TrimSpace(meta.IPPrefix), 64),
@@ -113,9 +120,11 @@ func (service *Service) CreateAtVersion(userID uuid.UUID, kind string, authVersi
 			Update("revoked_at", &now).Error; err != nil {
 			return err
 		}
+		// Personal access tokens neither count toward nor get evicted by the
+		// device session cap.
 		var excess []model.AuthSession
 		if err := tx.Select("id").
-			Where("user_id = ? AND auth_version = ? AND revoked_at IS NULL AND expires_at > ?", userID, authVersion, now).
+			Where("user_id = ? AND auth_version = ? AND revoked_at IS NULL AND expires_at > ? AND kind <> ?", userID, authVersion, now, KindPAT).
 			Order("last_active_at DESC").Order("created_at DESC").Order("id DESC").
 			Offset(MaxActiveSessions).Find(&excess).Error; err != nil {
 			return err
@@ -169,7 +178,8 @@ func (service *Service) AuthenticateWithContext(ctx context.Context, token, kind
 
 func (service *Service) List(userID uuid.UUID, currentToken string) ([]Item, error) {
 	var sessions []model.AuthSession
-	if err := service.db.Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, service.now().UTC()).Order("last_active_at DESC").Find(&sessions).Error; err != nil {
+	// Personal access tokens are managed in their own list.
+	if err := service.db.Where("user_id = ? AND revoked_at IS NULL AND expires_at > ? AND kind <> ?", userID, service.now().UTC(), KindPAT).Order("last_active_at DESC").Find(&sessions).Error; err != nil {
 		return nil, err
 	}
 	currentHash := Hash(currentToken)
@@ -234,15 +244,18 @@ func (service *Service) RevokeUser(userID uuid.UUID) error {
 		Update("revoked_at", &now).Error
 }
 
+// RevokeUserExcept signs out every other device session. Personal access
+// tokens at the user's current auth_version are kept; tokens issued before an
+// auth_version change (password or email change) are revoked with the rest.
 func (service *Service) RevokeUserExcept(userID, keepSessionID uuid.UUID) error {
 	now := service.now().UTC()
-	if err := service.db.Model(&model.AuthSession{}).
-		Where("user_id = ? AND id <> ? AND revoked_at IS NULL", userID, keepSessionID).
-		Update("revoked_at", &now).Error; err != nil {
-		return err
-	}
 	var user model.User
 	if err := service.db.Select("auth_version").First(&user, "uuid = ?", userID).Error; err != nil {
+		return err
+	}
+	if err := service.db.Model(&model.AuthSession{}).
+		Where("user_id = ? AND id <> ? AND revoked_at IS NULL AND (kind <> ? OR auth_version <> ?)", userID, keepSessionID, KindPAT, user.AuthVersion).
+		Update("revoked_at", &now).Error; err != nil {
 		return err
 	}
 	return service.db.Model(&model.AuthSession{}).
@@ -270,6 +283,17 @@ func (service *Service) RotateCSRF(sessionID uuid.UUID) (string, error) {
 func Hash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// randomSessionCredential never returns a value that would be routed as a
+// personal access token.
+func randomSessionCredential() (string, error) {
+	for {
+		token, err := randomCredential()
+		if err != nil || !pat.IsToken(token) {
+			return token, err
+		}
+	}
 }
 
 func randomCredential() (string, error) {

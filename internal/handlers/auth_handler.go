@@ -209,6 +209,7 @@ func SetupAuthRoutes(router *gin.Engine, db *gorm.DB, emailService *service.Emai
 		auth.POST("/password-reset/send-code", middleware.TrustedOriginMiddleware(), PasswordResetSendCodeHandler(db, emailService))
 		auth.POST("/password-reset", middleware.TrustedOriginMiddleware(), PasswordResetHandler(db))
 	}
+	setupPersonalAccessTokenRoutes(auth, db)
 	RegisterOAuthRoutes(auth, service.NewOAuthService(db, configuredOAuthRegistry()), configuredOAuthFrontendURL())
 }
 

@@ -5749,6 +5749,159 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/auth/tokens": {
+            "get": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "只接受网页登录会话。返回令牌名称、前缀、权限、创建时间、最近使用时间与过期时间，不返回令牌值。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "列出访问令牌",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.PersonalAccessTokenListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "只接受网页登录会话（需要 CSRF），并要求重新输入密码。有效期只能是 30、90 或 365 天；每个用户最多 10 个有效令牌。响应中的 token 只返回这一次。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "创建访问令牌",
+                "parameters": [
+                    {
+                        "description": "令牌信息",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreatePersonalAccessTokenInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.PersonalAccessTokenCreatedResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/auth/tokens/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "只接受网页登录会话（需要 CSRF）。撤销后立即失效。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "撤销访问令牌",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "令牌 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "成功"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/auth/verify-email": {
             "post": {
                 "description": "校验邮箱与验证码是否匹配。",
@@ -45440,6 +45593,35 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "authsession.PATItem": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_used_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "token_prefix": {
+                    "type": "string"
+                }
+            }
+        },
         "blog.BlogBookmarkDTO": {
             "type": "object",
             "properties": {
@@ -52308,6 +52490,43 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.CreatePersonalAccessTokenInput": {
+            "type": "object",
+            "required": [
+                "expires_in_days",
+                "name",
+                "password",
+                "scopes"
+            ],
+            "properties": {
+                "expires_in_days": {
+                    "type": "integer",
+                    "enum": [
+                        30,
+                        90,
+                        365
+                    ],
+                    "example": 90
+                },
+                "name": {
+                    "type": "string",
+                    "example": "浏览器扩展"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "feed:read",
+                        "readlater:write"
+                    ]
+                }
+            }
+        },
         "handlers.CreateRevisionInput": {
             "type": "object",
             "required": [
@@ -53402,6 +53621,35 @@ const docTemplate = `{
             "properties": {
                 "data": {
                     "$ref": "#/definitions/model.PersonLocation"
+                }
+            }
+        },
+        "handlers.PersonalAccessTokenCreatedResponse": {
+            "type": "object",
+            "properties": {
+                "item": {
+                    "$ref": "#/definitions/authsession.PATItem"
+                },
+                "token": {
+                    "type": "string",
+                    "example": "atp_..."
+                }
+            }
+        },
+        "handlers.PersonalAccessTokenListResponse": {
+            "type": "object",
+            "properties": {
+                "available_scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tokens": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/authsession.PATItem"
+                    }
                 }
             }
         },

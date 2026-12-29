@@ -1,6 +1,6 @@
 # 公共 API：个人访问令牌（PAT）设计
 
-状态：设计，未实现。对应长期计划决策 D10（公共 API 的 scope 与限流）。
+状态：后端已实现（第 3.1–3.8 节，见文末“实现说明”）；前端设置页未做。对应长期计划决策 D10（公共 API 的 scope 与限流）。
 编写日期：2026-12-28。基于 `origin/main` `1aed5fa2` 的代码现状。
 
 ## 1. 目标与非目标
@@ -118,3 +118,17 @@ Redis 不可用时回退本地窗口，多实例下实际额度会放大，这�
 1. 有效期上限是否接受 365 天。
 2. 创建令牌时是否要求重输密码（建议要）。
 3. 是否允许 PAT 读取私有内容（目前 scope 里没有，建议保持）。
+
+## 7. 实现说明（2026-12-29）
+
+用户决定：有效期上限 365 天（只能选 30 / 90 / 365）；创建令牌必须重输密码；不提供读取私有内容的 scope。
+
+- 路由表：`internal/platform/pat/scopes.go`。`clip:write`、`clip:read` 已在 scope 清单中可授予，但对应接口尚未实现，因此不在路由表里。
+- 默认拒绝有两层：`middleware.PATRouteGuard()`（在 `RegisterV1RoutesWithNotifications` 里全局挂载，查库前按 `c.FullPath()` 拒绝，覆盖没有鉴权中间件的公开路由和 404）；`AuthMiddleware` / `StableAuthMiddleware` / `OptionalAuthMiddleware` 解析出 `KindPAT` 后再查表、校验 scope、限流。限流每个请求只计一次。
+- `internal/app/pat_routes_test.go` 遍历路由器全部路由（在有、无全局 `OptionalAuthMiddleware` 两种配置下），断言不在表内的路由对带全部 scope 的令牌返回 403 `pat.route_not_allowed`，表内条目都真实存在，且表内不含 `/admin`。
+- `token_prefix` 存 `atp_` 加随后 6 位（共 10 个字符），便于直接展示。
+- 新令牌的 `last_active_at` 置为 1970-01-01，接口返回 `last_used_at: null` 表示从未使用。
+- `RevokeUserExcept` 保留当前 `auth_version` 的令牌，撤销旧版本令牌。现有调用方（改密码、设密码、改邮箱）都会先递增 `auth_version`，所以这些操作仍撤销全部令牌。
+- 普通会话令牌生成时跳过以 `atp_` 开头的随机值，避免被误路由为 PAT。
+- 管理接口错误：非网页会话 403 `pat.web_session_required`；密码错误 401 `auth.password_mismatch`；未设密码 400 `auth.password_not_set`；超过 10 个 409 `pat.limit_reached`；创建尝试每用户 15 分钟 10 次。
+- 审计：`pat.create`、`pat.revoke`、`pat.scope_denied`（每令牌每小时最多一条，涵盖 scope 不足与路由不允许）。`pat.expire` 不写。
