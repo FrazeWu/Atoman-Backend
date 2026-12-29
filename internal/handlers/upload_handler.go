@@ -213,7 +213,6 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			Key:         aws.String(key),
 			Body:        uploadBody,
 			ContentType: aws.String(contentType),
-			ACL:         aws.String("public-read"),
 		}
 		if purpose != "user.avatar" {
 			putInput.CacheControl = aws.String(storage.ImmutableCacheControl)
@@ -462,7 +461,6 @@ func copyS3Object(client *s3.S3, bucket, sourceKey, destinationKey string) error
 		Bucket:     aws.String(bucket),
 		CopySource: aws.String(copySource),
 		Key:        aws.String(destinationKey),
-		ACL:        aws.String("public-read"),
 	})
 	return err
 }

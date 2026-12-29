@@ -102,20 +102,12 @@ func InitS3Client() (*s3.S3, error) {
 func ValidateS3Connection(s3Client *s3.S3) error {
 	bucket := os.Getenv("S3_BUCKET")
 
-	// Test bucket access
+	// Test bucket access; bucket provisioning belongs to infrastructure/setup, not runtime startup.
 	_, err := s3Client.HeadBucket(&s3.HeadBucketInput{
 		Bucket: aws.String(bucket),
 	})
 	if err != nil {
-		log.Printf("Bucket %s not found or inaccessible, attempting to create it (err: %v)", bucket, err)
-		_, createErr := s3Client.CreateBucket(&s3.CreateBucketInput{
-			Bucket: aws.String(bucket),
-		})
-		if createErr != nil {
-			log.Printf("Failed to create bucket %s: %v", bucket, createErr)
-			return createErr
-		}
-		log.Printf("Successfully created bucket: %s", bucket)
+		return fmt.Errorf("validate S3 bucket %q: %w", bucket, err)
 	}
 
 	log.Printf("S3 connection validated successfully for bucket: %s", bucket)
@@ -300,7 +292,6 @@ func UploadLocalFileToS3(s3Client *s3.S3, localPath string) (string, error) {
 		Bucket: aws.String(bucket),
 		Key:    aws.String(s3Key),
 		Body:   file,
-		ACL:    aws.String("public-read"),
 	})
 	if err != nil {
 		return "", err

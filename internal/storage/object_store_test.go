@@ -28,7 +28,7 @@ func TestObjectStoreHelpersBuildRequests(t *testing.T) {
 	if err := PutPublicObject(store, "bucket", "key", "video/mp4", bytes.NewReader([]byte("body"))); err != nil {
 		t.Fatalf("put object: %v", err)
 	}
-	if aws.StringValue(store.put.Bucket) != "bucket" || aws.StringValue(store.put.Key) != "key" || aws.StringValue(store.put.ACL) != "public-read" {
+	if aws.StringValue(store.put.Bucket) != "bucket" || aws.StringValue(store.put.Key) != "key" || aws.StringValue(store.put.ACL) != "" {
 		t.Fatalf("unexpected put request: %#v", store.put)
 	}
 	if err := DeleteObject(store, "bucket", "key"); err != nil {

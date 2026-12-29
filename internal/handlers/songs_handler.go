@@ -370,7 +370,6 @@ func CreateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 					Bucket: aws.String(os.Getenv("S3_BUCKET")),
 					Key:    aws.String(key),
 					Body:   file,
-					ACL:    aws.String("public-read"),
 				})
 				if err != nil {
 					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload file to S3"})
@@ -424,7 +423,6 @@ func CreateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 						Bucket: aws.String(os.Getenv("S3_BUCKET")),
 						Key:    aws.String(coverKey),
 						Body:   coverFile,
-						ACL:    aws.String("public-read"),
 					})
 					if err != nil {
 						c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload cover to S3"})
@@ -682,7 +680,6 @@ func UpdateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 					Bucket: aws.String(os.Getenv("S3_BUCKET")),
 					Key:    aws.String(coverKey),
 					Body:   coverFile,
-					ACL:    aws.String("public-read"),
 				})
 				if err != nil {
 					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload cover to S3"})

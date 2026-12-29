@@ -188,7 +188,6 @@ func CreateAlbumHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 					Bucket: aws.String(os.Getenv("S3_BUCKET")),
 					Key:    aws.String(coverKey),
 					Body:   coverFile,
-					ACL:    aws.String("public-read"),
 				})
 				if err != nil {
 					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload cover to S3"})

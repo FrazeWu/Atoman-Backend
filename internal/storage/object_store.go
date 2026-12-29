@@ -35,7 +35,6 @@ func putPublicObject(store ObjectWriter, bucket, key, contentType, cacheControl 
 		Key:         aws.String(key),
 		Body:        body,
 		ContentType: aws.String(contentType),
-		ACL:         aws.String("public-read"),
 	}
 	if cacheControl != "" {
 		input.CacheControl = aws.String(cacheControl)

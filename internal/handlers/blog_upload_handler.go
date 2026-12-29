@@ -143,7 +143,6 @@ func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			Body:         uploadBody,
 			ContentType:  aws.String(contentType),
 			CacheControl: aws.String(storage.ImmutableCacheControl),
-			ACL:          aws.String("public-read"),
 		})
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload image to storage"})
