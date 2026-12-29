@@ -83,7 +83,7 @@ func BatchSubscribeFeedSources(db *gorm.DB) gin.HandlerFunc {
 		missingIDs := []uuid.UUID{}
 		for _, sourceID := range input.SourceIDs {
 			var source model.FeedSource
-			if db.First(&source, "id = ? AND hidden = ?", sourceID, false).Error != nil {
+			if db.First(&source, "id = ? AND hidden = ? AND source_type NOT IN ?", sourceID, false, model.PrivateSourceTypes()).Error != nil {
 				missingIDs = append(missingIDs, sourceID)
 				continue
 			}

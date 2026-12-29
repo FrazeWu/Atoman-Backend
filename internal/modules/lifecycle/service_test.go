@@ -1393,3 +1393,36 @@ func TestNewsletterItemProgressOnlyForSubscriber(t *testing.T) {
 		t.Fatal("non-subscriber must not read a private item")
 	}
 }
+
+func TestSavedPageProgressOnlyForOwner(t *testing.T) {
+	fixture := newLifecycleFixture(t)
+	testdb.Migrate(t, fixture.db, &model.FeedItem{}, &model.SubscriptionGroup{}, &model.Subscription{})
+	ownerID := fixture.viewer.ID
+	source := model.FeedSource{SourceType: model.SourceTypeSavedPage, SourceID: &ownerID, Provider: "saved_page", Hash: "saved-page-progress", Title: "已保存网页"}
+	if err := fixture.db.Create(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	item := model.FeedItem{FeedSourceID: source.ID, GUID: "saved:1", Title: "网页", Link: "https://93.184.216.34/a", PublishedAt: time.Now(), FetchedAt: time.Now()}
+	if err := fixture.db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.SaveProgress(fixture.viewer, ProgressInput{Module: "feed_item", ContentID: item.ID, Progress: 0.4, Source: "web"}); err != nil {
+		t.Fatalf("owner must save progress on a saved page: %v", err)
+	}
+	if got, err := fixture.service.GetProgress(fixture.viewer, "feed_item", item.ID); err != nil || got == nil || got.Progress != 0.4 {
+		t.Fatalf("GetProgress = %#v, %v", got, err)
+	}
+	// 订阅行不授予已保存网页的访问权。
+	if err := fixture.db.Create(&model.Subscription{UserID: fixture.owner.ID, FeedSourceID: source.ID, Title: "x"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.SaveProgress(fixture.owner, ProgressInput{Module: "feed_item", ContentID: item.ID, Progress: 0.2}); err == nil {
+		t.Fatal("other users must not save progress on someone else's saved page")
+	}
+	if _, err := fixture.service.GetProgress(fixture.owner, "feed_item", item.ID); err == nil {
+		t.Fatal("other users must not read someone else's saved page")
+	}
+	if items, _ := fixture.service.ListContinue(fixture.owner, "feed_item", 10); len(items) != 0 {
+		t.Fatalf("continue list leaks the saved page: %#v", items)
+	}
+}

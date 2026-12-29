@@ -1801,6 +1801,33 @@ definitions:
       reason:
         type: string
     type: object
+  clipping.CreateInput:
+    properties:
+      color:
+        enum:
+        - ""
+        - yellow
+        - green
+        - blue
+        - pink
+        type: string
+      feed_item_id:
+        type: string
+      note:
+        type: string
+      prefix:
+        type: string
+      quote:
+        example: 划线的原文
+        type: string
+      suffix:
+        type: string
+      title:
+        type: string
+      url:
+        example: https://example.com/article
+        type: string
+    type: object
   comment.ActionResponse:
     properties:
       data:
@@ -3263,6 +3290,28 @@ definitions:
       saved:
         example: true
         type: boolean
+    type: object
+  feed.SavedPageInput:
+    properties:
+      title:
+        example: 文章标题
+        type: string
+      url:
+        example: https://example.com/article
+        type: string
+    type: object
+  feed.SavedPageResponse:
+    properties:
+      created:
+        type: boolean
+      feed_item_id:
+        type: string
+      full_text_status:
+        type: string
+      link:
+        type: string
+      title:
+        type: string
     type: object
   feed.SearchSubscriptionsResponse:
     properties:
@@ -9683,6 +9732,33 @@ definitions:
         type: string
       updated_at:
         type: string
+    type: object
+  model.WebClipping:
+    properties:
+      color:
+        type: string
+      created_at:
+        type: string
+      feed_item_id:
+        type: string
+      id:
+        type: string
+      note:
+        type: string
+      page_title:
+        type: string
+      page_url:
+        type: string
+      prefix:
+        type: string
+      quote:
+        type: string
+      suffix:
+        type: string
+      updated_at:
+        type: string
+      version:
+        type: integer
     type: object
   moderation.Action:
     enum:
@@ -22212,6 +22288,121 @@ paths:
       summary: 上报前端错误
       tags:
       - observability
+  /api/v1/clippings:
+    get:
+      description: 只返回当前用户自己的摘录，按创建时间倒序。
+      parameters:
+      - description: 只看某篇文章的摘录
+        in: query
+        name: feed_item_id
+        type: string
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页数量，最多 100
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/model.WebClipping'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 我的摘录
+      tags:
+      - clippings
+    post:
+      consumes:
+      - application/json
+      description: 保存一段划线原文与可选笔记。feed_item_id 与 url 至少填一个；feed_item_id 必须是当前用户能读的条目。原文最多
+        2000 字，前后文各保留 40 字。每人每天最多 500 条。
+      parameters:
+      - description: 摘录内容
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/clipping.CreateInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/model.WebClipping'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 新建摘录
+      tags:
+      - clippings
+  /api/v1/clippings/{id}:
+    delete:
+      parameters:
+      - description: 摘录 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 删除摘录
+      tags:
+      - clippings
   /api/v1/comments/{comment_id}:
     delete:
       responses:
@@ -25497,6 +25688,48 @@ paths:
           schema:
             $ref: '#/definitions/feed.ErrorResponse'
       summary: Public external RSS articles, recent and deduplicated
+      tags:
+      - feed
+  /api/v1/feed/saved-pages:
+    post:
+      consumes:
+      - application/json
+      description: 把任意 http/https 网页保存为当前用户私有的条目，后台抓取正文，并加入稍后阅读。同一网页（规范化地址相同）重复保存返回原条目。仅本人可见。每人每天最多
+        200 次。
+      parameters:
+      - description: 网页地址与可选标题
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/feed.SavedPageInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 网页已保存过
+          schema:
+            $ref: '#/definitions/feed.SavedPageResponse'
+        "201":
+          description: 新保存
+          schema:
+            $ref: '#/definitions/feed.SavedPageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 保存网页到稍后阅读
       tags:
       - feed
   /api/v1/feed/search:

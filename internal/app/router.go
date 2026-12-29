@@ -11,6 +11,7 @@ import (
 	"atoman/internal/middleware"
 	"atoman/internal/modules/blog"
 	"atoman/internal/modules/books"
+	"atoman/internal/modules/clipping"
 	"atoman/internal/modules/comment"
 	"atoman/internal/modules/debate"
 	"atoman/internal/modules/debate_voting"
@@ -157,6 +158,7 @@ func RegisterV1RoutesWithNotifications(
 	shortnote.RegisterRoutes(group.Group("/short-notes"), shortnote.NewService(db, refService))
 	feed.RegisterRoutes(group.Group("/feed"), feedService)
 	newsletter.RegisterRoutes(group.Group("/feed/newsletter"), db)
+	clipping.RegisterRoutes(group.Group("/clippings"), clipping.NewService(db))
 	feed.RegisterPublicRSSRoutes(group.Group("/rss"), db)
 	notificationService := notification.NewService(db)
 	notificationService.SetNotificationPublisher(combinedPublish)

@@ -1064,14 +1064,21 @@ func (s *Service) resolveProgressContent(user authctx.CurrentUser, module string
 	if !kind.IsPrivate() || user.ID == uuid.Nil {
 		return contentSummary{}, apperr.NotFound("lifecycle.content_not_found", "Content not found")
 	}
-	var subscribed int64
-	if err := s.db.Model(&model.Subscription{}).
-		Where("user_id = ? AND feed_source_id = ?", user.ID, item.FeedSourceID).
-		Count(&subscribed).Error; err != nil {
-		return contentSummary{}, err
-	}
-	if subscribed == 0 {
-		return contentSummary{}, apperr.NotFound("lifecycle.content_not_found", "Content not found")
+	if kind == model.SourceTypeSavedPage {
+		// 已保存网页只属于来源的所有者，订阅关系不授予访问。
+		if item.FeedSource.SourceID == nil || *item.FeedSource.SourceID != user.ID {
+			return contentSummary{}, apperr.NotFound("lifecycle.content_not_found", "Content not found")
+		}
+	} else {
+		var subscribed int64
+		if err := s.db.Model(&model.Subscription{}).
+			Where("user_id = ? AND feed_source_id = ?", user.ID, item.FeedSourceID).
+			Count(&subscribed).Error; err != nil {
+			return contentSummary{}, err
+		}
+		if subscribed == 0 {
+			return contentSummary{}, apperr.NotFound("lifecycle.content_not_found", "Content not found")
+		}
 	}
 	summary.Visibility = "private"
 	summary.OwnerID = user.ID

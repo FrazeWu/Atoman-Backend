@@ -13295,6 +13295,190 @@
                 }
             }
         },
+        "/api/v1/clippings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "只返回当前用户自己的摘录，按创建时间倒序。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "clippings"
+                ],
+                "summary": "我的摘录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "只看某篇文章的摘录",
+                        "name": "feed_item_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页数量，最多 100",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/model.WebClipping"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "保存一段划线原文与可选笔记。feed_item_id 与 url 至少填一个；feed_item_id 必须是当前用户能读的条目。原文最多 2000 字，前后文各保留 40 字。每人每天最多 500 条。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "clippings"
+                ],
+                "summary": "新建摘录",
+                "parameters": [
+                    {
+                        "description": "摘录内容",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/clipping.CreateInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/model.WebClipping"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/clippings/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "clippings"
+                ],
+                "summary": "删除摘录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "摘录 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/comments/{comment_id}": {
             "delete": {
                 "tags": [
@@ -18451,6 +18635,72 @@
                         "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/feed.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/feed/saved-pages": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "把任意 http/https 网页保存为当前用户私有的条目，后台抓取正文，并加入稍后阅读。同一网页（规范化地址相同）重复保存返回原条目。仅本人可见。每人每天最多 200 次。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "feed"
+                ],
+                "summary": "保存网页到稍后阅读",
+                "parameters": [
+                    {
+                        "description": "网页地址与可选标题",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/feed.SavedPageInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "网页已保存过",
+                        "schema": {
+                            "$ref": "#/definitions/feed.SavedPageResponse"
+                        }
+                    },
+                    "201": {
+                        "description": "新保存",
+                        "schema": {
+                            "$ref": "#/definitions/feed.SavedPageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -48348,6 +48598,44 @@
                 }
             }
         },
+        "clipping.CreateInput": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string",
+                    "enum": [
+                        "",
+                        "yellow",
+                        "green",
+                        "blue",
+                        "pink"
+                    ]
+                },
+                "feed_item_id": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "quote": {
+                    "type": "string",
+                    "example": "划线的原文"
+                },
+                "suffix": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://example.com/article"
+                }
+            }
+        },
         "comment.ActionResponse": {
             "type": "object",
             "properties": {
@@ -50573,6 +50861,39 @@
                 "saved": {
                     "type": "boolean",
                     "example": true
+                }
+            }
+        },
+        "feed.SavedPageInput": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "example": "文章标题"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://example.com/article"
+                }
+            }
+        },
+        "feed.SavedPageResponse": {
+            "type": "object",
+            "properties": {
+                "created": {
+                    "type": "boolean"
+                },
+                "feed_item_id": {
+                    "type": "string"
+                },
+                "full_text_status": {
+                    "type": "string"
+                },
+                "link": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
                 }
             }
         },
@@ -60168,6 +60489,47 @@
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "model.WebClipping": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "feed_item_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "page_title": {
+                    "type": "string"
+                },
+                "page_url": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "quote": {
+                    "type": "string"
+                },
+                "suffix": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
                 }
             }
         },

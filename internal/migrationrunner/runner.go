@@ -521,7 +521,7 @@ func MigrateSchema(db *gorm.DB) error {
 		&model.UserBookImport{}, &model.UserBookAsset{}, &model.UserBookReadingState{}, &model.UserBookShelf{},
 		&model.BookPublicationRequest{}, &model.BookRightsDeclaration{}, &model.PublishedBookAsset{}, &model.BookRating{}, &model.BookReview{}, &model.BookPostLink{},
 		&model.FeedSource{}, &model.OnboardingFeedRecommendation{}, &model.Subscription{},
-		&model.FeedSubscriptionRule{}, &model.FeedPreference{}, &model.SubscriptionGroup{}, &model.SubscriptionHubGroup{}, &model.SubscriptionHubMembership{}, &model.FeedItem{}, &model.FeedItemRating{}, &model.FeedItemSummary{}, &model.NewsletterInbox{}, &model.NewsletterSender{},
+		&model.FeedSubscriptionRule{}, &model.FeedPreference{}, &model.SubscriptionGroup{}, &model.SubscriptionHubGroup{}, &model.SubscriptionHubMembership{}, &model.FeedItem{}, &model.FeedItemRating{}, &model.FeedItemSummary{}, &model.NewsletterInbox{}, &model.NewsletterSender{}, &model.WebClipping{},
 		&model.FeedSourceDiagnostic{}, &model.FeedContentFeedback{},
 		&model.FeedItemRead{}, &model.FeedStarGroup{}, &model.FeedItemStar{}, &model.ReadingListItem{},
 		&model.SourceReadEvent{}, &model.Notification{}, &model.NotificationPreference{}, &model.NotificationMute{}, &model.PushSubscription{}, &model.NotificationDigestPreference{}, &model.NotificationDigestRun{}, &model.Revision{}, &model.EditConflict{},

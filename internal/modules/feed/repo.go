@@ -90,7 +90,7 @@ func (r *Repo) GetPublicExternalFeedSource(feedSourceID uuid.UUID) (model.FeedSo
 }
 
 func (r *Repo) ListVisibleFeedSources(query FeedQuery) ([]model.FeedSource, error) {
-	db := r.db.Model(&model.FeedSource{}).Where("hidden = ?", false)
+	db := r.db.Model(&model.FeedSource{}).Where("hidden = ? AND source_type NOT IN ?", false, model.PrivateSourceTypes())
 	if query.SourceType != "" {
 		db = db.Where("source_type = ?", query.SourceType)
 	}
@@ -589,7 +589,7 @@ func (r *Repo) buildFeedItemsBySourceIDQuery(feedSourceID uuid.UUID, query FeedQ
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
 		Where("feed_items.feed_source_id = ?", feedSourceID).
 		Where("feed_sources.hidden = ?", false).
-		Where("feed_sources.source_type <> ?", model.SourceTypeNewsletter)
+		Where("feed_sources.source_type NOT IN ?", model.PrivateSourceTypes())
 	return applyRecommendationSearchFilter(db, []string{
 		"feed_items.title", "feed_items.summary", "feed_items.author",
 	}, query.Search)
@@ -874,7 +874,7 @@ func (r *Repo) ListRecommendationArticleFeedItems(includeText bool, category str
 		Select(columns).
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
 		Where("feed_sources.hidden = ?", false).
-		Where("feed_sources.source_type <> ?", model.SourceTypeNewsletter).
+		Where("feed_sources.source_type NOT IN ?", model.PrivateSourceTypes()).
 		Where("feed_items.deleted_at IS NULL").
 		Where("feed_items.published_at >= ?", publishedAfter).
 		Where(recommendationFeedItemQualityPredicate(), recommendationFeedReaderQualityThreshold, recommendationFeedFallbackWordCount, recommendationFeedFallbackSummaryLength)
@@ -1131,7 +1131,7 @@ func (r *Repo) buildExploreFeedItemsQuery(query FeedQuery) *gorm.DB {
 	db := r.db.Model(&model.FeedItem{}).
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
 		Where("feed_sources.hidden = ?", false).
-		Where("feed_sources.source_type <> ?", model.SourceTypeNewsletter)
+		Where("feed_sources.source_type NOT IN ?", model.PrivateSourceTypes())
 	if query.SourceType != "" {
 		db = db.Where("feed_sources.source_type = ?", query.SourceType)
 	}
@@ -1217,7 +1217,7 @@ func (r *Repo) countExploreFeedItemsSearch(search string) (int64, error) {
 			FROM feed_items
 			JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id
 			WHERE feed_sources.hidden = false
-			  AND feed_sources.source_type <> 'newsletter'
+			  AND feed_sources.source_type NOT IN ?
 			  AND feed_sources.deleted_at IS NULL
 			  AND feed_items.deleted_at IS NULL
 			  AND (LOWER(feed_items.title) LIKE ? ESCAPE '\' OR LOWER(feed_items.summary) LIKE ? ESCAPE '\')
@@ -1226,11 +1226,11 @@ func (r *Repo) countExploreFeedItemsSearch(search string) (int64, error) {
 			FROM feed_items
 			JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id
 			WHERE feed_sources.hidden = false
-			  AND feed_sources.source_type <> 'newsletter'
+			  AND feed_sources.source_type NOT IN ?
 			  AND feed_sources.deleted_at IS NULL
 			  AND feed_items.deleted_at IS NULL
 			  AND (LOWER(feed_sources.title) LIKE ? ESCAPE '\' OR LOWER(feed_sources.rss_url) LIKE ? ESCAPE '\')
-		) AS matched_feed_items`, pattern, pattern, pattern, pattern).Scan(&count).Error
+		) AS matched_feed_items`, model.PrivateSourceTypes(), pattern, pattern, model.PrivateSourceTypes(), pattern, pattern).Scan(&count).Error
 	return count, err
 }
 

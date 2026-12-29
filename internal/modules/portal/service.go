@@ -487,7 +487,7 @@ func (s *Service) hotFeedItems(limit int) ([]HotItem, error) {
 	}
 	var items []model.FeedItem
 	err := s.db.Preload("FeedSource").
-		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ? AND feed_sources.source_type <> ?", false, model.SourceTypeNewsletter).
+		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ? AND feed_sources.source_type NOT IN ?", false, model.PrivateSourceTypes()).
 		Order("feed_items.published_at DESC").
 		Limit(fetchLimit).
 		Find(&items).Error

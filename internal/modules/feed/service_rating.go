@@ -85,7 +85,7 @@ func (s *Service) ensureRateableFeedItem(itemID uuid.UUID) error {
 	var count int64
 	if err := s.db.Model(&model.FeedItem{}).
 		Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id").
-		Where("feed_items.id = ? AND feed_sources.hidden = ? AND feed_sources.deleted_at IS NULL AND feed_sources.source_type <> ?", itemID, false, model.SourceTypeNewsletter).
+		Where("feed_items.id = ? AND feed_sources.hidden = ? AND feed_sources.deleted_at IS NULL AND feed_sources.source_type NOT IN ?", itemID, false, model.PrivateSourceTypes()).
 		Count(&count).Error; err != nil {
 		return err
 	}

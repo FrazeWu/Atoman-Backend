@@ -152,13 +152,13 @@ func (r *Registry) Resolve(viewer Viewer, targetType string, id uuid.UUID) (Targ
 		return t, nil
 	case "feed":
 		var row model.FeedSource
-		if err := r.db.Where("hidden = ?", false).First(&row, "id = ?", id).Error; err != nil {
+		if err := r.db.Where("hidden = ? AND source_type NOT IN ?", false, model.PrivateSourceTypes()).First(&row, "id = ?", id).Error; err != nil {
 			return Target{}, targetError(err)
 		}
 		return target(targetType, row.ID, row.Title, "feed", "/?source_id="+row.ID.String()), nil
 	case "article":
 		var row model.FeedItem
-		if err := r.db.Preload("FeedSource").Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ?", false).First(&row, "feed_items.id = ?", id).Error; err != nil {
+		if err := r.db.Preload("FeedSource").Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ? AND feed_sources.source_type NOT IN ?", false, model.PrivateSourceTypes()).First(&row, "feed_items.id = ?", id).Error; err != nil {
 			return Target{}, targetError(err)
 		}
 		t := target(targetType, row.ID, row.Title, "feed", "/item/"+row.ID.String())
@@ -431,11 +431,11 @@ func (r *Registry) searchResourceTargets(viewer Viewer, targetType, search strin
 			Select("debates.id, debates.title AS label")
 	case "feed":
 		query = r.db.Model(&model.FeedSource{}).
-			Where("feed_sources.hidden = ? AND LOWER(feed_sources.title) LIKE ? ESCAPE '\\'", false, like).
+			Where("feed_sources.hidden = ? AND feed_sources.source_type NOT IN ? AND LOWER(feed_sources.title) LIKE ? ESCAPE '\\'", false, model.PrivateSourceTypes(), like).
 			Select("feed_sources.id, feed_sources.title AS label")
 	case "article":
 		query = r.db.Model(&model.FeedItem{}).
-			Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ?", false).
+			Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ? AND feed_sources.source_type NOT IN ?", false, model.PrivateSourceTypes()).
 			Where("LOWER(feed_items.title) LIKE ? ESCAPE '\\'", like).
 			Select("feed_items.id, feed_items.title AS label")
 	case "artist":
@@ -720,9 +720,9 @@ func (r *Registry) searchResourceIDs(viewer Viewer, targetType, search string, l
 	case "debate":
 		query = r.db.Model(&model.Debate{}).Where("LOWER(title) LIKE ? ESCAPE '\\'", like)
 	case "feed":
-		query = r.db.Model(&model.FeedSource{}).Where("hidden = ? AND LOWER(title) LIKE ? ESCAPE '\\'", false, like)
+		query = r.db.Model(&model.FeedSource{}).Where("hidden = ? AND source_type NOT IN ? AND LOWER(title) LIKE ? ESCAPE '\\'", false, model.PrivateSourceTypes(), like)
 	case "article":
-		query = r.db.Model(&model.FeedItem{}).Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ?", false).Where("LOWER(feed_items.title) LIKE ? ESCAPE '\\'", like)
+		query = r.db.Model(&model.FeedItem{}).Joins("JOIN feed_sources ON feed_sources.id = feed_items.feed_source_id AND feed_sources.deleted_at IS NULL AND feed_sources.hidden = ? AND feed_sources.source_type NOT IN ?", false, model.PrivateSourceTypes()).Where("LOWER(feed_items.title) LIKE ? ESCAPE '\\'", like)
 		idColumn = "feed_items.id"
 		createdAtColumn = "feed_items.created_at"
 	case "artist":

@@ -12,13 +12,15 @@ import (
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
 	"atoman/internal/platform/httpx"
+	"atoman/internal/platform/ratelimit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 type Handler struct {
-	service *Service
+	service          *Service
+	savedPageLimiter *ratelimit.Limiter
 }
 
 type ReadingListInput struct {
@@ -36,7 +38,7 @@ type FeedItemRatingInput struct {
 }
 
 func RegisterRoutes(group *gin.RouterGroup, service *Service) {
-	h := &Handler{service: service}
+	h := &Handler{service: service, savedPageLimiter: ratelimit.NewFromEnv()}
 	group.GET("/timeline", middleware.OptionalAuthMiddleware(), h.getSubscribedFeed)
 	group.GET("/explore", middleware.OptionalAuthMiddleware(), h.getExploreFeed)
 	// RSS-only recent/deduplicated: separate from mixed-content Explore.
@@ -75,6 +77,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 		protected.GET("/reading-list", h.listReadingList)
 		protected.POST("/reading-list", h.toggleReadingList)
 		protected.DELETE("/reading-list/:target_type/:id", h.removeReadingListItem)
+		protected.POST("/saved-pages", h.savePage)
 		protected.POST("/discover", DiscoverFeedCandidates())
 		protected.POST("/sources/create-from-provider", CreateSubscriptionFromProvider(service.db))
 		protected.GET("/subscriptions", GetSubscriptions(service.db))
@@ -811,6 +814,50 @@ func (h *Handler) toggleReadingList(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, http.StatusOK, gin.H{"saved": saved})
+}
+
+// savePage godoc
+// @Summary 保存网页到稍后阅读
+// @Description 把任意 http/https 网页保存为当前用户私有的条目，后台抓取正文，并加入稍后阅读。同一网页（规范化地址相同）重复保存返回原条目。仅本人可见。每人每天最多 200 次。
+// @Tags feed
+// @Accept json
+// @Produce json
+// @Param input body SavedPageInput true "网页地址与可选标题"
+// @Success 200 {object} SavedPageResponse "网页已保存过"
+// @Success 201 {object} SavedPageResponse "新保存"
+// @Failure 400 {object} handlers.ErrorResponse
+// @Failure 401 {object} handlers.ErrorResponse
+// @Failure 429 {object} handlers.ErrorResponse
+// @Security BearerAuth
+// @Security CookieAuth
+// @Router /api/v1/feed/saved-pages [post]
+func (h *Handler) savePage(c *gin.Context) {
+	user, ok := authctx.Current(c)
+	if !ok {
+		httpx.Error(c, apperr.Unauthorized("Login required"))
+		return
+	}
+	var req SavedPageInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Error(c, apperr.BadRequest("validation.invalid_request", "请求格式不正确"))
+		return
+	}
+	if h.savedPageLimiter != nil {
+		if allowed, _ := h.savedPageLimiter.Allow("feed-saved-page:"+user.ID.String(), savedPageDailyLimit, 24*time.Hour); !allowed {
+			httpx.Error(c, savedPageLimitError())
+			return
+		}
+	}
+	result, err := h.service.SavePage(user, req)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	status := http.StatusOK
+	if result.Created {
+		status = http.StatusCreated
+	}
+	httpx.OK(c, status, result)
 }
 
 // removeReadingListItem godoc

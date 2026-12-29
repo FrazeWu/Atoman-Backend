@@ -299,6 +299,11 @@ func (s *Service) ToggleStar(user authctx.CurrentUser, feedItemID uuid.UUID) (bo
 	if err := s.ensureFeedItemExists(feedItemID); err != nil {
 		return false, err
 	}
+	if blocked, err := privateItemBlocked(s.db, feedItemID, user.ID); err != nil {
+		return false, err
+	} else if blocked {
+		return false, apperr.NotFound("feed.feed_item_not_found", "Feed item not found")
+	}
 	_, err := s.repo.FindStar(user.ID, feedItemID)
 	if err == nil {
 		return false, s.repo.DeleteStar(user.ID, feedItemID)
@@ -335,6 +340,18 @@ func (s *Service) ToggleReadingList(user authctx.CurrentUser, targetType string,
 		return false, err
 	}
 	return true, nil
+}
+
+// AddToReadingList 把目标加入稍后阅读；已在列表里时保持不变，重复调用不会移除。
+func (s *Service) AddToReadingList(user authctx.CurrentUser, targetType string, targetID uuid.UUID) error {
+	if user.ID == uuid.Nil {
+		return apperr.Unauthorized("Login required")
+	}
+	if err := s.ensureReadingListTarget(user, targetType, targetID); err != nil {
+		return err
+	}
+	item := model.ReadingListItem{UserID: user.ID, TargetType: targetType, TargetID: targetID, CreatedAt: time.Now()}
+	return s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&item).Error
 }
 
 func (s *Service) ensureReadingListTarget(user authctx.CurrentUser, targetType string, targetID uuid.UUID) error {

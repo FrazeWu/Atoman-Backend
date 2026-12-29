@@ -508,7 +508,8 @@ func markFullTextFailure(db *gorm.DB, item *model.FeedItem, source *model.FeedSo
 	source.FullTextLastFailureAt = &now
 	source.FullTextLastErrorCode = errorCode
 	source.FullTextLastError = errorMessage
-	if shouldAutoDisableFullTextSource(errorCode, source.FullTextConsecutiveFailureCount) {
+	// 已保存网页的来源装着同一用户的所有网页，一个站点失败不应关掉其他网页的正文抓取。
+	if source.SourceType != model.SourceTypeSavedPage && shouldAutoDisableFullTextSource(errorCode, source.FullTextConsecutiveFailureCount) {
 		source.FullTextEnabled = false
 	}
 

@@ -99,3 +99,61 @@ func TestClaimFullTextBatchFillsCapacityFromLeasedSource(t *testing.T) {
 		}
 	}
 }
+
+func TestClaimFullTextBatchIncludesSavedPagesButNotNewsletters(t *testing.T) {
+	db, err := openFullTextWorkerTestDB(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	owner := uuid.New()
+	saved := model.FeedSource{SourceType: model.SourceTypeSavedPage, SourceID: &owner, Hash: "claim-saved-page", FullTextEnabled: true}
+	letter := model.FeedSource{SourceType: model.SourceTypeNewsletter, Hash: "claim-newsletter", FullTextEnabled: true}
+	if err := db.Create(&saved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&letter).Error; err != nil {
+		t.Fatal(err)
+	}
+	items := []model.FeedItem{
+		{FeedSourceID: saved.ID, GUID: "saved-1", Link: "https://a.example/saved", FullTextStatus: FullTextStatusPending},
+		{FeedSourceID: letter.ID, GUID: "letter-1", Link: "https://a.example/letter", FullTextStatus: FullTextStatusPending},
+	}
+	if err := db.Create(&items).Error; err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := claimFullTextBatch(db, now, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimed) != 1 || claimed[0].item.ID != items[0].ID {
+		t.Fatalf("claimed = %+v, want only the saved page item", claimed)
+	}
+}
+
+func TestSavedPageSourceIsNotAutoDisabledByFailures(t *testing.T) {
+	db, err := openFullTextWorkerTestDB(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	owner := uuid.New()
+	source := model.FeedSource{SourceType: model.SourceTypeSavedPage, SourceID: &owner, Hash: "saved-page-failures", FullTextEnabled: true, FullTextConsecutiveFailureCount: 100}
+	if err := db.Create(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	item := model.FeedItem{FeedSourceID: source.ID, GUID: "saved-fail", Link: "https://a.example/wall", FullTextStatus: FullTextStatusFetching, FullTextAttemptCount: 1}
+	if err := db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := markFullTextFailure(db, &item, &source, FullTextErrorLoginWallDetected, "login wall", now); err != nil {
+		t.Fatal(err)
+	}
+	var got model.FeedSource
+	if err := db.First(&got, "id = ?", source.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !got.FullTextEnabled {
+		t.Fatal("one failing site must not disable full text for every saved page")
+	}
+}
