@@ -396,9 +396,21 @@ func main() {
 
 	s3Client := initializeStorageClient()
 
+	workerDBCfg := app.WorkerDBConfig(cfg.DB)
+	workerDB, err := app.OpenDB(workerDBCfg)
+	if err != nil {
+		fatalLogger.Fatal("Failed to connect worker database pool: ", err)
+	}
+	workerSQLDB, err := workerDB.DB()
+	if err != nil {
+		fatalLogger.Fatal("Failed to access worker database connection pool: ", err)
+	}
+	defer workerSQLDB.Close()
+	log.Printf("Worker database pool connected (max_open=%d, max_idle=%d)", workerDBCfg.MaxOpenConns, workerDBCfg.MaxIdleConns)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	paperApprovalMailDone := papers.StartApprovalMailWorker(ctx, db, emailService)
+	paperApprovalMailDone := papers.StartApprovalMailWorker(ctx, workerDB, emailService)
 	pushSender, pushErr := webpush.NewSenderFromEnv()
 	if pushErr != nil {
 		log.Printf("WARN: Web Push disabled due to invalid configuration: %v", pushErr)
@@ -406,11 +418,11 @@ func main() {
 	} else if pushSender != nil {
 		log.Println("Web Push sender initialized")
 	}
-	pushDispatcher := notification.NewPushDispatcher(ctx, db, pushSender)
-	blogDigestSvc := blog.NewService(db)
+	pushDispatcher := notification.NewPushDispatcher(ctx, workerDB, pushSender)
+	blogDigestSvc := blog.NewService(workerDB)
 	digestDone := notification.StartDigestWorker(
 		ctx,
-		db,
+		workerDB,
 		emailService,
 		func(userID uuid.UUID, period string) (notification.DigestArticlesSummary, error) {
 			digest, err := blogDigestSvc.BlogDigest(userID, period)
@@ -429,13 +441,13 @@ func main() {
 		},
 		os.Getenv("FRONTEND_URL"),
 	)
-	rssCronDone := service.StartRSSCron(ctx, db)
-	fullTextWorkerDone := service.StartFullTextWorker(ctx, db)
-	indexNowWorkerDone := indexnow.StartWorker(ctx, db)
-	lifecycleWorkerDone := lifecycle.StartWorker(ctx, db)
-	reputationWorkerDone := reputation.StartWorker(ctx, db)
-	bookProcessingWorkerDone := books.StartProcessingWorker(ctx, db, s3Client)
-	musicCleanupWorkerDone := storage.StartMusicCleanupWorker(ctx, db, s3Client)
+	rssCronDone := service.StartRSSCron(ctx, workerDB)
+	fullTextWorkerDone := service.StartFullTextWorker(ctx, workerDB)
+	indexNowWorkerDone := indexnow.StartWorker(ctx, workerDB)
+	lifecycleWorkerDone := lifecycle.StartWorker(ctx, workerDB)
+	reputationWorkerDone := reputation.StartWorker(ctx, workerDB)
+	bookProcessingWorkerDone := books.StartProcessingWorker(ctx, workerDB, s3Client)
+	musicCleanupWorkerDone := storage.StartMusicCleanupWorker(ctx, workerDB, s3Client)
 
 	log.Println("Initializing Casbin Enforcer...")
 	if err := middleware.InitCasbin(db); err != nil {
