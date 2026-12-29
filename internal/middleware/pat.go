@@ -49,8 +49,9 @@ func bearerIsPAT(r *http.Request) bool {
 }
 
 // PATRouteGuard rejects personal access tokens on every route that is not in
-// the pat route table, including routes without auth middleware. It runs
-// before any database lookup.
+// the pat route table, including routes without auth middleware. The global
+// OptionalAuthMiddleware already enforces the table through authorizePAT; this
+// guard is a second layer that needs no database lookup.
 func PATRouteGuard() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !bearerIsPAT(c.Request) {

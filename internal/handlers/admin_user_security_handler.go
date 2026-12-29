@@ -123,7 +123,7 @@ func (handler *adminUserHandler) enrichUserSummaries(users []*AdminUserDTO) erro
 	var counts []sessionCount
 	if err := handler.db.Model(&model.AuthSession{}).
 		Select("user_id, COUNT(*) AS active_sessions").
-		Where("user_id IN ? AND revoked_at IS NULL AND expires_at > ?", ids, time.Now().UTC()).
+		Where("user_id IN ? AND kind <> ? AND revoked_at IS NULL AND expires_at > ?", ids, authsession.KindPAT, time.Now().UTC()).
 		Group("user_id").Scan(&counts).Error; err != nil {
 		return err
 	}
