@@ -35,3 +35,13 @@ func (n *NewsletterInbox) BeforeCreate(*gorm.DB) error {
 	}
 	return nil
 }
+
+// NewsletterSender 记录每个 newsletter 来源最近一封邮件里的退订链接（List-Unsubscribe），
+// 供用户自己打开退订。只存 https 链接。
+type NewsletterSender struct {
+	FeedSourceID   uuid.UUID `json:"feed_source_id" gorm:"type:uuid;primaryKey"`
+	UnsubscribeURL string    `json:"unsubscribe_url" gorm:"type:text;not null;default:''"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+func (NewsletterSender) TableName() string { return "newsletter_senders" }

@@ -16,6 +16,7 @@ import (
 	"atoman/internal/platform/ratelimit"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -26,7 +27,15 @@ type Handler struct {
 }
 
 type inboxResponse struct {
-	Address *string `json:"address"`
+	Address *string          `json:"address"`
+	Senders []senderResponse `json:"senders"`
+}
+
+// senderResponse 是用户订阅中的一个 newsletter 来源；unsubscribe_url 为空表示发件方没有提供退订链接。
+type senderResponse struct {
+	SourceID       uuid.UUID `json:"source_id"`
+	Title          string    `json:"title"`
+	UnsubscribeURL string    `json:"unsubscribe_url"`
 }
 
 // RegisterRoutes 注册 newsletter 收件地址接口，group 应为 /api/v1/feed/newsletter。
@@ -62,7 +71,14 @@ func (h *Handler) get(c *gin.Context) {
 		httpx.Error(c, apperr.Internal(err))
 		return
 	}
-	httpx.OK(c, http.StatusOK, toResponse(inbox))
+	senders, err := subscribedSenders(h.db, user.ID)
+	if err != nil {
+		httpx.Error(c, apperr.Internal(err))
+		return
+	}
+	response := toResponse(inbox)
+	response.Senders = senders
+	httpx.OK(c, http.StatusOK, response)
 }
 
 // create godoc
@@ -123,7 +139,20 @@ func (h *Handler) reset(c *gin.Context) {
 
 func toResponse(inbox *model.NewsletterInbox) inboxResponse {
 	if inbox == nil {
-		return inboxResponse{}
+		return inboxResponse{Senders: []senderResponse{}}
 	}
-	return inboxResponse{Address: &inbox.Address}
+	return inboxResponse{Address: &inbox.Address, Senders: []senderResponse{}}
+}
+
+// subscribedSenders 列出用户仍在订阅的 newsletter 来源及其退订链接。
+func subscribedSenders(db *gorm.DB, userID uuid.UUID) ([]senderResponse, error) {
+	senders := []senderResponse{}
+	err := db.Table("subscriptions").
+		Select("feed_sources.id AS source_id, COALESCE(NULLIF(subscriptions.title, ''), feed_sources.title) AS title, COALESCE(newsletter_senders.unsubscribe_url, '') AS unsubscribe_url").
+		Joins("JOIN feed_sources ON feed_sources.id = subscriptions.feed_source_id AND feed_sources.deleted_at IS NULL").
+		Joins("LEFT JOIN newsletter_senders ON newsletter_senders.feed_source_id = feed_sources.id").
+		Where("subscriptions.user_id = ? AND subscriptions.deleted_at IS NULL AND feed_sources.source_type = ?", userID, model.SourceTypeNewsletter).
+		Order("title").
+		Scan(&senders).Error
+	return senders, err
 }

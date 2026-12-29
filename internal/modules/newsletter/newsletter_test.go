@@ -52,7 +52,7 @@ func (f *fakeBox) MarkSeen(_ context.Context, id string) error {
 func newTestDB(t *testing.T) (*gorm.DB, *Service, model.User) {
 	t.Helper()
 	db := testdb.Open(t)
-	testdb.Migrate(t, db, &model.User{}, &model.FeedSource{}, &model.SubscriptionGroup{}, &model.Subscription{}, &model.FeedItem{}, &model.NewsletterInbox{})
+	testdb.Migrate(t, db, &model.User{}, &model.FeedSource{}, &model.SubscriptionGroup{}, &model.Subscription{}, &model.FeedItem{}, &model.NewsletterInbox{}, &model.NewsletterSender{})
 	// 生产库由迁移建立这个唯一索引，条目去重依赖它。
 	if err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_feed_items_source_guid ON feed_items (feed_source_id, guid)`).Error; err != nil {
 		t.Fatal(err)
@@ -240,5 +240,37 @@ func TestSummaryOfTrimsMarkupAndLength(t *testing.T) {
 	got := summaryOf("<p>你好 &amp; 世界</p><p>" + strings.Repeat("长", 400) + "</p>")
 	if !strings.HasPrefix(got, "你好 & 世界 ") || !strings.HasSuffix(got, "…") || strings.Contains(got, "<") {
 		t.Fatalf("unexpected summary %q", got)
+	}
+}
+
+func TestProcessorKeepsHTTPSUnsubscribeLinkAndListsSenders(t *testing.T) {
+	db, svc, user := newTestDB(t)
+	inbox, _ := svc.EnsureInbox(user.UUID)
+	box := newFakeBox()
+	first := message("u1", inbox.Address)
+	first.ListUnsubscribe = []string{"mailto:leave@sender.example", "https://sender.example/unsub?u=1"}
+	box.add(first)
+	// 后一封没有退订头：保留之前的链接。不安全的链接一律忽略。
+	second := message("u2", inbox.Address)
+	second.ListUnsubscribe = []string{"http://sender.example/plain", "javascript:alert(1)", "https://user:pw@sender.example/x"}
+	box.add(second)
+	if _, err := NewProcessor(db, svc, box).RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	senders, err := subscribedSenders(db, user.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(senders) != 1 || senders[0].Title != "周刊" || senders[0].UnsubscribeURL != "https://sender.example/unsub?u=1" {
+		t.Fatalf("senders = %+v", senders)
+	}
+
+	// 退订（软删除订阅）后不再列出。
+	if err := db.Where("user_id = ?", user.UUID).Delete(&model.Subscription{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if senders, _ := subscribedSenders(db, user.UUID); len(senders) != 0 {
+		t.Fatalf("unsubscribed sender still listed: %+v", senders)
 	}
 }

@@ -296,7 +296,7 @@ func (s *Service) SaveProgress(user authctx.CurrentUser, input ProgressInput) (m
 		return model.ContentProgress{}, apperr.Unauthorized("Login required")
 	}
 	input.Module = normalizeModule(input.Module)
-	content, err := s.resolveProgressContent(input.Module, input.ContentID)
+	content, err := s.resolveProgressContent(user, input.Module, input.ContentID)
 	if err != nil {
 		return model.ContentProgress{}, err
 	}
@@ -351,7 +351,7 @@ func (s *Service) ListContinue(user authctx.CurrentUser, module string, limit in
 	}
 	items := make([]ContinueItem, 0, len(rows))
 	for _, row := range rows {
-		content, err := s.resolveProgressContent(module, row.ContentID)
+		content, err := s.resolveProgressContent(user, module, row.ContentID)
 		if err != nil || content.Status != "published" {
 			continue
 		}
@@ -372,7 +372,7 @@ func (s *Service) GetProgress(user authctx.CurrentUser, module string, contentID
 		return nil, apperr.Unauthorized("Login required")
 	}
 	module = normalizeModule(module)
-	content, err := s.resolveProgressContent(module, contentID)
+	content, err := s.resolveProgressContent(user, module, contentID)
 	if err != nil {
 		return nil, err
 	}
@@ -1035,7 +1035,8 @@ func (s *Service) resolveContent(module string, id uuid.UUID) (contentSummary, e
 const moduleFeedItem = "feed_item"
 
 // resolveProgressContent 在 resolveContent 的基础上支持订阅文章；其他调用方不受影响。
-func (s *Service) resolveProgressContent(module string, id uuid.UUID) (contentSummary, error) {
+// 私有来源（newsletter）只对订阅了它的用户可见，记为该用户自己的内容。
+func (s *Service) resolveProgressContent(user authctx.CurrentUser, module string, id uuid.UUID) (contentSummary, error) {
 	if normalizeModule(module) != moduleFeedItem {
 		return s.resolveContent(module, id)
 	}
@@ -1049,14 +1050,32 @@ func (s *Service) resolveProgressContent(module string, id uuid.UUID) (contentSu
 	if err != nil {
 		return contentSummary{}, contentError(err)
 	}
-	// 只记录公开的外部订阅文章。
-	if item.FeedSource == nil || !item.FeedSource.Kind().IsExternal() {
+	if item.FeedSource == nil {
 		return contentSummary{}, apperr.NotFound("lifecycle.content_not_found", "Content not found")
 	}
-	return contentSummary{
+	summary := contentSummary{
 		Module: moduleFeedItem, ContentID: id, Title: item.Title, Path: "/item/" + id.String(),
 		CoverURL: item.ImageURL, Status: "published", Visibility: "public",
-	}, nil
+	}
+	kind := item.FeedSource.Kind()
+	if kind.IsExternal() {
+		return summary, nil
+	}
+	if !kind.IsPrivate() || user.ID == uuid.Nil {
+		return contentSummary{}, apperr.NotFound("lifecycle.content_not_found", "Content not found")
+	}
+	var subscribed int64
+	if err := s.db.Model(&model.Subscription{}).
+		Where("user_id = ? AND feed_source_id = ?", user.ID, item.FeedSourceID).
+		Count(&subscribed).Error; err != nil {
+		return contentSummary{}, err
+	}
+	if subscribed == 0 {
+		return contentSummary{}, apperr.NotFound("lifecycle.content_not_found", "Content not found")
+	}
+	summary.Visibility = "private"
+	summary.OwnerID = user.ID
+	return summary, nil
 }
 
 func normalizeModule(value string) string { return strings.TrimSpace(strings.ToLower(value)) }

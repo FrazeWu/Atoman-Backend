@@ -8,6 +8,7 @@ import (
 	"html"
 	"log"
 	netmail "net/mail"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -148,6 +149,9 @@ func (p *Processor) processOne(ctx context.Context, id string) (outcome, error) 
 			result = outcomeUnsubscribed
 			return nil
 		}
+		if err := rememberUnsubscribeURL(tx, source.ID, email.ListUnsubscribe, p.now()); err != nil {
+			return err
+		}
 		item := p.buildItem(source, email, senderName, candidate)
 		created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&item)
 		if created.Error != nil {
@@ -237,6 +241,35 @@ func findOrCreateSource(tx *gorm.DB, userID uuid.UUID, senderAddress, senderName
 		return source, err
 	}
 	return source, nil
+}
+
+// unsubscribeURLOf 从 List-Unsubscribe 里取第一个 https 链接；mailto 和其他协议不用。
+func unsubscribeURLOf(links []string) string {
+	for _, raw := range links {
+		raw = strings.TrimSpace(raw)
+		if len(raw) > 2048 {
+			continue
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+			continue
+		}
+		return parsed.String()
+	}
+	return ""
+}
+
+// rememberUnsubscribeURL 保存来源最近一封邮件的退订链接；新邮件没有链接时保留旧值。
+func rememberUnsubscribeURL(tx *gorm.DB, sourceID uuid.UUID, links []string, now time.Time) error {
+	link := unsubscribeURLOf(links)
+	if link == "" {
+		return nil
+	}
+	sender := model.NewsletterSender{FeedSourceID: sourceID, UnsubscribeURL: link, UpdatedAt: now.UTC()}
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "feed_source_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"unsubscribe_url", "updated_at"}),
+	}).Create(&sender).Error
 }
 
 type subscriptionState int

@@ -8,6 +8,8 @@
 - Stalwart 专用账号：该子域的 catch-all 全部投递到这一个账号，后端不为每个用户创建账号或别名。
 - `newsletter_worker`：oneshot，由 `atoman-newsletter.timer` 每 2 分钟触发，读取专用账号收件箱里未读邮件，转成订阅文章后标记已读。
 - 接口：`GET/POST /api/v1/feed/newsletter`、`POST /api/v1/feed/newsletter/reset`（需要 `NEWSLETTER_ENABLED=1`，否则返回 503）。
+- `GET /api/v1/feed/newsletter` 返回 `{address, senders: [{source_id, title, unsubscribe_url}]}`。`senders` 是用户仍在订阅的 newsletter 来源；`unsubscribe_url` 取自最近一封邮件 List-Unsubscribe 头里的第一个 https 链接（存于 `newsletter_senders` 表），没有时为空字符串。后端不会替用户访问这个链接。
+- 阅读进度：newsletter 条目只有订阅了该来源的用户可以读写进度（`content_progress`，`content_type=feed_item`）。
 
 ## 上线步骤
 

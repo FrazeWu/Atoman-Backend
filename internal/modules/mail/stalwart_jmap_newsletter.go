@@ -20,6 +20,16 @@ type NewsletterEmail struct {
 	HTML       string
 	PlainText  string
 	Truncated  bool
+	// ListUnsubscribe 是 List-Unsubscribe 头里的链接（可能含 mailto:），未校验。
+	ListUnsubscribe []string
+}
+
+// listUnsubscribeProperty 让 JMAP 把 List-Unsubscribe 头解析成链接数组。
+const listUnsubscribeProperty = "header:List-Unsubscribe:asURLs"
+
+type newsletterJMAPEmail struct {
+	jmapFullEmail
+	ListUnsubscribe []string `json:"header:List-Unsubscribe:asURLs"`
 }
 
 // ListUnseenIDs 返回收件箱里尚未标记已读的邮件 ID，按到达时间从旧到新。
@@ -52,12 +62,12 @@ func (s *StalwartJMAPClient) ReadNewsletterEmail(ctx context.Context, cred Stalw
 		return NewsletterEmail{}, errors.New("Invalid scoped mail identifiers")
 	}
 	var got struct {
-		List     []jmapFullEmail `json:"list"`
-		NotFound []string        `json:"notFound"`
+		List     []newsletterJMAPEmail `json:"list"`
+		NotFound []string              `json:"notFound"`
 	}
 	args := map[string]any{
 		"accountId": accountID, "ids": []string{emailID},
-		"properties":          []string{"id", "subject", "receivedAt", "mailboxIds", "from", "to", "cc", "messageId", "textBody", "htmlBody", "bodyValues"},
+		"properties":          []string{"id", "subject", "receivedAt", "mailboxIds", "from", "to", "cc", "messageId", "textBody", "htmlBody", "bodyValues", listUnsubscribeProperty},
 		"bodyProperties":      []string{"partId", "type"},
 		"fetchTextBodyValues": true, "fetchHTMLBodyValues": true, "maxBodyValueBytes": maxNewsletterBodyBytes,
 	}
@@ -80,6 +90,9 @@ func (s *StalwartJMAPClient) ReadNewsletterEmail(ctx context.Context, cred Stalw
 	}
 	if len(src.MessageID) > 0 {
 		out.MessageID = src.MessageID[0]
+	}
+	if len(src.ListUnsubscribe) <= 8 {
+		out.ListUnsubscribe = src.ListUnsubscribe
 	}
 	collect := func(parts []jmapTextPart, wantType string) string {
 		var text string

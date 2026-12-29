@@ -1360,3 +1360,36 @@ func TestFeedItemProgressRejectsHiddenSourceAndLifecycleEvents(t *testing.T) {
 		t.Fatal("feed_item must not be accepted as a lifecycle event module")
 	}
 }
+
+func TestNewsletterItemProgressOnlyForSubscriber(t *testing.T) {
+	fixture := newLifecycleFixture(t)
+	testdb.Migrate(t, fixture.db, &model.FeedItem{}, &model.SubscriptionGroup{}, &model.Subscription{})
+	source := model.FeedSource{SourceType: model.SourceTypeNewsletter, Provider: "newsletter", Hash: "newsletter-progress", Title: "周刊"}
+	if err := fixture.db.Create(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	item := model.FeedItem{FeedSourceID: source.ID, GUID: "<n1@sender>", Title: "第 1 期", PublishedAt: time.Now(), FetchedAt: time.Now()}
+	if err := fixture.db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.Create(&model.Subscription{UserID: fixture.viewer.ID, FeedSourceID: source.ID, Title: "周刊"}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := fixture.service.SaveProgress(fixture.viewer, ProgressInput{Module: "feed_item", ContentID: item.ID, Progress: 0.5, Source: "web"}); err != nil {
+		t.Fatalf("subscriber must save newsletter progress: %v", err)
+	}
+	if got, err := fixture.service.GetProgress(fixture.viewer, "feed_item", item.ID); err != nil || got == nil || got.Progress != 0.5 {
+		t.Fatalf("GetProgress = %#v, %v", got, err)
+	}
+	if items, _ := fixture.service.ListContinue(fixture.viewer, "feed_item", 10); len(items) != 1 {
+		t.Fatalf("newsletter item missing from continue list: %#v", items)
+	}
+	// 没有订阅的人既不能写，也不能读出别人的私有条目。
+	if _, err := fixture.service.SaveProgress(fixture.owner, ProgressInput{Module: "feed_item", ContentID: item.ID, Progress: 0.2}); err == nil {
+		t.Fatal("non-subscriber must not save progress on a private item")
+	}
+	if _, err := fixture.service.GetProgress(fixture.owner, "feed_item", item.ID); err == nil {
+		t.Fatal("non-subscriber must not read a private item")
+	}
+}
