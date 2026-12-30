@@ -10,10 +10,9 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/testdb"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 func TestFailedMusicObjectDeletionIsDurableAndRetried(t *testing.T) {
@@ -35,12 +34,13 @@ func TestFailedMusicObjectDeletionIsDurableAndRetried(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	client := s3.New(session.Must(session.NewSession(&aws.Config{
-		Region: aws.String("us-east-1"), Endpoint: aws.String(server.URL),
-		S3ForcePathStyle: aws.Bool(true), DisableSSL: aws.Bool(true),
-		Credentials: credentials.NewStaticCredentials("access", "secret", ""),
-		MaxRetries:  aws.Int(0),
-	})))
+	client := s3.New(s3.Options{
+		Region:           "us-east-1",
+		BaseEndpoint:     aws.String(server.URL),
+		UsePathStyle:     true,
+		Credentials:      credentials.NewStaticCredentialsProvider("access", "secret", ""),
+		RetryMaxAttempts: 1,
+	})
 	key := "music/audio/users/test/cleanup.flac"
 	DeleteMusicObjects(client, []string{key, key})
 	var job model.MusicCleanupJob

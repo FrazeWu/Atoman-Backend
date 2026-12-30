@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -12,8 +13,8 @@ import (
 
 	"atoman/internal/model"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/joho/godotenv"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -82,12 +83,12 @@ func makeURL(prefix, key string) string {
 	return strings.TrimRight(prefix, "/") + "/" + strings.TrimLeft(key, "/")
 }
 
-func copyObject(s3Client *s3.S3, bucket, oldKey, newKey string) error {
+func copyObject(s3Client *s3.Client, bucket, oldKey, newKey string) error {
 	if oldKey == newKey {
 		return nil
 	}
 	escapedOldKey := strings.ReplaceAll(url.PathEscape(oldKey), "%2F", "/")
-	_, err := s3Client.CopyObject(&s3.CopyObjectInput{
+	_, err := s3Client.CopyObject(context.Background(), &s3.CopyObjectInput{
 		Bucket:     aws.String(bucket),
 		CopySource: aws.String(bucket + "/" + escapedOldKey),
 		Key:        aws.String(newKey),
@@ -95,19 +96,19 @@ func copyObject(s3Client *s3.S3, bucket, oldKey, newKey string) error {
 	return err
 }
 
-func copyAndVerifyObject(s3Client *s3.S3, bucket, oldKey, newKey string) error {
-	source, err := s3Client.HeadObject(&s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(oldKey)})
+func copyAndVerifyObject(s3Client *s3.Client, bucket, oldKey, newKey string) error {
+	source, err := s3Client.HeadObject(context.Background(), &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(oldKey)})
 	if err != nil {
 		return err
 	}
 	if err := copyObject(s3Client, bucket, oldKey, newKey); err != nil {
 		return err
 	}
-	destination, err := s3Client.HeadObject(&s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(newKey)})
+	destination, err := s3Client.HeadObject(context.Background(), &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(newKey)})
 	if err != nil {
 		return err
 	}
-	if aws.Int64Value(source.ContentLength) != aws.Int64Value(destination.ContentLength) {
+	if aws.ToInt64(source.ContentLength) != aws.ToInt64(destination.ContentLength) {
 		return fmt.Errorf("copied object size mismatch: %s -> %s", oldKey, newKey)
 	}
 	return nil
@@ -124,7 +125,7 @@ func updateMigrationURLs(db *gorm.DB, migrations []migration) error {
 	})
 }
 
-func deleteMigrationObjects(s3Client *s3.S3, bucket string, migrations []migration, useNewKey bool) error {
+func deleteMigrationObjects(s3Client *s3.Client, bucket string, migrations []migration, useNewKey bool) error {
 	seen := map[string]bool{}
 	for _, item := range migrations {
 		key := item.oldKey
@@ -137,7 +138,7 @@ func deleteMigrationObjects(s3Client *s3.S3, bucket string, migrations []migrati
 			continue
 		}
 		seen[key] = true
-		if _, err := s3Client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+		if _, err := s3Client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
 			return err
 		}
 	}

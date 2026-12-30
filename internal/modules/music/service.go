@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"gorm.io/gorm"
 )
 
@@ -19,7 +19,7 @@ type cachedMusicRecommendationPage struct {
 type Service struct {
 	db                          *gorm.DB
 	repo                        *Repo
-	s3                          *s3.S3
+	s3                          *s3.Client
 	remoteMediaHTTPClient       *http.Client
 	albumImportMultipart        albumImportMultipartStore
 	assetUploadMultipart        albumImportMultipartStore
@@ -45,7 +45,7 @@ func NewService(db *gorm.DB) *Service {
 	}
 }
 
-func NewServiceWithS3(db *gorm.DB, s3Client *s3.S3) *Service {
+func NewServiceWithS3(db *gorm.DB, s3Client *s3.Client) *Service {
 	service := NewService(db)
 	service.s3 = s3Client
 	service.albumImportMultipart = newS3AlbumImportMultipartStore(s3Client)

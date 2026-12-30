@@ -13,10 +13,9 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/testdb"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
@@ -52,13 +51,12 @@ func TestPromoteMusicUploadAssetRequiresOwnerAndCopiesOwnedAsset(t *testing.T) {
 		_, _ = fmt.Fprint(w, `<CopyObjectResult><ETag>"etag"</ETag><LastModified>2026-10-25T00:00:00Z</LastModified></CopyObjectResult>`)
 	}))
 	defer server.Close()
-	s3Client := s3.New(session.Must(session.NewSession(&aws.Config{
-		Region:           aws.String("us-east-1"),
-		Endpoint:         aws.String(server.URL),
-		S3ForcePathStyle: aws.Bool(true),
-		Credentials:      credentials.NewStaticCredentials("access", "secret", ""),
-		DisableSSL:       aws.Bool(true),
-	})))
+	s3Client := s3.New(s3.Options{
+		Region:       "us-east-1",
+		BaseEndpoint: aws.String(server.URL),
+		UsePathStyle: true,
+		Credentials:  credentials.NewStaticCredentialsProvider("access", "secret", ""),
+	})
 
 	destinationKey := "music/albums/album-1/covers/cover-1.webp"
 	promoted, err := PromoteMusicUploadAsset(db, s3Client, owner.UUID, assetURL, destinationKey)
@@ -84,12 +82,13 @@ func TestDeleteMusicObjectsLogsS3FailureAndDeduplicatesKeys(t *testing.T) {
 		http.Error(w, "simulated delete failure", http.StatusInternalServerError)
 	}))
 	defer server.Close()
-	client := s3.New(session.Must(session.NewSession(&aws.Config{
-		Region: aws.String("us-east-1"), Endpoint: aws.String(server.URL),
-		S3ForcePathStyle: aws.Bool(true), DisableSSL: aws.Bool(true),
-		Credentials: credentials.NewStaticCredentials("access", "secret", ""),
-		MaxRetries:  aws.Int(0),
-	})))
+	client := s3.New(s3.Options{
+		Region:           "us-east-1",
+		BaseEndpoint:     aws.String(server.URL),
+		UsePathStyle:     true,
+		Credentials:      credentials.NewStaticCredentialsProvider("access", "secret", ""),
+		RetryMaxAttempts: 1,
+	})
 	var logOutput bytes.Buffer
 	previousLogOutput := log.Writer()
 	log.SetOutput(&logOutput)

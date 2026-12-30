@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -20,9 +21,10 @@ import (
 	"atoman/internal/platform/httpx"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -89,7 +91,7 @@ type avatarRestoreAvailabilityResponse struct {
 }
 
 // SetupUploadRoutes configures S3-only generic media upload routes.
-func SetupUploadRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupUploadRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	uploads := router.Group("/api/v1")
 	uploads.Use(middleware.AuthMiddleware())
 	uploads.GET("/uploads/avatar/restore-available", AvatarRestoreAvailable(db, s3Client))
@@ -114,7 +116,7 @@ func SetupUploadRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/uploads [post]
-func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func UploadAsset(db *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		current, ok := authctx.Current(c)
 		if !ok || current.ID == uuid.Nil {
@@ -217,7 +219,7 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 		if purpose != "user.avatar" {
 			putInput.CacheControl = aws.String(storage.ImmutableCacheControl)
 		}
-		if _, err := s3Client.PutObject(putInput); err != nil {
+		if _, err := s3Client.PutObject(c.Request.Context(), putInput); err != nil {
 			httpx.Error(c, apperr.Internal(err))
 			return
 		}
@@ -232,7 +234,7 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			Size:        uploadSize,
 		}
 		if err := db.Create(&asset).Error; err != nil {
-			_, _ = s3Client.DeleteObject(&s3.DeleteObjectInput{
+			_, _ = s3Client.DeleteObject(c.Request.Context(), &s3.DeleteObjectInput{
 				Bucket: aws.String(bucket),
 				Key:    aws.String(key),
 			})
@@ -245,7 +247,7 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 				log.Printf("failed to prune previous avatar media assets for user %s: %v", current.ID, err)
 			}
 			if legacyAvatarSourceKey != "" {
-				if _, err := s3Client.DeleteObject(&s3.DeleteObjectInput{
+				if _, err := s3Client.DeleteObject(c.Request.Context(), &s3.DeleteObjectInput{
 					Bucket: aws.String(bucket),
 					Key:    aws.String(legacyAvatarSourceKey),
 				}); err != nil {
@@ -276,7 +278,7 @@ func UploadAsset(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/uploads/avatar/restore-available [get]
-func AvatarRestoreAvailable(_ *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func AvatarRestoreAvailable(_ *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		current, ok := authctx.Current(c)
 		if !ok || current.ID == uuid.Nil {
@@ -315,7 +317,7 @@ func AvatarRestoreAvailable(_ *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/uploads/avatar/restore [post]
-func RestoreUserAvatar(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func RestoreUserAvatar(db *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		current, ok := authctx.Current(c)
 		if !ok || current.ID == uuid.Nil {
@@ -357,7 +359,7 @@ func RestoreUserAvatar(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 
 		temporaryKey := storage.BuildUserAvatarSlotKey(current.ID.String(), "swap-"+uuid.NewString())
 		defer func() {
-			if _, deleteErr := s3Client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(temporaryKey)}); deleteErr != nil {
+			if _, deleteErr := s3Client.DeleteObject(c.Request.Context(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(temporaryKey)}); deleteErr != nil {
 				log.Printf("failed to remove avatar swap object %s: %v", temporaryKey, deleteErr)
 			}
 		}()
@@ -374,7 +376,7 @@ func RestoreUserAvatar(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			return
 		}
 
-		head, err := s3Client.HeadObject(&s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(newKey)})
+		head, err := s3Client.HeadObject(c.Request.Context(), &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(newKey)})
 		if err != nil {
 			httpx.Error(c, apperr.Internal(err))
 			return
@@ -389,8 +391,8 @@ func RestoreUserAvatar(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 			if err := db.Model(&asset).Updates(map[string]interface{}{
 				"url":          avatarURL,
 				"key":          newKey,
-				"content_type": aws.StringValue(head.ContentType),
-				"size":         aws.Int64Value(head.ContentLength),
+				"content_type": aws.ToString(head.ContentType),
+				"size":         aws.ToInt64(head.ContentLength),
 			}).Error; err != nil {
 				httpx.Error(c, err)
 				return
@@ -403,13 +405,13 @@ func RestoreUserAvatar(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 		httpx.OK(c, http.StatusOK, avatarRestoreResponse{
 			URL:         avatarURL,
 			Key:         newKey,
-			ContentType: aws.StringValue(head.ContentType),
-			Size:        aws.Int64Value(head.ContentLength),
+			ContentType: aws.ToString(head.ContentType),
+			Size:        aws.ToInt64(head.ContentLength),
 		})
 	}
 }
 
-func preservePreviousUserAvatar(client *s3.S3, bucket, urlPrefix string, user model.User) (string, error) {
+func preservePreviousUserAvatar(client *s3.Client, bucket, urlPrefix string, user model.User) (string, error) {
 	newKey := storage.BuildUserAvatarSlotKey(user.UUID.String(), storage.UserAvatarNewSlot)
 	oldKey := storage.BuildUserAvatarSlotKey(user.UUID.String(), storage.UserAvatarOldSlot)
 	newExists, err := s3ObjectExists(client, bucket, newKey)
@@ -447,7 +449,7 @@ func isUserAvatarObjectKey(userID uuid.UUID, key string) bool {
 	return strings.HasPrefix(key, canonicalPrefix) || strings.HasPrefix(key, legacyPrefix)
 }
 
-func copyS3ObjectIfExists(client *s3.S3, bucket, sourceKey, destinationKey string) (bool, error) {
+func copyS3ObjectIfExists(client *s3.Client, bucket, sourceKey, destinationKey string) (bool, error) {
 	exists, err := s3ObjectExists(client, bucket, sourceKey)
 	if err != nil || !exists {
 		return false, err
@@ -455,9 +457,9 @@ func copyS3ObjectIfExists(client *s3.S3, bucket, sourceKey, destinationKey strin
 	return true, copyS3Object(client, bucket, sourceKey, destinationKey)
 }
 
-func copyS3Object(client *s3.S3, bucket, sourceKey, destinationKey string) error {
+func copyS3Object(client *s3.Client, bucket, sourceKey, destinationKey string) error {
 	copySource := strings.ReplaceAll(url.PathEscape(bucket+"/"+sourceKey), "%2F", "/")
-	_, err := client.CopyObject(&s3.CopyObjectInput{
+	_, err := client.CopyObject(context.Background(), &s3.CopyObjectInput{
 		Bucket:     aws.String(bucket),
 		CopySource: aws.String(copySource),
 		Key:        aws.String(destinationKey),
@@ -465,8 +467,8 @@ func copyS3Object(client *s3.S3, bucket, sourceKey, destinationKey string) error
 	return err
 }
 
-func s3ObjectExists(client *s3.S3, bucket, key string) (bool, error) {
-	_, err := client.HeadObject(&s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+func s3ObjectExists(client *s3.Client, bucket, key string) (bool, error) {
+	_, err := client.HeadObject(context.Background(), &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	if err == nil {
 		return true, nil
 	}
@@ -477,13 +479,13 @@ func s3ObjectExists(client *s3.S3, bucket, key string) (bool, error) {
 }
 
 func isS3NotFound(err error) bool {
-	var requestFailure awserr.RequestFailure
-	if errors.As(err, &requestFailure) && requestFailure.StatusCode() == http.StatusNotFound {
+	var responseError *smithyhttp.ResponseError
+	if errors.As(err, &responseError) && responseError.HTTPStatusCode() == http.StatusNotFound {
 		return true
 	}
-	var awsError awserr.Error
-	if errors.As(err, &awsError) {
-		code := strings.ToLower(awsError.Code())
+	var apiError smithy.APIError
+	if errors.As(err, &apiError) {
+		code := strings.ToLower(apiError.ErrorCode())
 		return code == "nosuchkey" || code == "notfound" || code == "404"
 	}
 	return false

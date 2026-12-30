@@ -10,7 +10,7 @@ import (
 	"atoman/internal/middleware"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 )
@@ -37,7 +37,7 @@ func loadEnvironment(mode string) string {
 	return "No .env file found, using system environment variables"
 }
 
-func initializeStorageClient() *s3.S3 {
+func initializeStorageClient() *s3.Client {
 	if os.Getenv("STORAGE_TYPE") == "local" {
 		log.Println("Storage mode: local (S3 disabled)")
 		return nil

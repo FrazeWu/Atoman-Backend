@@ -1,14 +1,14 @@
 package handlers
 
 import (
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"atoman/internal/middleware"
 )
 
-func SetupVideoRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupVideoRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	v := router.Group("/api/v1/videos")
 	v.GET("", middleware.OptionalAuthMiddleware(), GetVideos(db))
 	v.GET("/recommend/items", middleware.OptionalAuthMiddleware(), GetRecommendedVideoItems(db))

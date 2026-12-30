@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -74,7 +74,7 @@ func normalizeMusicStatus(status string) string {
 }
 
 // SetupSongRoutes configures song-related routes
-func SetupSongRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupSongRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	songs := router.Group("/api/v1/songs")
 	{
 		songs.GET("", GetSongsHandler(db))
@@ -258,7 +258,7 @@ func GetSongHandler(db *gorm.DB) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/songs [post]
-func CreateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func CreateSongHandler(db *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var input SongInput
 
@@ -366,7 +366,7 @@ func CreateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 					return
 				}
 				key := "music/" + safeArtist + "/" + safeAlbum + "/" + safeFilename
-				_, err = s3Client.PutObject(&s3.PutObjectInput{
+				_, err = s3Client.PutObject(c.Request.Context(), &s3.PutObjectInput{
 					Bucket: aws.String(os.Getenv("S3_BUCKET")),
 					Key:    aws.String(key),
 					Body:   file,
@@ -419,7 +419,7 @@ func CreateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 						return
 					}
 					coverKey := "music/" + safeArtist + "/" + safeAlbum + "/" + safeCoverFilename
-					_, err = s3Client.PutObject(&s3.PutObjectInput{
+					_, err = s3Client.PutObject(c.Request.Context(), &s3.PutObjectInput{
 						Bucket: aws.String(os.Getenv("S3_BUCKET")),
 						Key:    aws.String(coverKey),
 						Body:   coverFile,
@@ -590,7 +590,7 @@ func CreateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/songs/{id} [put]
-func UpdateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func UpdateSongHandler(db *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")
 
@@ -676,7 +676,7 @@ func UpdateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 				}
 				coverKey := "music/" + safeArtist + "/" + safeAlbum + "/" + safeCoverFilename
 
-				_, err = s3Client.PutObject(&s3.PutObjectInput{
+				_, err = s3Client.PutObject(c.Request.Context(), &s3.PutObjectInput{
 					Bucket: aws.String(os.Getenv("S3_BUCKET")),
 					Key:    aws.String(coverKey),
 					Body:   coverFile,
@@ -798,7 +798,7 @@ func UpdateSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/songs/{id} [delete]
-func DeleteSongHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func DeleteSongHandler(db *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")
 

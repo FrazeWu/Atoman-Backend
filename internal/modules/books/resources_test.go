@@ -13,7 +13,7 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/testdb"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -84,24 +84,24 @@ func TestBookResourceStoreRejectsUnprotectedSharedBucket(t *testing.T) {
 	t.Setenv("BOOK_SHARED_BUCKET_PREFIX_PROTECTED", "false")
 	t.Setenv("S3_BUCKET", "public-media")
 	t.Setenv("BOOK_PRIVATE_BUCKET", "")
-	require.Nil(t, newPrivateBookResourceStore(&s3.S3{}))
+	require.Nil(t, newPrivateBookResourceStore(&s3.Client{}))
 	t.Setenv("BOOK_PRIVATE_BUCKET", "public-media")
-	require.Nil(t, newPrivateBookResourceStore(&s3.S3{}))
+	require.Nil(t, newPrivateBookResourceStore(&s3.Client{}))
 	t.Setenv("BOOK_PRIVATE_BUCKET", "private-books")
-	require.NotNil(t, newPrivateBookResourceStore(&s3.S3{}))
+	require.NotNil(t, newPrivateBookResourceStore(&s3.Client{}))
 }
 
 func TestBookResourceStoreReusesProtectedSharedBucket(t *testing.T) {
 	t.Setenv("S3_BUCKET", "atoman")
 	t.Setenv("BOOK_PRIVATE_BUCKET", "")
 	t.Setenv("BOOK_SHARED_BUCKET_PREFIX_PROTECTED", "true")
-	store, ok := newPrivateBookResourceStore(&s3.S3{}).(*s3BookUploadStore)
+	store, ok := newPrivateBookResourceStore(&s3.Client{}).(*s3BookUploadStore)
 	require.True(t, ok)
 	require.Equal(t, "atoman", store.bucket)
 	require.Nil(t, newPrivateBookResourceStore(nil))
 	t.Setenv("BOOK_PRIVATE_BUCKET", "atoman")
-	require.NotNil(t, newPrivateBookResourceStore(&s3.S3{}))
+	require.NotNil(t, newPrivateBookResourceStore(&s3.Client{}))
 	t.Setenv("S3_BUCKET", "")
 	t.Setenv("BOOK_PRIVATE_BUCKET", "")
-	require.Nil(t, newPrivateBookResourceStore(&s3.S3{}))
+	require.Nil(t, newPrivateBookResourceStore(&s3.Client{}))
 }

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"atoman/internal/musicmedia"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -30,7 +30,7 @@ import (
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/podcast/upload-audio [post]
-func UploadPodcastAudio(s3Client *s3.S3) gin.HandlerFunc {
+func UploadPodcastAudio(s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDVal, exists := c.Get("user_id")
 		if !exists {
@@ -144,7 +144,7 @@ func UploadPodcastAudio(s3Client *s3.S3) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/podcast/upload-cover [post]
-func UploadPodcastCover(s3Client *s3.S3) gin.HandlerFunc {
+func UploadPodcastCover(s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDVal, exists := c.Get("user_id")
 		if !exists {

@@ -10,29 +10,29 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/testdb"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/request"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-func newMigrationTestS3(t *testing.T, onDelete func(*s3.DeleteObjectInput)) *s3.S3 {
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) Do(req *http.Request) (*http.Response, error) { return f(req) }
+
+func newMigrationTestS3(t *testing.T, onDelete func(key string)) *s3.Client {
 	t.Helper()
-	sess := session.Must(session.NewSession(&aws.Config{
-		Credentials:      credentials.NewStaticCredentials("key", "secret", ""),
-		DisableSSL:       aws.Bool(true),
-		Endpoint:         aws.String("http://localhost"),
-		Region:           aws.String("us-east-1"),
-		S3ForcePathStyle: aws.Bool(true),
-	}))
-	client := s3.New(sess)
-	client.Handlers.Send.Clear()
-	client.Handlers.Send.PushBack(func(r *request.Request) {
-		onDelete(r.Params.(*s3.DeleteObjectInput))
-		r.HTTPResponse = &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader(""))}
+	return s3.New(s3.Options{
+		Credentials:  credentials.NewStaticCredentialsProvider("key", "secret", ""),
+		BaseEndpoint: aws.String("http://localhost"),
+		Region:       "us-east-1",
+		UsePathStyle: true,
+		HTTPClient: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodDelete {
+				onDelete(strings.TrimPrefix(r.URL.Path, "/bucket/"))
+			}
+			return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+		}),
 	})
-	return client
 }
 
 func TestParseObjectURL(t *testing.T) {
@@ -106,8 +106,8 @@ func TestMusicMigrationKeepsLegacyObjectReferencedBySongWithoutAlbum(t *testing.
 		t.Fatalf("collect migrations: %v", err)
 	}
 	deletes := 0
-	client := newMigrationTestS3(t, func(input *s3.DeleteObjectInput) {
-		if aws.StringValue(input.Key) == legacyKey {
+	client := newMigrationTestS3(t, func(key string) {
+		if key == legacyKey {
 			deletes++
 		}
 	})
@@ -120,34 +120,34 @@ func TestMusicMigrationKeepsLegacyObjectReferencedBySongWithoutAlbum(t *testing.
 }
 
 func TestCopyObjectDoesNotSetACL(t *testing.T) {
-	sess := session.Must(session.NewSession(&aws.Config{
-		Credentials:      credentials.NewStaticCredentials("key", "secret", ""),
-		DisableSSL:       aws.Bool(true),
-		Endpoint:         aws.String("http://localhost"),
-		Region:           aws.String("us-east-1"),
-		S3ForcePathStyle: aws.Bool(true),
-	}))
-	client := s3.New(sess)
-	var input *s3.CopyObjectInput
-	client.Handlers.Send.Clear()
-	client.Handlers.Send.PushBack(func(r *request.Request) {
-		input = r.Params.(*s3.CopyObjectInput)
-		r.HTTPResponse = &http.Response{
-			StatusCode: 200,
-			Body: io.NopCloser(strings.NewReader(`<CopyObjectResult>
+	var called bool
+	var aclHeader string
+	client := s3.New(s3.Options{
+		Credentials:  credentials.NewStaticCredentialsProvider("key", "secret", ""),
+		BaseEndpoint: aws.String("http://localhost"),
+		Region:       "us-east-1",
+		UsePathStyle: true,
+		HTTPClient: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			called = true
+			aclHeader = r.Header.Get("X-Amz-Acl")
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/xml"}},
+				Body: io.NopCloser(strings.NewReader(`<CopyObjectResult>
 	<ETag>"etag"</ETag>
 	<LastModified>2026-01-01T00:00:00Z</LastModified>
 </CopyObjectResult>`)),
-		}
+			}, nil
+		}),
 	})
 
 	if err := copyObject(client, "bucket", "old key/file.mp4", "new-key.mp4"); err != nil {
 		t.Fatalf("copyObject returned error: %v", err)
 	}
-	if input == nil {
-		t.Fatal("expected CopyObjectInput")
+	if !called {
+		t.Fatal("expected CopyObject request")
 	}
-	if input.ACL != nil {
-		t.Fatalf("expected ACL to be nil, got %q", aws.StringValue(input.ACL))
+	if aclHeader != "" {
+		t.Fatalf("expected X-Amz-Acl to be empty, got %q", aclHeader)
 	}
 }

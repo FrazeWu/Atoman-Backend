@@ -18,10 +18,10 @@ import (
 	"atoman/internal/service"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-func SetupArtistWikiRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupArtistWikiRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	revisionService := service.NewRevisionService(db)
 
 	artists := router.Group("/api/v1/artists")
@@ -178,7 +178,7 @@ func GetArtistRevisionHandler(revisionService *service.RevisionService) gin.Hand
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/artists/{id}/revisions [post]
-func CreateArtistRevisionHandler(db *gorm.DB, revisionService *service.RevisionService, s3Client *s3.S3) gin.HandlerFunc {
+func CreateArtistRevisionHandler(db *gorm.DB, revisionService *service.RevisionService, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		artistID, err := uuid.Parse(c.Param("id"))
 		if err != nil {

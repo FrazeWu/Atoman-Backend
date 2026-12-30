@@ -18,10 +18,9 @@ import (
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -2473,7 +2472,7 @@ func newImportTestZipArchive(t *testing.T, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-func fakeMusicPromotionS3Client(t *testing.T, sources, destinations, deleted *[]string) *s3.S3 {
+func fakeMusicPromotionS3Client(t *testing.T, sources, destinations, deleted *[]string) *s3.Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.URL.Path, "/atoman-test/")
@@ -2492,16 +2491,12 @@ func fakeMusicPromotionS3Client(t *testing.T, sources, destinations, deleted *[]
 	}))
 	t.Cleanup(server.Close)
 
-	sess, err := session.NewSession(&aws.Config{
-		Region:           aws.String("us-test-1"),
-		Endpoint:         aws.String(server.URL),
-		Credentials:      credentials.NewStaticCredentials("access", "secret", ""),
-		S3ForcePathStyle: aws.Bool(true),
+	return s3.New(s3.Options{
+		Region:       "us-test-1",
+		BaseEndpoint: aws.String(server.URL),
+		Credentials:  credentials.NewStaticCredentialsProvider("access", "secret", ""),
+		UsePathStyle: true,
 	})
-	if err != nil {
-		t.Fatalf("new s3 session: %v", err)
-	}
-	return s3.New(sess)
 }
 
 func containsString(values []string, target string) bool {

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,10 +12,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"gorm.io/gorm"
 
 	"atoman/internal/model"
@@ -81,29 +81,33 @@ func SafeUploadFilename(filename string) (string, error) {
 	return safeBase + "." + safeExt, nil
 }
 
-// InitS3Client initializes and returns an S3 client configured for Oracle Object Storage
-func InitS3Client() (*s3.S3, error) {
-	// AWS S3 session (compatible with Oracle Object Storage)
-	sess, err := session.NewSession(&aws.Config{
-		Region:           aws.String(os.Getenv("S3_REGION")),
-		Endpoint:         aws.String(os.Getenv("S3_ENDPOINT")),
-		Credentials:      credentials.NewStaticCredentials(os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"), ""),
-		S3ForcePathStyle: aws.Bool(true), // Required for Oracle Object Storage
-	})
-	if err != nil {
-		return nil, err
+// InitS3Client initializes and returns an S3 client configured for Oracle Object Storage / R2 / MinIO
+func InitS3Client() (*s3.Client, error) {
+	var baseEndpoint *string
+	if endpoint := strings.TrimSpace(os.Getenv("S3_ENDPOINT")); endpoint != "" {
+		baseEndpoint = aws.String(endpoint)
 	}
-
-	s3Client := s3.New(sess)
+	region := strings.TrimSpace(os.Getenv("S3_REGION"))
+	if region == "" {
+		region = "auto"
+	}
+	s3Client := s3.New(s3.Options{
+		Region:                     region,
+		BaseEndpoint:               baseEndpoint,
+		Credentials:                credentials.NewStaticCredentialsProvider(os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"), ""),
+		UsePathStyle:               true, // Required for Oracle Object Storage / MinIO / R2 compatibility
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})
 	return s3Client, nil
 }
 
 // ValidateS3Connection tests the S3 connection and permissions
-func ValidateS3Connection(s3Client *s3.S3) error {
+func ValidateS3Connection(s3Client *s3.Client) error {
 	bucket := os.Getenv("S3_BUCKET")
 
 	// Test bucket access; bucket provisioning belongs to infrastructure/setup, not runtime startup.
-	_, err := s3Client.HeadBucket(&s3.HeadBucketInput{
+	_, err := s3Client.HeadBucket(context.Background(), &s3.HeadBucketInput{
 		Bucket: aws.String(bucket),
 	})
 	if err != nil {
@@ -143,7 +147,7 @@ func s3ObjectKeyFromURL(rawURL string) (string, bool) {
 }
 
 // DeleteS3Object deletes an object from the configured S3 bucket
-func DeleteS3Object(s3Client *s3.S3, key string) error {
+func DeleteS3Object(s3Client *s3.Client, key string) error {
 	if key == "" {
 		return nil
 	}
@@ -168,7 +172,7 @@ func DeleteS3Object(s3Client *s3.S3, key string) error {
 }
 
 // DeleteAlbumAndS3Objects deletes an album record and its associated S3 cover image
-func DeleteAlbumAndS3Objects(db *gorm.DB, s3Client *s3.S3, album *model.Album) error {
+func DeleteAlbumAndS3Objects(db *gorm.DB, s3Client *s3.Client, album *model.Album) error {
 	if coverKey, ok := s3ObjectKeyFromURL(album.CoverURL); ok {
 		if err := DeleteS3Object(s3Client, coverKey); err != nil {
 			log.Printf("Failed to delete cover file %s from S3: %v", coverKey, err)
@@ -260,7 +264,7 @@ func SaveFileLocally(file interface{}, filename, artist, album string) (string, 
 }
 
 // UploadLocalFileToS3 uploads a local file to S3 and returns the S3 URL
-func UploadLocalFileToS3(s3Client *s3.S3, localPath string) (string, error) {
+func UploadLocalFileToS3(s3Client *s3.Client, localPath string) (string, error) {
 	if s3Client == nil {
 		return "", fmt.Errorf("s3 client is nil")
 	}
@@ -288,7 +292,7 @@ func UploadLocalFileToS3(s3Client *s3.S3, localPath string) (string, error) {
 	s3Key = strings.ReplaceAll(s3Key, "\\", "/") // Windows compatibility
 
 	// Upload to S3
-	_, err = s3Client.PutObject(&s3.PutObjectInput{
+	_, err = s3Client.PutObject(context.Background(), &s3.PutObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(s3Key),
 		Body:   file,
@@ -362,7 +366,7 @@ func SaveFileToPath(reader interface{ Read([]byte) (int, error) }, destPath stri
 }
 
 // DeleteSongAndS3Objects deletes a song record and its associated files
-func DeleteSongAndS3Objects(db *gorm.DB, s3Client *s3.S3, song *model.Song) error {
+func DeleteSongAndS3Objects(db *gorm.DB, s3Client *s3.Client, song *model.Song) error {
 	if song.AudioURL != "" {
 		if song.AudioSource == "local" {
 			localPath := GetLocalPathFromURL(song.AudioURL)

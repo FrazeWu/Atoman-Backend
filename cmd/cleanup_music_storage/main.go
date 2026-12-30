@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,8 +17,8 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"gorm.io/driver/postgres"
@@ -113,20 +114,20 @@ func main() {
 	log.Printf("cleanup complete: copied=%d deleted=%d retained_references=%d", len(plan.Copies), len(plan.DeleteKeys), len(remaining))
 }
 
-func listMusicTemporaryObjects(client *s3.S3, bucket string) (map[string]objectInfo, error) {
+func listMusicTemporaryObjects(client *s3.Client, bucket string) (map[string]objectInfo, error) {
 	objects := map[string]objectInfo{}
 	for _, prefix := range []string{"music/album-imports/", "music/covers/", "music/audio/uploads/"} {
 		input := &s3.ListObjectsV2Input{Bucket: aws.String(bucket), Prefix: aws.String(prefix)}
 		for {
-			output, err := client.ListObjectsV2(input)
+			output, err := client.ListObjectsV2(context.Background(), input)
 			if err != nil {
 				return nil, err
 			}
 			for _, item := range output.Contents {
-				key := aws.StringValue(item.Key)
-				objects[key] = objectInfo{Key: key, Size: aws.Int64Value(item.Size), LastModified: aws.TimeValue(item.LastModified)}
+				key := aws.ToString(item.Key)
+				objects[key] = objectInfo{Key: key, Size: aws.ToInt64(item.Size), LastModified: aws.ToTime(item.LastModified)}
 			}
-			if !aws.BoolValue(output.IsTruncated) {
+			if !aws.ToBool(output.IsTruncated) {
 				break
 			}
 			input.ContinuationToken = output.NextContinuationToken
@@ -398,17 +399,17 @@ func importSessionID(key string) (uuid.UUID, bool) {
 	return uuid.Nil, false
 }
 
-func applyCopies(client *s3.S3, bucket string, copies map[string]copyItem) error {
+func applyCopies(client *s3.Client, bucket string, copies map[string]copyItem) error {
 	for _, item := range copies {
 		escapedSource := strings.ReplaceAll(url.PathEscape(bucket+"/"+item.Source), "%2F", "/")
-		if _, err := client.CopyObject(&s3.CopyObjectInput{Bucket: aws.String(bucket), CopySource: aws.String(escapedSource), Key: aws.String(item.Target)}); err != nil {
+		if _, err := client.CopyObject(context.Background(), &s3.CopyObjectInput{Bucket: aws.String(bucket), CopySource: aws.String(escapedSource), Key: aws.String(item.Target)}); err != nil {
 			return fmt.Errorf("%s -> %s: %w", item.Source, item.Target, err)
 		}
-		head, err := client.HeadObject(&s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(item.Target)})
+		head, err := client.HeadObject(context.Background(), &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(item.Target)})
 		if err != nil {
 			return err
 		}
-		if aws.Int64Value(head.ContentLength) != item.Size {
+		if aws.ToInt64(head.ContentLength) != item.Size {
 			return fmt.Errorf("copied object size mismatch: %s -> %s", item.Source, item.Target)
 		}
 	}
@@ -460,9 +461,9 @@ func collectTemporaryReferenceKeys(db *gorm.DB, prefix string) (map[string]bool,
 	return plan.ReferencedTempKeys, nil
 }
 
-func deleteObjects(client *s3.S3, bucket string, objects map[string]objectInfo) error {
+func deleteObjects(client *s3.Client, bucket string, objects map[string]objectInfo) error {
 	for key := range objects {
-		if _, err := client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+		if _, err := client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
 			return fmt.Errorf("delete %s: %w", key, err)
 		}
 	}

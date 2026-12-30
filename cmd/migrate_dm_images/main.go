@@ -16,8 +16,8 @@ import (
 	"atoman/internal/modules/dm"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"gorm.io/driver/postgres"
@@ -90,7 +90,7 @@ func legacyDMLocalImagePath(uploadsRoot, rawURL string) (string, error) {
 	return candidate, nil
 }
 
-func MigrateLegacyDMImages(ctx context.Context, db *gorm.DB, store dm.ImageStore, config LegacyDMImageMigrationConfig, publicS3 *s3.S3) error {
+func MigrateLegacyDMImages(ctx context.Context, db *gorm.DB, store dm.ImageStore, config LegacyDMImageMigrationConfig, publicS3 *s3.Client) error {
 	items, err := collectLegacyDMImages(db, config)
 	if err != nil {
 		return err
@@ -107,7 +107,7 @@ func MigrateLegacyDMImages(ctx context.Context, db *gorm.DB, store dm.ImageStore
 			if publicS3 == nil || config.PublicBucket == "" {
 				return fmt.Errorf("message %s legacy object storage unavailable", item.message.ID)
 			}
-			out, getErr := publicS3.GetObject(&s3.GetObjectInput{Bucket: aws.String(config.PublicBucket), Key: aws.String(item.s3Key)})
+			out, getErr := publicS3.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(config.PublicBucket), Key: aws.String(item.s3Key)})
 			if getErr != nil {
 				return fmt.Errorf("message %s read legacy object: %w", item.message.ID, getErr)
 			}

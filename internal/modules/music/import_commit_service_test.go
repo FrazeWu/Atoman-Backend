@@ -11,9 +11,17 @@ import (
 	"testing"
 
 	"atoman/internal/model"
-	"github.com/aws/aws-sdk-go/aws/request"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 )
+
+type failingMusicHTTPClient struct{ err error }
+
+func (c failingMusicHTTPClient) Do(*http.Request) (*http.Response, error) {
+	return nil, c.err
+}
 
 func TestFinalizeSubmittedAlbumImportRetainsProcessedLyrics(t *testing.T) {
 	for _, albumType := range []string{"album", "single"} {
@@ -133,9 +141,14 @@ func TestCommitAlbumImportSessionRetainsPlaybackWhenCopyFails(t *testing.T) {
 	svc, db, user := newMusicTestService(t)
 	var sources, destinations, deleted []string
 	svc.s3 = fakeMusicPromotionS3Client(t, &sources, &destinations, &deleted)
-	svc.s3.Config.MaxRetries = new(int)
-	svc.s3.Handlers.Send.Clear()
-	svc.s3.Handlers.Send.PushBack(func(r *request.Request) { r.Error = errors.New("copy failed") })
+	svc.s3 = s3.New(s3.Options{
+		Region:           "us-test-1",
+		BaseEndpoint:     aws.String("http://127.0.0.1:1"),
+		Credentials:      credentials.NewStaticCredentialsProvider("access", "secret", ""),
+		UsePathStyle:     true,
+		RetryMaxAttempts: 1,
+		HTTPClient:       failingMusicHTTPClient{err: errors.New("copy failed")},
+	})
 	origin := httptest.NewServer(http.NotFoundHandler())
 	defer origin.Close()
 	t.Setenv("STORAGE_TYPE", "s3")
@@ -211,9 +224,14 @@ func TestRepairAlbumImportPromotesUnchangedTemporaryAudio(t *testing.T) {
 			var sources, destinations, deleted []string
 			svc.s3 = fakeMusicPromotionS3Client(t, &sources, &destinations, &deleted)
 			if copyFails {
-				svc.s3.Config.MaxRetries = new(int)
-				svc.s3.Handlers.Send.Clear()
-				svc.s3.Handlers.Send.PushBack(func(r *request.Request) { r.Error = errors.New("copy failed") })
+				svc.s3 = s3.New(s3.Options{
+					Region:           "us-test-1",
+					BaseEndpoint:     aws.String("http://127.0.0.1:1"),
+					Credentials:      credentials.NewStaticCredentialsProvider("access", "secret", ""),
+					UsePathStyle:     true,
+					RetryMaxAttempts: 1,
+					HTTPClient:       failingMusicHTTPClient{err: errors.New("copy failed")},
+				})
 			}
 			t.Setenv("STORAGE_TYPE", "s3")
 			t.Setenv("S3_BUCKET", "atoman-test")

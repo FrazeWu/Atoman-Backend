@@ -15,14 +15,14 @@ import (
 
 	"atoman/internal/model"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 // VideoPreviewObjectStore is the small R2/S3 surface needed by the preview worker.
 type VideoPreviewObjectStore interface {
-	GetObject(*s3.GetObjectInput) (*s3.GetObjectOutput, error)
-	PutObject(*s3.PutObjectInput) (*s3.PutObjectOutput, error)
+	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
+	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
 }
 
 type VideoPreviewResult struct {
@@ -67,7 +67,7 @@ func (g FFmpegPreviewGenerator) generateFromObjectStore(video model.Video) (Vide
 		return VideoPreviewResult{}, fmt.Errorf("video preview bucket is not configured")
 	}
 
-	object, err := g.Store.GetObject(&s3.GetObjectInput{Bucket: aws.String(g.Bucket), Key: aws.String(key)})
+	object, err := g.Store.GetObject(context.Background(), &s3.GetObjectInput{Bucket: aws.String(g.Bucket), Key: aws.String(key)})
 	if err != nil {
 		return VideoPreviewResult{}, fmt.Errorf("download video from R2: %w", err)
 	}
@@ -99,7 +99,7 @@ func (g FFmpegPreviewGenerator) generateFromObjectStore(video model.Video) (Vide
 	// Best-effort MP4 faststart remux so moov atom is placed at the start of the file.
 	if faststartPath, ok := g.tryRemuxFaststart(inputPath, workingDir, ext); ok {
 		if faststartFile, openErr := os.Open(faststartPath); openErr == nil {
-			_, _ = g.Store.PutObject(&s3.PutObjectInput{
+			_, _ = g.Store.PutObject(context.Background(), &s3.PutObjectInput{
 				Bucket:       aws.String(g.Bucket),
 				Key:          aws.String(key),
 				Body:         faststartFile,
@@ -123,7 +123,7 @@ func (g FFmpegPreviewGenerator) generateFromObjectStore(video model.Video) (Vide
 			return VideoPreviewResult{}, err
 		}
 		assetKey := assetPrefix + "/" + asset.name
-		if _, err := g.Store.PutObject(&s3.PutObjectInput{
+		if _, err := g.Store.PutObject(context.Background(), &s3.PutObjectInput{
 			Bucket:       aws.String(g.Bucket),
 			Key:          aws.String(assetKey),
 			Body:         bytes.NewReader(data),

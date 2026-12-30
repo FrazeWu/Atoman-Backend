@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,8 +22,9 @@ import (
 	"atoman/internal/platform/httpx"
 	"atoman/internal/service"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -115,7 +117,7 @@ type VideoImportPartUploadDTO struct {
 	UploadURL  string `json:"upload_url"`
 }
 
-func RegisterVideoImportRoutes(group *gin.RouterGroup, db *gorm.DB, s3Client *s3.S3) {
+func RegisterVideoImportRoutes(group *gin.RouterGroup, db *gorm.DB, s3Client *s3.Client) {
 	imports := group.Group("/imports")
 	imports.POST("", CreateVideoImport(db, s3Client))
 	imports.GET("", ListVideoImports(db))
@@ -132,7 +134,7 @@ func RegisterVideoImportRoutes(group *gin.RouterGroup, db *gorm.DB, s3Client *s3
 
 // registerVideoImportRoutes keeps package-local callers stable while route ownership
 // moves to internal/modules/video.
-func registerVideoImportRoutes(group *gin.RouterGroup, db *gorm.DB, s3Client *s3.S3) {
+func registerVideoImportRoutes(group *gin.RouterGroup, db *gorm.DB, s3Client *s3.Client) {
 	RegisterVideoImportRoutes(group, db, s3Client)
 }
 
@@ -146,7 +148,7 @@ func registerVideoImportRoutes(group *gin.RouterGroup, db *gorm.DB, s3Client *s3
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/videos/imports [post]
-func CreateVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
+func CreateVideoImport(db *gorm.DB, client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if client == nil || strings.TrimSpace(os.Getenv("S3_BUCKET")) == "" || strings.TrimSpace(os.Getenv("S3_URL_PREFIX")) == "" {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "存储服务不可用"})
@@ -179,7 +181,7 @@ func CreateVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 				return
 			}
 		}
-		created, err := client.CreateMultipartUpload(&s3.CreateMultipartUploadInput{
+		created, err := client.CreateMultipartUpload(c.Request.Context(), &s3.CreateMultipartUploadInput{
 			Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(objectKey),
 			ContentType: aws.String(input.ContentType),
 		})
@@ -187,7 +189,7 @@ func CreateVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法开始上传"})
 			return
 		}
-		uploadID := aws.StringValue(created.UploadId)
+		uploadID := aws.ToString(created.UploadId)
 		session := model.VideoImportSession{
 			UserID: userID, ChannelID: input.ChannelID, Status: videoImportUploading,
 			FileName: filepath.Base(input.FileName), FileSize: input.FileSize, ContentType: input.ContentType,
@@ -196,7 +198,7 @@ func CreateVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 		}
 		session.ID = id
 		if err := db.Create(&session).Error; err != nil {
-			_, _ = client.AbortMultipartUpload(&s3.AbortMultipartUploadInput{
+			_, _ = client.AbortMultipartUpload(c.Request.Context(), &s3.AbortMultipartUploadInput{
 				Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(objectKey), UploadId: aws.String(uploadID),
 			})
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -356,7 +358,7 @@ func SubmitVideoImport(db *gorm.DB) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/videos/imports/{id}/parts/{partNumber} [post]
-func CreateVideoImportPartUpload(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
+func CreateVideoImportPartUpload(db *gorm.DB, client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if client == nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "存储服务不可用"})
@@ -373,16 +375,15 @@ func CreateVideoImportPartUpload(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "分片序号无效"})
 			return
 		}
-		req, _ := client.UploadPartRequest(&s3.UploadPartInput{
+		presigned, err := s3.NewPresignClient(client).PresignUploadPart(c.Request.Context(), &s3.UploadPartInput{
 			Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey),
-			UploadId: aws.String(session.UploadID), PartNumber: aws.Int64(int64(partNumber)),
-		})
-		url, err := req.Presign(15 * time.Minute)
+			UploadId: aws.String(session.UploadID), PartNumber: aws.Int32(int32(partNumber)),
+		}, s3.WithPresignExpires(15*time.Minute))
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建上传地址"})
 			return
 		}
-		c.JSON(http.StatusOK, VideoImportPartUploadDTO{PartNumber: partNumber, UploadURL: url})
+		c.JSON(http.StatusOK, VideoImportPartUploadDTO{PartNumber: partNumber, UploadURL: presigned.URL})
 	}
 }
 
@@ -478,7 +479,7 @@ func CompleteVideoImportPart(db *gorm.DB) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/videos/imports/{id}/complete [post]
-func CompleteVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
+func CompleteVideoImport(db *gorm.DB, client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if client == nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "存储服务不可用"})
@@ -497,24 +498,24 @@ func CompleteVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 				return
 			}
 			_ = db.Model(&session).Update("status", videoImportCompleting).Error
-			completed := make([]*s3.CompletedPart, 0, len(parts))
+			completed := make([]types.CompletedPart, 0, len(parts))
 			for _, part := range parts {
-				completed = append(completed, &s3.CompletedPart{ETag: aws.String(part.ETag), PartNumber: aws.Int64(int64(part.PartNumber))})
+				completed = append(completed, types.CompletedPart{ETag: aws.String(part.ETag), PartNumber: aws.Int32(int32(part.PartNumber))})
 			}
-			_, completeErr := client.CompleteMultipartUpload(&s3.CompleteMultipartUploadInput{
+			_, completeErr := client.CompleteMultipartUpload(c.Request.Context(), &s3.CompleteMultipartUploadInput{
 				Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey), UploadId: aws.String(session.UploadID),
-				MultipartUpload: &s3.CompletedMultipartUpload{Parts: completed},
+				MultipartUpload: &types.CompletedMultipartUpload{Parts: completed},
 			})
 			if completeErr != nil {
-				head, headErr := client.HeadObject(&s3.HeadObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey)})
-				if headErr != nil || aws.Int64Value(head.ContentLength) != session.FileSize {
+				head, headErr := client.HeadObject(c.Request.Context(), &s3.HeadObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey)})
+				if headErr != nil || aws.ToInt64(head.ContentLength) != session.FileSize {
 					_ = db.Model(&session).Updates(map[string]any{"status": videoImportFailed, "error_message": "完成文件上传失败"}).Error
 					c.JSON(http.StatusInternalServerError, gin.H{"error": "完成文件上传失败"})
 					return
 				}
 			}
 			if err := validateStoredVideoImport(client, session); err != nil {
-				_, _ = client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey)})
+				_, _ = client.DeleteObject(c.Request.Context(), &s3.DeleteObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey)})
 				_ = db.Model(&session).Updates(map[string]any{"status": videoImportFailed, "error_message": "视频文件内容无效"}).Error
 				c.JSON(http.StatusBadRequest, gin.H{"error": "视频文件内容无效"})
 				return
@@ -550,7 +551,7 @@ func CompleteVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/videos/imports/{id}/retry [post]
-func RetryVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
+func RetryVideoImport(db *gorm.DB, client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session, err := loadVideoImport(db, c)
 		if err != nil {
@@ -566,10 +567,10 @@ func RetryVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "存储服务不可用"})
 				return
 			}
-			_, _ = client.AbortMultipartUpload(&s3.AbortMultipartUploadInput{
+			_, _ = client.AbortMultipartUpload(c.Request.Context(), &s3.AbortMultipartUploadInput{
 				Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey), UploadId: aws.String(session.UploadID),
 			})
-			created, err := client.CreateMultipartUpload(&s3.CreateMultipartUploadInput{
+			created, err := client.CreateMultipartUpload(c.Request.Context(), &s3.CreateMultipartUploadInput{
 				Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey), ContentType: aws.String(session.ContentType),
 			})
 			if err != nil {
@@ -577,7 +578,7 @@ func RetryVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 				return
 			}
 			updates := map[string]any{
-				"upload_id": aws.StringValue(created.UploadId), "completed_parts_json": "[]",
+				"upload_id": aws.ToString(created.UploadId), "completed_parts_json": "[]",
 				"status": videoImportUploading, "error_message": "",
 			}
 			if err := db.Model(&session).Updates(updates).Error; err != nil {
@@ -628,7 +629,7 @@ func RetryVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/videos/imports/{id} [delete]
-func CancelVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
+func CancelVideoImport(db *gorm.DB, client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session, err := loadVideoImport(db, c)
 		if err != nil {
@@ -641,11 +642,11 @@ func CancelVideoImport(db *gorm.DB, client *s3.S3) gin.HandlerFunc {
 		}
 		if client != nil {
 			if session.UploadCompletedAt == nil {
-				_, _ = client.AbortMultipartUpload(&s3.AbortMultipartUploadInput{
+				_, _ = client.AbortMultipartUpload(c.Request.Context(), &s3.AbortMultipartUploadInput{
 					Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey), UploadId: aws.String(session.UploadID),
 				})
 			} else {
-				_, _ = client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey)})
+				_, _ = client.DeleteObject(c.Request.Context(), &s3.DeleteObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey)})
 			}
 		}
 		if err := db.Model(&session).Updates(map[string]any{"status": videoImportCanceled, "error_message": ""}).Error; err != nil {
@@ -835,8 +836,8 @@ func videoImportPublicURL(key string) string {
 	return strings.TrimRight(os.Getenv("S3_URL_PREFIX"), "/") + "/" + strings.TrimLeft(key, "/")
 }
 
-func validateStoredVideoImport(client *s3.S3, session model.VideoImportSession) error {
-	object, err := client.GetObject(&s3.GetObjectInput{
+func validateStoredVideoImport(client *s3.Client, session model.VideoImportSession) error {
+	object, err := client.GetObject(context.Background(), &s3.GetObjectInput{
 		Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(session.ObjectKey), Range: aws.String("bytes=0-31"),
 	})
 	if err != nil {

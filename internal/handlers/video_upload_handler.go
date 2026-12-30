@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -47,7 +47,7 @@ type multipartFile interface {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/videos/upload-video [post]
-func UploadVideoFile(s3Client *s3.S3) gin.HandlerFunc {
+func UploadVideoFile(s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := fmt.Sprintf("%v", c.MustGet("userID"))
 
@@ -118,7 +118,7 @@ func UploadVideoFile(s3Client *s3.S3) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/videos/upload-cover [post]
-func UploadVideoCover(s3Client *s3.S3) gin.HandlerFunc {
+func UploadVideoCover(s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := fmt.Sprintf("%v", c.MustGet("userID"))
 
@@ -185,7 +185,7 @@ func UploadVideoCover(s3Client *s3.S3) gin.HandlerFunc {
 // @Produce json
 // @Success 200 "成功"
 // @Router /api/v1/videos/upload-subtitle [post]
-func UploadVideoSubtitle(s3Client *s3.S3) gin.HandlerFunc {
+func UploadVideoSubtitle(s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		file, header, err := c.Request.FormFile("subtitle")
 		if err != nil {

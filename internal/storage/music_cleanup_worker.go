@@ -12,8 +12,8 @@ import (
 
 	"atoman/internal/model"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -44,7 +44,7 @@ func enqueueFailedMusicObjectDeletion(key string) error {
 		Create(&model.MusicCleanupJob{Key: key, NextAttemptAt: time.Now().UTC()}).Error
 }
 
-func StartMusicCleanupWorker(ctx context.Context, db *gorm.DB, client *s3.S3) <-chan struct{} {
+func StartMusicCleanupWorker(ctx context.Context, db *gorm.DB, client *s3.Client) <-chan struct{} {
 	done := make(chan struct{})
 	ConfigureMusicCleanupQueue(db)
 	if db == nil || client == nil {
@@ -82,7 +82,7 @@ func StartMusicCleanupWorker(ctx context.Context, db *gorm.DB, client *s3.S3) <-
 
 // RunMusicObjectCleanupOnce is safe across multiple worker instances.
 // Claiming is atomic and stale leases may be reclaimed after a crash.
-func RunMusicObjectCleanupOnce(ctx context.Context, db *gorm.DB, client *s3.S3) (bool, error) {
+func RunMusicObjectCleanupOnce(ctx context.Context, db *gorm.DB, client *s3.Client) (bool, error) {
 	if db == nil || client == nil {
 		return false, nil
 	}
@@ -111,7 +111,7 @@ func RunMusicObjectCleanupOnce(ctx context.Context, db *gorm.DB, client *s3.S3) 
 	var failed error
 	for _, job := range jobs {
 		deleteCtx, cancelDelete := context.WithTimeout(ctx, 15*time.Second)
-		_, deleteErr := client.DeleteObjectWithContext(deleteCtx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(job.Key)})
+		_, deleteErr := client.DeleteObject(deleteCtx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(job.Key)})
 		cancelDelete()
 		writeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		if deleteErr == nil {

@@ -7,16 +7,16 @@ import (
 	"os"
 	"strings"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 type s3ExportAssetReader struct {
-	client *s3.S3
+	client *s3.Client
 	bucket string
 }
 
-func NewS3ExportAssetReader(client *s3.S3) ExportAssetReader {
+func NewS3ExportAssetReader(client *s3.Client) ExportAssetReader {
 	bucket := strings.TrimSpace(os.Getenv("S3_BUCKET"))
 	if client == nil || bucket == "" {
 		return nil
@@ -28,7 +28,7 @@ func (r *s3ExportAssetReader) ReadExportAsset(ctx context.Context, key string, s
 	if strings.TrimSpace(key) == "" || size < 0 {
 		return nil, fmt.Errorf("invalid export asset")
 	}
-	object, err := r.client.GetObjectWithContext(ctx, &s3.GetObjectInput{Bucket: aws.String(r.bucket), Key: aws.String(key)})
+	object, err := r.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(r.bucket), Key: aws.String(key)})
 	if err != nil {
 		return nil, err
 	}

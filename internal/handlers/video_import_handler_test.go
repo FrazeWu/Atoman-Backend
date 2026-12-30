@@ -9,10 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -22,7 +21,7 @@ import (
 	contentmodule "atoman/internal/modules/content"
 )
 
-func fakeVideoImportS3(t *testing.T, onDelete ...func(*http.Request)) *s3.S3 {
+func fakeVideoImportS3(t *testing.T, onDelete ...func(*http.Request)) *s3.Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
@@ -45,15 +44,15 @@ func fakeVideoImportS3(t *testing.T, onDelete ...func(*http.Request)) *s3.S3 {
 		}
 	}))
 	t.Cleanup(server.Close)
-	sess, err := session.NewSession(&aws.Config{
-		Region: aws.String("us-test-1"), Endpoint: aws.String(server.URL),
-		Credentials: credentials.NewStaticCredentials("access", "secret", ""), S3ForcePathStyle: aws.Bool(true),
+	return s3.New(s3.Options{
+		Region:       "us-test-1",
+		BaseEndpoint: aws.String(server.URL),
+		Credentials:  credentials.NewStaticCredentialsProvider("access", "secret", ""),
+		UsePathStyle: true,
 	})
-	require.NoError(t, err)
-	return s3.New(sess)
 }
 
-func videoImportTestRouter(db *gorm.DB, client *s3.S3, userID uuid.UUID) *gin.Engine {
+func videoImportTestRouter(db *gorm.DB, client *s3.Client, userID uuid.UUID) *gin.Engine {
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set("userID", userID)

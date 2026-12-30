@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -28,7 +28,7 @@ type AlbumInput struct {
 	EditSummary string `form:"edit_summary"`
 }
 
-func SetupAlbumRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupAlbumRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	albums := router.Group("/api/v1/albums")
 	{
 		albums.GET("", GetAlbumsHandler(db))
@@ -112,7 +112,7 @@ func GetAlbumHandler(db *gorm.DB) gin.HandlerFunc {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/albums [post]
-func CreateAlbumHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func CreateAlbumHandler(db *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var input AlbumInput
 		if err := c.ShouldBind(&input); err != nil {
@@ -184,7 +184,7 @@ func CreateAlbumHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 					return
 				}
 
-				_, err = s3Client.PutObject(&s3.PutObjectInput{
+				_, err = s3Client.PutObject(c.Request.Context(), &s3.PutObjectInput{
 					Bucket: aws.String(os.Getenv("S3_BUCKET")),
 					Key:    aws.String(coverKey),
 					Body:   coverFile,
@@ -321,7 +321,7 @@ func splitArtistNames(value string) []string {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/albums/{id} [delete]
-func DeleteAlbumHandler(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func DeleteAlbumHandler(db *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.Param("id")
 		var album model.Album

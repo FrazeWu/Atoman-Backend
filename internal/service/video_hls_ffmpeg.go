@@ -17,8 +17,8 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 )
 
@@ -144,7 +144,7 @@ func (g FFmpegHLSGenerator) GenerateHLS(video model.Video) (VideoHLSResult, erro
 		return VideoHLSResult{}, fmt.Errorf("cannot resolve R2 object key from video URL: %s", video.VideoURL)
 	}
 
-	object, err := g.Store.GetObject(&s3.GetObjectInput{Bucket: aws.String(g.Bucket), Key: aws.String(key)})
+	object, err := g.Store.GetObject(context.Background(), &s3.GetObjectInput{Bucket: aws.String(g.Bucket), Key: aws.String(key)})
 	if err != nil {
 		return VideoHLSResult{}, fmt.Errorf("download video from R2 for HLS: %w", err)
 	}
@@ -326,7 +326,7 @@ func (g FFmpegHLSGenerator) putHLSFile(path, key, contentType string) error {
 	if err != nil {
 		return err
 	}
-	_, err = g.Store.PutObject(&s3.PutObjectInput{
+	_, err = g.Store.PutObject(context.Background(), &s3.PutObjectInput{
 		Bucket:       aws.String(g.Bucket),
 		Key:          aws.String(key),
 		Body:         bytes.NewReader(data),

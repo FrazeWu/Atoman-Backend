@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -16,7 +16,7 @@ import (
 const defaultMusicImportWorkerPollInterval = 5 * time.Second
 
 // StartImportWorker starts media processing only when S3-backed imports are available.
-func StartImportWorker(ctx context.Context, db *gorm.DB, s3Client *s3.S3) <-chan struct{} {
+func StartImportWorker(ctx context.Context, db *gorm.DB, s3Client *s3.Client) <-chan struct{} {
 	done := make(chan struct{})
 	if db == nil || s3Client == nil || !strings.EqualFold(strings.TrimSpace(os.Getenv("STORAGE_TYPE")), "s3") {
 		close(done)

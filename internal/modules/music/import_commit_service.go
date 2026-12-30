@@ -2,6 +2,7 @@ package music
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,8 +23,8 @@ import (
 	revisionservice "atoman/internal/service"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -1161,7 +1162,7 @@ func (s *Service) promoteAlbumImportAsset(rawURL, destinationKey string, importI
 		return "", "", "", errors.New("object storage bucket and URL prefix are required to preserve imported media")
 	}
 	escapedSource := strings.ReplaceAll(url.PathEscape(bucket+"/"+sourceKey), "%2F", "/")
-	if _, err := s.s3.CopyObject(&s3.CopyObjectInput{
+	if _, err := s.s3.CopyObject(context.Background(), &s3.CopyObjectInput{
 		Bucket:     aws.String(bucket),
 		CopySource: aws.String(escapedSource),
 		Key:        aws.String(destinationKey),
@@ -1213,7 +1214,7 @@ func (s *Service) promoteRemoteAlbumAsset(rawURL, destinationKey string) (string
 	if contentType == "" {
 		contentType = "image/jpeg"
 	}
-	if _, err := s.s3.PutObject(&s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(destinationKey), Body: bytes.NewReader(body), ContentType: aws.String(contentType)}); err != nil {
+	if _, err := s.s3.PutObject(context.Background(), &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(destinationKey), Body: bytes.NewReader(body), ContentType: aws.String(contentType)}); err != nil {
 		log.Printf("WARN: keep remote music asset URL after object storage write failed: url=%s error=%v", rawURL, err)
 		return rawURL, "", "", nil
 	}
@@ -1279,7 +1280,7 @@ func (s *Service) deleteAlbumImportObjects(keys []string) {
 			continue
 		}
 		seen[key] = true
-		if _, err := s.s3.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+		if _, err := s.s3.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
 			log.Printf("delete album import object %s: %v", key, err)
 		}
 	}

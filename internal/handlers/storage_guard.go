@@ -3,7 +3,7 @@ package handlers
 import (
 	"net/http"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 )
 
@@ -14,7 +14,7 @@ func abortStorageUnavailable(c *gin.Context) {
 	})
 }
 
-func requireS3(c *gin.Context, s3Client *s3.S3) bool {
+func requireS3(c *gin.Context, s3Client *s3.Client) bool {
 	if s3Client != nil {
 		return true
 	}

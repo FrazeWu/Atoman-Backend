@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -9,8 +10,8 @@ import (
 	"testing"
 
 	"atoman/internal/model"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 )
 
@@ -47,15 +48,15 @@ type previewObjectStoreFake struct {
 	keys   []string
 }
 
-func (s *previewObjectStoreFake) GetObject(input *s3.GetObjectInput) (*s3.GetObjectOutput, error) {
-	if aws.StringValue(input.Key) != "video/imports/source.mp4" {
-		return nil, fmt.Errorf("unexpected source key: %s", aws.StringValue(input.Key))
+func (s *previewObjectStoreFake) GetObject(_ context.Context, input *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	if aws.ToString(input.Key) != "video/imports/source.mp4" {
+		return nil, fmt.Errorf("unexpected source key: %s", aws.ToString(input.Key))
 	}
 	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(s.source))}, nil
 }
 
-func (s *previewObjectStoreFake) PutObject(input *s3.PutObjectInput) (*s3.PutObjectOutput, error) {
-	s.keys = append(s.keys, aws.StringValue(input.Key))
+func (s *previewObjectStoreFake) PutObject(_ context.Context, input *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	s.keys = append(s.keys, aws.ToString(input.Key))
 	return &s3.PutObjectOutput{}, nil
 }
 

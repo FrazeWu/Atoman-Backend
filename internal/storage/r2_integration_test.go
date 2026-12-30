@@ -8,8 +8,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
@@ -27,15 +27,15 @@ func TestConfiguredR2BookEvidenceObjectLifecycle(t *testing.T) {
 	bucket := os.Getenv("S3_BUCKET")
 	key := fmt.Sprintf("books/private/publication-evidence/integration/%s.pdf", uuid.NewString())
 	cleanup := func() {
-		_, _ = client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	}
 	t.Cleanup(cleanup)
 
 	first := []byte("%PDF-1.7 first evidence")
-	_, err = client.PutObject(&s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(first), ContentType: aws.String("application/pdf")})
+	_, err = client.PutObject(context.Background(), &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(first), ContentType: aws.String("application/pdf")})
 	require.NoError(t, err)
 
-	readObject, err := client.GetObject(&s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	readObject, err := client.GetObject(context.Background(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	require.NoError(t, err)
 	readFirst, err := io.ReadAll(readObject.Body)
 	_ = readObject.Body.Close()
@@ -43,17 +43,17 @@ func TestConfiguredR2BookEvidenceObjectLifecycle(t *testing.T) {
 	require.Equal(t, first, readFirst)
 
 	second := []byte("%PDF-1.7 replaced evidence")
-	_, err = client.PutObject(&s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(second), ContentType: aws.String("application/pdf")})
+	_, err = client.PutObject(context.Background(), &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(second), ContentType: aws.String("application/pdf")})
 	require.NoError(t, err)
-	readObject, err = client.GetObject(&s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	readObject, err = client.GetObject(context.Background(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	require.NoError(t, err)
 	readSecond, err := io.ReadAll(readObject.Body)
 	_ = readObject.Body.Close()
 	require.NoError(t, err)
 	require.Equal(t, second, readSecond)
 
-	_, err = client.DeleteObjectWithContext(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	_, err = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	require.NoError(t, err)
-	_, err = client.GetObject(&s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	_, err = client.GetObject(context.Background(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	require.Error(t, err)
 }

@@ -18,10 +18,9 @@ import (
 	"atoman/internal/model"
 	"atoman/internal/platform/authctx"
 	"atoman/internal/testdb"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -52,23 +51,27 @@ func TestBookLiveStackChromeAcceptance(t *testing.T) {
 	require.NoError(t, db.Create(&otherUser).Error)
 	owner := authctx.CurrentUser{ID: ownerUser.UUID, Role: authctx.RoleUser}
 	other := authctx.CurrentUser{ID: otherUser.UUID, Role: authctx.RoleUser}
-	awsSession, err := session.NewSession(&aws.Config{Region: aws.String("us-east-1"), Endpoint: aws.String(os.Getenv("BOOK_QA_MINIO_ENDPOINT")), Credentials: credentials.NewStaticCredentials(os.Getenv("BOOK_QA_S3_ACCESS_KEY"), os.Getenv("BOOK_QA_S3_SECRET_KEY"), ""), S3ForcePathStyle: aws.Bool(true), DisableSSL: aws.Bool(true), MaxRetries: aws.Int(1)})
-	require.NoError(t, err)
-	client := s3.New(awsSession)
+	client := s3.New(s3.Options{
+		Region:           "us-east-1",
+		BaseEndpoint:     aws.String(os.Getenv("BOOK_QA_MINIO_ENDPOINT")),
+		Credentials:      credentials.NewStaticCredentialsProvider(os.Getenv("BOOK_QA_S3_ACCESS_KEY"), os.Getenv("BOOK_QA_S3_SECRET_KEY"), ""),
+		UsePathStyle:     true,
+		RetryMaxAttempts: 2,
+	})
 	mainBucket := "atoman-books-qa-main-20261104"
 	privateBucket := "atoman-books-qa-private-20261104"
 	for _, bucket := range []string{mainBucket, privateBucket} {
-		_, err = client.CreateBucket(&s3.CreateBucketInput{Bucket: aws.String(bucket)})
+		_, err := client.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String(bucket)})
 		require.NoError(t, err)
 	}
 	objectKey := "book/revisions/qa-actual-minio-file.txt"
 	bookBody := "AToMAN QA: 这是来自独立 MinIO 的真实 TXT 文件。\n实际对象存储中的章节\n这是第二段可供阅读器渲染的内容。\n"
-	_, err = client.PutObject(&s3.PutObjectInput{Bucket: aws.String(privateBucket), Key: aws.String(objectKey), Body: strings.NewReader(bookBody), ContentType: aws.String("text/plain; charset=utf-8")})
+	_, err := client.PutObject(context.Background(), &s3.PutObjectInput{Bucket: aws.String(privateBucket), Key: aws.String(objectKey), Body: strings.NewReader(bookBody), ContentType: aws.String("text/plain; charset=utf-8")})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_, _ = client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(privateBucket), Key: aws.String(objectKey)})
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(privateBucket), Key: aws.String(objectKey)})
 		for _, b := range []string{privateBucket, mainBucket} {
-			_, _ = client.DeleteBucket(&s3.DeleteBucketInput{Bucket: aws.String(b)})
+			_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(b)})
 		}
 	})
 	service := NewService(db).WithS3(client)

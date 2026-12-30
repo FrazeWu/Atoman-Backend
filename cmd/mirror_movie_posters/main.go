@@ -25,9 +25,9 @@ import (
 
 	"atoman/internal/model"
 	"atoman/internal/storage"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"gorm.io/driver/postgres"
@@ -258,16 +258,16 @@ func run(path, env string, apply bool) error {
 			if err := workCtx.Err(); err != nil {
 				return err
 			}
-			head, err := store.HeadObjectWithContext(workCtx, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(p.key)})
+			head, err := store.HeadObject(workCtx, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(p.key)})
 			if err != nil {
-				var failure awserr.RequestFailure
-				if !errors.As(err, &failure) || failure.StatusCode() != http.StatusNotFound {
+				var failure *smithyhttp.ResponseError
+				if !errors.As(err, &failure) || failure.HTTPStatusCode() != http.StatusNotFound {
 					return fmt.Errorf("%s object existence check failed", p.QID)
 				}
 				if err = storage.PutImmutablePublicObject(store, bucket, p.key, p.mime, bytes.NewReader(p.data)); err != nil {
 					return fmt.Errorf("%s object upload failed", p.QID)
 				}
-			} else if aws.Int64Value(head.ContentLength) != int64(len(p.data)) {
+			} else if aws.ToInt64(head.ContentLength) != int64(len(p.data)) {
 				return fmt.Errorf("%s existing object size mismatch", p.QID)
 			}
 			present := false

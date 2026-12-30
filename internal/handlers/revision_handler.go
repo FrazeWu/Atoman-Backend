@@ -20,11 +20,11 @@ import (
 	"atoman/internal/service"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 // SetupRevisionRoutes registers revision-related routes
-func SetupRevisionRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupRevisionRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	revisionService := service.NewRevisionService(db)
 
 	// Album revisions
@@ -223,7 +223,7 @@ func GetAlbumRevisionDiffHandler(revisionService *service.RevisionService) gin.H
 // @Security CookieAuth
 // @Router /api/v1/albums/{id}/revisions [post]
 // CreateAlbumRevisionHandler creates a new album revision
-func CreateAlbumRevisionHandler(db *gorm.DB, revisionService *service.RevisionService, s3Client *s3.S3) gin.HandlerFunc {
+func CreateAlbumRevisionHandler(db *gorm.DB, revisionService *service.RevisionService, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		albumID, err := uuid.Parse(c.Param("id"))
 		if err != nil {
@@ -508,7 +508,7 @@ func GetSongRevisionDiffHandler(revisionService *service.RevisionService) gin.Ha
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/songs/{id}/revisions [post]
-func CreateSongRevisionHandler(db *gorm.DB, revisionService *service.RevisionService, s3Client *s3.S3) gin.HandlerFunc {
+func CreateSongRevisionHandler(db *gorm.DB, revisionService *service.RevisionService, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		songID, err := uuid.Parse(c.Param("id"))
 		if err != nil {
@@ -611,7 +611,7 @@ func writeRevisionCreateError(c *gin.Context, err error) {
 	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 }
 
-func promoteAlbumRevisionAssets(db *gorm.DB, s3Client *s3.S3, albumID, editorID uuid.UUID, changes map[string]interface{}) ([]string, []string, []uuid.UUID, error) {
+func promoteAlbumRevisionAssets(db *gorm.DB, s3Client *s3.Client, albumID, editorID uuid.UUID, changes map[string]interface{}) ([]string, []string, []uuid.UUID, error) {
 	oldKeys := []string{}
 	newKeys := []string{}
 	consumedAssetIDs := []uuid.UUID{}
@@ -701,7 +701,7 @@ func promoteAlbumRevisionAssets(db *gorm.DB, s3Client *s3.S3, albumID, editorID 
 	return oldKeys, newKeys, consumedAssetIDs, nil
 }
 
-func promoteSongRevisionAssets(db *gorm.DB, s3Client *s3.S3, editorID, songID uuid.UUID, changes map[string]interface{}) ([]string, []string, error) {
+func promoteSongRevisionAssets(db *gorm.DB, s3Client *s3.Client, editorID, songID uuid.UUID, changes map[string]interface{}) ([]string, []string, error) {
 	coverURL, ok := changes["cover_url"].(string)
 	if !ok || strings.TrimSpace(coverURL) == "" {
 		return nil, nil, nil

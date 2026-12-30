@@ -17,10 +17,9 @@ import (
 	"testing"
 
 	"atoman/internal/model"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	awssession "github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 )
 
@@ -93,7 +92,12 @@ func TestMusicCreationRealAudioWikiEndToEnd(t *testing.T) {
 	t.Setenv("S3_BUCKET", "bucket")
 	t.Setenv("S3_URL_PREFIX", prefix)
 	t.Setenv("MUSIC_PLAYBACK_URL_PREFIX", prefix)
-	s.s3 = s3.New(awssession.Must(awssession.NewSession(&aws.Config{Endpoint: aws.String(objects.URL), Region: aws.String("test"), S3ForcePathStyle: aws.Bool(true), Credentials: credentials.NewStaticCredentials("test", "test", "")})))
+	s.s3 = s3.New(s3.Options{
+		BaseEndpoint: aws.String(objects.URL),
+		Region:       "test",
+		UsePathStyle: true,
+		Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+	})
 	audioPath := filepath.Join(t.TempDir(), "track.mp3")
 	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-metadata", "title=Track", "-metadata", "album=Source Album", "-metadata", "artist=Source Artist", "-y", audioPath).CombinedOutput(); err != nil {
 		t.Fatalf("generate audio: %s %v", output, err)

@@ -20,14 +20,14 @@ import (
 	"atoman/internal/platform/apperr"
 	"atoman/internal/platform/authctx"
 	"atoman/internal/storage"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 var posterKey = regexp.MustCompile(`^[a-f0-9]{64}\.(jpg|png)$`)
 
-func (s *Service) WithPosterStore(store *s3.S3) *Service {
+func (s *Service) WithPosterStore(store *s3.Client) *Service {
 	if store != nil {
 		s.posterStore = store
 	}

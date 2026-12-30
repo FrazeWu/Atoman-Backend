@@ -1,20 +1,21 @@
 package storage
 
 import (
+	"context"
 	"io"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 // ObjectWriter is the smallest shared contract needed by ordinary uploads.
 type ObjectWriter interface {
-	PutObject(*s3.PutObjectInput) (*s3.PutObjectOutput, error)
+	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
 }
 
 // ObjectDeleter is the smallest shared contract needed by object cleanup.
 type ObjectDeleter interface {
-	DeleteObject(*s3.DeleteObjectInput) (*s3.DeleteObjectOutput, error)
+	DeleteObject(context.Context, *s3.DeleteObjectInput, ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
 }
 
 // ImmutableCacheControl is applied to content-addressed or UUID-keyed public assets.
@@ -39,12 +40,12 @@ func putPublicObject(store ObjectWriter, bucket, key, contentType, cacheControl 
 	if cacheControl != "" {
 		input.CacheControl = aws.String(cacheControl)
 	}
-	_, err := store.PutObject(input)
+	_, err := store.PutObject(context.Background(), input)
 	return err
 }
 
 func DeleteObject(store ObjectDeleter, bucket, key string) error {
-	_, err := store.DeleteObject(&s3.DeleteObjectInput{
+	_, err := store.DeleteObject(context.Background(), &s3.DeleteObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(key),
 	})

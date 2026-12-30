@@ -1,14 +1,14 @@
 package handlers
 
 import (
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"atoman/internal/middleware"
 )
 
-func SetupAdminRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupAdminRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	router.GET("/api/v1/site/access", GetPublicSiteAccessHandler(db))
 	router.GET("/api/v1/settings/public/site-access", GetPublicSiteAccessHandler(db))
 

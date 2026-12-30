@@ -19,10 +19,9 @@ import (
 	"atoman/internal/platform/authctx"
 	"atoman/internal/testdb"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -61,11 +60,11 @@ func validPNGBytes() []byte {
 	}
 }
 
-func fakeS3ClientForUploadTest(t *testing.T, capturedPath *string, capturedContentType *string) *s3.S3 {
+func fakeS3ClientForUploadTest(t *testing.T, capturedPath *string, capturedContentType *string) *s3.Client {
 	return fakeS3ClientForUploadTestWithACL(t, capturedPath, capturedContentType, nil)
 }
 
-func fakeS3ClientForUploadTestWithACL(t *testing.T, capturedPath *string, capturedContentType *string, capturedACL *string) *s3.S3 {
+func fakeS3ClientForUploadTestWithACL(t *testing.T, capturedPath *string, capturedContentType *string, capturedACL *string) *s3.Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
@@ -85,16 +84,12 @@ func fakeS3ClientForUploadTestWithACL(t *testing.T, capturedPath *string, captur
 	}))
 	t.Cleanup(server.Close)
 
-	sess, err := session.NewSession(&aws.Config{
-		Region:           aws.String("us-test-1"),
-		Endpoint:         aws.String(server.URL),
-		Credentials:      credentials.NewStaticCredentials("access", "secret", ""),
-		S3ForcePathStyle: aws.Bool(true),
+	return s3.New(s3.Options{
+		Region:       "us-test-1",
+		BaseEndpoint: aws.String(server.URL),
+		Credentials:  credentials.NewStaticCredentialsProvider("access", "secret", ""),
+		UsePathStyle: true,
 	})
-	if err != nil {
-		t.Fatalf("new s3 session: %v", err)
-	}
-	return s3.New(sess)
 }
 
 func TestUploadMusicAssetStoresInS3AndPersistsMediaAsset(t *testing.T) {
@@ -300,15 +295,12 @@ func TestUploadAssetDeletesObjectWhenMediaAssetPersistenceFails(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	sess, err := session.NewSession(&aws.Config{
-		Region:           aws.String("us-test-1"),
-		Endpoint:         aws.String(server.URL),
-		Credentials:      credentials.NewStaticCredentials("access", "secret", ""),
-		S3ForcePathStyle: aws.Bool(true),
+	testClient := s3.New(s3.Options{
+		Region:       "us-test-1",
+		BaseEndpoint: aws.String(server.URL),
+		Credentials:  credentials.NewStaticCredentialsProvider("access", "secret", ""),
+		UsePathStyle: true,
 	})
-	if err != nil {
-		t.Fatalf("new s3 session: %v", err)
-	}
 
 	db := testdb.Open(t) // Inject the database failure after the object has been uploaded.
 	if err := db.AutoMigrate(&model.MediaAsset{}); err != nil {
@@ -328,7 +320,7 @@ func TestUploadAssetDeletesObjectWhenMediaAssetPersistenceFails(t *testing.T) {
 	r := gin.New()
 	r.POST("/uploads", func(c *gin.Context) {
 		authctx.SetCurrentUser(c, authctx.CurrentUser{ID: uuid.New(), Role: authctx.RoleUser})
-		UploadAsset(db, s3.New(sess))(c)
+		UploadAsset(db, testClient)(c)
 	})
 	body, contentType := multipartUploadBody(t, "music.cover", "avatar.png", "image/png", validPNGBytes())
 	req := httptest.NewRequest(http.MethodPost, "/uploads", body)

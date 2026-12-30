@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -20,7 +20,7 @@ import (
 )
 
 // SetupBlogUploadRoutes configures blog media upload routes
-func SetupBlogUploadRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupBlogUploadRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	blog := router.Group("/api/v1/blog")
 	protected := blog.Group("")
 	protected.Use(middleware.AuthMiddleware())
@@ -45,7 +45,7 @@ func SetupBlogUploadRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
 // @Security BearerAuth
 // @Security CookieAuth
 // @Router /api/v1/blog/upload-image [post]
-func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
+func UploadBlogImage(db *gorm.DB, s3Client *s3.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Get authenticated user ID
 		userIDVal, exists := c.Get("user_id")
@@ -137,7 +137,7 @@ func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 		if !requireS3(c, s3Client) {
 			return
 		}
-		_, err = s3Client.PutObject(&s3.PutObjectInput{
+		_, err = s3Client.PutObject(c.Request.Context(), &s3.PutObjectInput{
 			Bucket:       aws.String(os.Getenv("S3_BUCKET")),
 			Key:          aws.String(s3Key),
 			Body:         uploadBody,
@@ -151,7 +151,7 @@ func UploadBlogImage(db *gorm.DB, s3Client *s3.S3) gin.HandlerFunc {
 
 		imageURL := strings.TrimRight(os.Getenv("S3_URL_PREFIX"), "/") + "/" + s3Key
 		if err := db.Create(&model.MediaAsset{UserID: &ownerID, Purpose: "blog.image", URL: imageURL, Key: s3Key, ContentType: contentType, Size: uploadSize}).Error; err != nil {
-			_, _ = s3Client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(s3Key)})
+			_, _ = s3Client.DeleteObject(c.Request.Context(), &s3.DeleteObjectInput{Bucket: aws.String(os.Getenv("S3_BUCKET")), Key: aws.String(s3Key)})
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to persist image metadata"})
 			return
 		}

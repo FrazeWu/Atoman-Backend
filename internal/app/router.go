@@ -45,7 +45,7 @@ import (
 	"atoman/internal/platform/llm"
 	"atoman/internal/service"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -63,7 +63,7 @@ func RegisterV1Routes(
 	r *gin.Engine,
 	db *gorm.DB,
 	emailService *service.EmailService,
-	s3Client *s3.S3,
+	s3Client *s3.Client,
 	userHub *collab.UserHub,
 	collabHub *collab.Hub,
 	paperServices ...*papers.Service,
@@ -81,7 +81,7 @@ func RegisterV1RoutesWithNotifications(
 	r *gin.Engine,
 	db *gorm.DB,
 	emailService *service.EmailService,
-	s3Client *s3.S3,
+	s3Client *s3.Client,
 	userHub *collab.UserHub,
 	collabHub *collab.Hub,
 	passedPaperService *papers.Service,

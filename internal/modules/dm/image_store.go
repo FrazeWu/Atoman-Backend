@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-func NewImageStoreFromEnv(client *s3.S3) ImageStore {
+func NewImageStoreFromEnv(client *s3.Client) ImageStore {
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("STORAGE_TYPE")), "local") {
 		root := strings.TrimSpace(os.Getenv("DM_LOCAL_DIR"))
 		if root == "" {
@@ -89,16 +89,16 @@ func (s *localImageStore) Delete(_ context.Context, key string) error {
 func (s *localImageStore) IsLocal() bool { return true }
 
 type s3ImageStore struct {
-	client *s3.S3
+	client *s3.Client
 	bucket string
 }
 
-func (s *s3ImageStore) Put(_ context.Context, key, contentType string, body io.Reader, _ int64) error {
+func (s *s3ImageStore) Put(ctx context.Context, key, contentType string, body io.Reader, _ int64) error {
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return err
 	}
-	_, err = s.client.PutObject(&s3.PutObjectInput{
+	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:       aws.String(s.bucket),
 		Key:          aws.String(key),
 		Body:         bytes.NewReader(data),
@@ -107,19 +107,22 @@ func (s *s3ImageStore) Put(_ context.Context, key, contentType string, body io.R
 	})
 	return err
 }
-func (s *s3ImageStore) Open(_ context.Context, key string) (io.ReadCloser, error) {
-	out, err := s.client.GetObject(&s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+func (s *s3ImageStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
 		return nil, err
 	}
 	return out.Body, nil
 }
-func (s *s3ImageStore) SignedURL(_ context.Context, key string, ttl time.Duration) (string, error) {
-	request, _ := s.client.GetObjectRequest(&s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
-	return request.Presign(ttl)
+func (s *s3ImageStore) SignedURL(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	presigned, err := s3.NewPresignClient(s.client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)}, s3.WithPresignExpires(ttl))
+	if err != nil {
+		return "", err
+	}
+	return presigned.URL, nil
 }
-func (s *s3ImageStore) Delete(_ context.Context, key string) error {
-	_, err := s.client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+func (s *s3ImageStore) Delete(ctx context.Context, key string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	return err
 }
 func (s *s3ImageStore) IsLocal() bool { return false }

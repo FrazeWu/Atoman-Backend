@@ -4,7 +4,7 @@ import (
 	"atoman/internal/platform/cachex"
 	"time"
 
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"gorm.io/gorm"
 )
 
@@ -28,7 +28,7 @@ func (s *Service) WithBookUploadStore(store bookUploadStore) *Service {
 	return s
 }
 
-func (s *Service) WithS3(client *s3.S3) *Service {
+func (s *Service) WithS3(client *s3.Client) *Service {
 	s.bookUpload = newS3BookUploadStore(client)
 	s.bookResources = newPrivateBookResourceStore(client)
 	return s

@@ -26,8 +26,9 @@ import (
 	"atoman/internal/platform/authctx"
 	"atoman/internal/storage"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -99,11 +100,11 @@ type bookUploadStore interface {
 }
 
 type s3BookUploadStore struct {
-	client *s3.S3
+	client *s3.Client
 	bucket string
 }
 
-func newS3BookUploadStore(client *s3.S3) bookUploadStore {
+func newS3BookUploadStore(client *s3.Client) bookUploadStore {
 	bucket := strings.TrimSpace(os.Getenv("S3_BUCKET"))
 	if client == nil || bucket == "" {
 		return nil
@@ -113,7 +114,7 @@ func newS3BookUploadStore(client *s3.S3) bookUploadStore {
 
 // 共享桶的 book/ 前缀必须先在所有公开入口禁用直链；正文只经修订 API 读取。
 // 未显式确认入口已受保护时，仍要求使用独立私有桶。
-func newPrivateBookResourceStore(client *s3.S3) bookUploadStore {
+func newPrivateBookResourceStore(client *s3.Client) bookUploadStore {
 	if client == nil {
 		return nil
 	}
@@ -129,7 +130,7 @@ func newPrivateBookResourceStore(client *s3.S3) bookUploadStore {
 }
 
 func (s *s3BookUploadStore) CreateMultipartUpload(key, contentType string) (string, error) {
-	out, err := s.client.CreateMultipartUpload(&s3.CreateMultipartUploadInput{
+	out, err := s.client.CreateMultipartUpload(context.Background(), &s3.CreateMultipartUploadInput{
 		Bucket:      aws.String(s.bucket),
 		Key:         aws.String(key),
 		ContentType: aws.String(contentType),
@@ -137,20 +138,20 @@ func (s *s3BookUploadStore) CreateMultipartUpload(key, contentType string) (stri
 	if err != nil {
 		return "", err
 	}
-	return aws.StringValue(out.UploadId), nil
+	return aws.ToString(out.UploadId), nil
 }
 
 func (s *s3BookUploadStore) PresignUploadPart(key, uploadID string, partNumber int, expires time.Duration) (string, error) {
-	req, _ := s.client.UploadPartRequest(&s3.UploadPartInput{
+	presigned, err := s3.NewPresignClient(s.client).PresignUploadPart(context.Background(), &s3.UploadPartInput{
 		Bucket:     aws.String(s.bucket),
 		Key:        aws.String(key),
 		UploadId:   aws.String(uploadID),
-		PartNumber: aws.Int64(int64(partNumber)),
-	})
-	signedURL, err := req.Presign(expires)
+		PartNumber: aws.Int32(int32(partNumber)),
+	}, s3.WithPresignExpires(expires))
 	if err != nil {
 		return "", err
 	}
+	signedURL := presigned.URL
 	if _, err := url.ParseRequestURI(signedURL); err != nil {
 		return "", err
 	}
@@ -158,18 +159,18 @@ func (s *s3BookUploadStore) PresignUploadPart(key, uploadID string, partNumber i
 }
 
 func (s *s3BookUploadStore) CompleteMultipartUpload(key, uploadID string, parts []BookUploadPart) error {
-	completedParts := make([]*s3.CompletedPart, 0, len(parts))
+	completedParts := make([]types.CompletedPart, 0, len(parts))
 	for _, part := range parts {
-		completedParts = append(completedParts, &s3.CompletedPart{
+		completedParts = append(completedParts, types.CompletedPart{
 			ETag:       aws.String(part.ETag),
-			PartNumber: aws.Int64(int64(part.PartNumber)),
+			PartNumber: aws.Int32(int32(part.PartNumber)),
 		})
 	}
-	_, err := s.client.CompleteMultipartUpload(&s3.CompleteMultipartUploadInput{
+	_, err := s.client.CompleteMultipartUpload(context.Background(), &s3.CompleteMultipartUploadInput{
 		Bucket:   aws.String(s.bucket),
 		Key:      aws.String(key),
 		UploadId: aws.String(uploadID),
-		MultipartUpload: &s3.CompletedMultipartUpload{
+		MultipartUpload: &types.CompletedMultipartUpload{
 			Parts: completedParts,
 		},
 	})
@@ -177,15 +178,15 @@ func (s *s3BookUploadStore) CompleteMultipartUpload(key, uploadID string, parts 
 }
 
 func (s *s3BookUploadStore) ObjectSize(key string) (int64, error) {
-	out, err := s.client.HeadObject(&s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	out, err := s.client.HeadObject(context.Background(), &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
 		return 0, err
 	}
-	return aws.Int64Value(out.ContentLength), nil
+	return aws.ToInt64(out.ContentLength), nil
 }
 
 func (s *s3BookUploadStore) PutObject(key, contentType string, body io.ReadSeeker, size int64) error {
-	_, err := s.client.PutObject(&s3.PutObjectInput{
+	_, err := s.client.PutObject(context.Background(), &s3.PutObjectInput{
 		Bucket:        aws.String(s.bucket),
 		Key:           aws.String(key),
 		Body:          body,
@@ -196,7 +197,7 @@ func (s *s3BookUploadStore) PutObject(key, contentType string, body io.ReadSeeke
 }
 
 func (s *s3BookUploadStore) AbortMultipartUpload(key, uploadID string) error {
-	_, err := s.client.AbortMultipartUpload(&s3.AbortMultipartUploadInput{
+	_, err := s.client.AbortMultipartUpload(context.Background(), &s3.AbortMultipartUploadInput{
 		Bucket:   aws.String(s.bucket),
 		Key:      aws.String(key),
 		UploadId: aws.String(uploadID),
@@ -205,7 +206,7 @@ func (s *s3BookUploadStore) AbortMultipartUpload(key, uploadID string) error {
 }
 
 func (s *s3BookUploadStore) OpenObject(key string) (io.ReadCloser, error) {
-	out, err := s.client.GetObject(&s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	out, err := s.client.GetObject(context.Background(), &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
 		return nil, err
 	}
@@ -213,17 +214,17 @@ func (s *s3BookUploadStore) OpenObject(key string) (io.ReadCloser, error) {
 }
 
 func (s *s3BookUploadStore) DeleteObject(key string) error {
-	_, err := s.client.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	_, err := s.client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	return err
 }
 
 func (s *s3BookUploadStore) CopyObject(sourceKey, destinationKey, contentType string) error {
-	_, err := s.client.CopyObject(&s3.CopyObjectInput{
+	_, err := s.client.CopyObject(context.Background(), &s3.CopyObjectInput{
 		Bucket:            aws.String(s.bucket),
 		Key:               aws.String(destinationKey),
 		CopySource:        aws.String(url.PathEscape(s.bucket + "/" + sourceKey)),
 		ContentType:       aws.String(contentType),
-		MetadataDirective: aws.String("REPLACE"),
+		MetadataDirective: types.MetadataDirectiveReplace,
 	})
 	return err
 }

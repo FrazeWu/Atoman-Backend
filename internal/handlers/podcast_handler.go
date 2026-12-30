@@ -1,14 +1,14 @@
 package handlers
 
 import (
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"atoman/internal/middleware"
 )
 
-func SetupPodcastRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.S3) {
+func SetupPodcastRoutes(router *gin.Engine, db *gorm.DB, s3Client *s3.Client) {
 	p := router.Group("/api/v1/podcast")
 	p.GET("/episodes", middleware.OptionalAuthMiddleware(), GetPodcastEpisodes(db))
 	p.GET("/recommend/episodes", GetRecommendedPodcastEpisodes(db))
