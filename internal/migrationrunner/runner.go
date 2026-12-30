@@ -477,18 +477,48 @@ func cleanupLegacyDefaultChannel(tx *gorm.DB, userID, channelID uuid.UUID) error
 	return tx.Delete(&collection).Error
 }
 
+func ensurePostgresExtension(db *gorm.DB, name string, targetSchema string) error {
+	var installed int64
+	if err := db.Raw("SELECT COUNT(*) FROM pg_extension WHERE extname = ?", name).Scan(&installed).Error; err != nil {
+		return fmt.Errorf("check %s extension: %w", name, err)
+	}
+	if installed > 0 {
+		return nil
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "atoman_create_extension_"+name).Error; err != nil {
+			return fmt.Errorf("lock %s extension creation: %w", name, err)
+		}
+		var existing int64
+		if err := tx.Raw("SELECT COUNT(*) FROM pg_extension WHERE extname = ?", name).Scan(&existing).Error; err != nil {
+			return fmt.Errorf("recheck %s extension: %w", name, err)
+		}
+		if existing > 0 {
+			return nil
+		}
+		stmt := "CREATE EXTENSION IF NOT EXISTS " + name
+		if targetSchema != "" {
+			stmt += " SCHEMA " + targetSchema
+		}
+		if err := tx.Exec(stmt).Error; err != nil {
+			return fmt.Errorf("enable %s extension: %w", name, err)
+		}
+		return nil
+	})
+}
+
 func preparePostgresExtensions(db *gorm.DB) error {
 	if db.Dialector.Name() != "postgres" {
 		return nil
 	}
-	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS ltree").Error; err != nil {
-		return fmt.Errorf("enable ltree extension: %w", err)
+	if err := ensurePostgresExtension(db, "ltree", ""); err != nil {
+		return err
 	}
 	for _, ext := range []string{"postgis", "pg_trgm"} {
 		var available int64
 		if err := db.Raw("SELECT COUNT(*) FROM pg_available_extensions WHERE name = ?", ext).Scan(&available).Error; err == nil && available > 0 {
-			if err := db.Exec("CREATE EXTENSION IF NOT EXISTS " + ext + " SCHEMA public").Error; err != nil {
-				return fmt.Errorf("enable %s extension: %w", ext, err)
+			if err := ensurePostgresExtension(db, ext, "public"); err != nil {
+				return err
 			}
 		}
 	}
