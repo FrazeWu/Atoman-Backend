@@ -101,3 +101,10 @@ func TestPaperAIHTTPErrorDependency(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `"upstream_status":400`)
 	require.Equal(t, http.StatusBadGateway, apperr.FromError(paperAIChatStatusError(503)).HTTPStatus)
 }
+
+func TestPaperAIResponsesProbeAcceptsIncompleteReasoning(t *testing.T) {
+	client := &http.Client{Transport: aiRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"reasoning"}]}`)), Request: r}, nil
+	})}
+	require.NoError(t, callPaperAIConnection(context.Background(), client, "https://provider.example.net/v1/responses", "gpt-6.2-sol", "synthetic-test-key"))
+}

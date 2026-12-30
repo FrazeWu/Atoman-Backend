@@ -114,6 +114,12 @@ func paperAIWireStatusError(res *http.Response, protocol string) error {
 	case strings.Contains(msg, "store") && (strings.Contains(msg, "must be false") || strings.Contains(msg, "unsupported")):
 		reason = "store"
 	}
+	// A plain 404 without a recognised model or quota error means this wire
+	// path does not exist at the provider. It is rejected before generation,
+	// so negotiation may safely try the next protocol.
+	if reason == "" && res.StatusCode == http.StatusNotFound {
+		reason = "endpoint"
+	}
 	if reason != "" {
 		app.Details["provider_reason"] = reason
 	}
