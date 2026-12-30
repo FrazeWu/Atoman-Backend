@@ -20,16 +20,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
-func p0S3Client(t *testing.T) (*s3.S3, string) {
+func p0S3Client(t *testing.T) (*s3.Client, string) {
 	t.Helper()
 	if os.Getenv("PAPERS_P0_S3_CONFIRM") != "1" {
 		t.Skip("disposable P0 MinIO test not requested")
@@ -51,14 +52,15 @@ func p0S3Client(t *testing.T) (*s3.S3, string) {
 	secret := os.Getenv("PAPERS_P0_S3_TEST_SECRET")
 	require.True(t, strings.HasPrefix(id, "papersp0"))
 	require.GreaterOrEqual(t, len(secret), 24)
-	sess := session.Must(session.NewSession(&aws.Config{
-		Endpoint:   aws.String(endpoint),
-		Region:     aws.String("us-east-1"),
-		DisableSSL: aws.Bool(true), S3ForcePathStyle: aws.Bool(true),
-		Credentials: credentials.NewStaticCredentials(id, secret, ""),
-		MaxRetries:  aws.Int(0),
-	}))
-	return s3.New(sess), endpoint
+	return s3.New(s3.Options{
+		BaseEndpoint:               aws.String(endpoint),
+		Region:                     "us-east-1",
+		UsePathStyle:               true,
+		Credentials:                credentials.NewStaticCredentialsProvider(id, secret, ""),
+		RetryMaxAttempts:           1,
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	}), endpoint
 }
 
 func TestP0RealMinIOConditionalRegistry(t *testing.T) {
@@ -69,15 +71,15 @@ func TestP0RealMinIOConditionalRegistry(t *testing.T) {
 	_, err := rand.Read(nonce)
 	require.NoError(t, err)
 	bucket := "papers-private-p0-" + hex.EncodeToString(nonce)
-	_, err = cli.CreateBucketWithContext(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
+	_, err = cli.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
 	require.NoError(t, err)
-	_, err = cli.PutBucketVersioningWithContext(ctx, &s3.PutBucketVersioningInput{
-		Bucket: aws.String(bucket), VersioningConfiguration: &s3.VersioningConfiguration{Status: aws.String("Enabled")},
+	_, err = cli.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
+		Bucket: aws.String(bucket), VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
 	})
 	require.NoError(t, err)
-	versioning, err := cli.GetBucketVersioningWithContext(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(bucket)})
+	versioning, err := cli.GetBucketVersioning(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(bucket)})
 	require.NoError(t, err)
-	require.Equal(t, "Enabled", aws.StringValue(versioning.Status))
+	require.Equal(t, types.BucketVersioningStatusEnabled, versioning.Status)
 
 	provider, err := NewS3ConditionalAPI(cli)
 	require.NoError(t, err)
@@ -152,7 +154,7 @@ func TestP0RealMinIOConditionalRegistry(t *testing.T) {
 	// Test-only privileged tamper: an administrator can still overwrite a
 	// versioned key without bucket policy / Object Lock. Registry MUST
 	// detect corrupted current bytes instead of accepting a valid-looking key.
-	_, err = cli.PutObjectWithContext(ctx, &s3.PutObjectInput{
+	_, err = cli.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key),
 		Body: bytes.NewReader([]byte("admin modified current version")),
 	})
@@ -214,10 +216,10 @@ func TestP0RealMinIOCrossProcessConditionalPublish(t *testing.T) {
 	bucket := "papers-private-p0-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:14]
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	_, err := cli.CreateBucketWithContext(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
+	_, err := cli.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
 	require.NoError(t, err)
-	_, err = cli.PutBucketVersioningWithContext(ctx, &s3.PutBucketVersioningInput{
-		Bucket: aws.String(bucket), VersioningConfiguration: &s3.VersioningConfiguration{Status: aws.String("Enabled")},
+	_, err = cli.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
+		Bucket: aws.String(bucket), VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
 	})
 	require.NoError(t, err)
 	const processes = 6
@@ -260,14 +262,14 @@ func TestP0RealMinIOProbeRejectsPublicBucket(t *testing.T) {
 	bucket := "papers-private-p0-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:14]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_, err := cli.CreateBucketWithContext(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
+	_, err := cli.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
 	require.NoError(t, err)
-	_, err = cli.PutBucketVersioningWithContext(ctx, &s3.PutBucketVersioningInput{
-		Bucket: aws.String(bucket), VersioningConfiguration: &s3.VersioningConfiguration{Status: aws.String("Enabled")},
+	_, err = cli.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
+		Bucket: aws.String(bucket), VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
 	})
 	require.NoError(t, err)
 	policy := fmt.Sprintf(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::%s/*"]}]}`, bucket)
-	_, err = cli.PutBucketPolicyWithContext(ctx, &s3.PutBucketPolicyInput{Bucket: aws.String(bucket), Policy: aws.String(policy)})
+	_, err = cli.PutBucketPolicy(ctx, &s3.PutBucketPolicyInput{Bucket: aws.String(bucket), Policy: aws.String(policy)})
 	require.NoError(t, err)
 	provider, err := NewS3ConditionalAPI(cli)
 	require.NoError(t, err)
@@ -284,7 +286,7 @@ func TestP0RealMinIOProbeRejectsUnversionedBucket(t *testing.T) {
 	bucket := "papers-private-p0-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:14]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_, err := cli.CreateBucketWithContext(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
+	_, err := cli.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
 	require.NoError(t, err)
 	provider, err := NewS3ConditionalAPI(cli)
 	require.NoError(t, err)
@@ -299,16 +301,16 @@ func TestP0RealMinIOTrustedSignedArchiveAndComplianceLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
 	bucket := "papers-private-p0-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:14]
-	_, err := cli.CreateBucketWithContext(ctx, &s3.CreateBucketInput{
+	_, err := cli.CreateBucket(ctx, &s3.CreateBucketInput{
 		Bucket: aws.String(bucket), ObjectLockEnabledForBucket: aws.Bool(true),
 	})
 	require.NoError(t, err)
-	_, err = cli.PutObjectLockConfigurationWithContext(ctx, &s3.PutObjectLockConfigurationInput{
+	_, err = cli.PutObjectLockConfiguration(ctx, &s3.PutObjectLockConfigurationInput{
 		Bucket: aws.String(bucket),
-		ObjectLockConfiguration: &s3.ObjectLockConfiguration{
-			ObjectLockEnabled: aws.String("Enabled"),
-			Rule: &s3.ObjectLockRule{DefaultRetention: &s3.DefaultRetention{
-				Mode: aws.String("COMPLIANCE"), Days: aws.Int64(1),
+		ObjectLockConfiguration: &types.ObjectLockConfiguration{
+			ObjectLockEnabled: types.ObjectLockEnabledEnabled,
+			Rule: &types.ObjectLockRule{DefaultRetention: &types.DefaultRetention{
+				Mode: types.ObjectLockRetentionModeCompliance, Days: aws.Int32(1),
 			}},
 		},
 	})
@@ -349,37 +351,42 @@ func TestP0RealMinIOTrustedSignedArchiveAndComplianceLock(t *testing.T) {
 	verified, err := gate.VerifyCompileArchive(ctx, envDigest, fetched)
 	require.NoError(t, err)
 	require.Equal(t, env, verified)
-	versions, err := cli.ListObjectVersionsWithContext(ctx, &s3.ListObjectVersionsInput{
+	versions, err := cli.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{
 		Bucket: aws.String(bucket), Prefix: aws.String(archiveKey),
 	})
 	require.NoError(t, err)
 	var versionID string
 	for _, v := range versions.Versions {
-		if aws.StringValue(v.Key) == archiveKey {
-			versionID = aws.StringValue(v.VersionId)
+		if aws.ToString(v.Key) == archiveKey {
+			versionID = aws.ToString(v.VersionId)
 			break
 		}
 	}
 	require.NotEmpty(t, versionID)
-	lock, err := cli.GetObjectRetentionWithContext(ctx, &s3.GetObjectRetentionInput{
+	lock, err := cli.GetObjectRetention(ctx, &s3.GetObjectRetentionInput{
 		Bucket: aws.String(bucket), Key: aws.String(archiveKey), VersionId: aws.String(versionID),
 	})
 	require.NoError(t, err)
-	require.Equal(t, "COMPLIANCE", aws.StringValue(lock.Retention.Mode))
+	require.Equal(t, types.ObjectLockRetentionModeCompliance, lock.Retention.Mode)
 	require.True(t, lock.Retention.RetainUntilDate.After(time.Now()))
 	// Compliance prohibits permanent deletion of this protected version.
-	_, err = cli.DeleteObjectWithContext(ctx, &s3.DeleteObjectInput{
+	_, err = cli.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(archiveKey), VersionId: aws.String(versionID),
 	})
 	require.Error(t, err)
-	var rf awserr.RequestFailure
+	var rf *smithyhttp.ResponseError
 	require.True(t, errors.As(err, &rf))
-	t.Logf("MinIO Object Lock denied protected-version removal: status=%d code=%s", rf.StatusCode(), rf.Code())
+	code := ""
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		code = apiErr.ErrorCode()
+	}
+	t.Logf("MinIO Object Lock denied protected-version removal: status=%d code=%s", rf.HTTPStatusCode(), code)
 	// AWS S3 and S3-compatible vendors may choose different 4xx codes.
 	// The invariant is that a protected version cannot be removed.
-	require.GreaterOrEqual(t, rf.StatusCode(), 400)
-	require.Less(t, rf.StatusCode(), 500)
-	stillThere, err := cli.GetObjectWithContext(ctx, &s3.GetObjectInput{
+	require.GreaterOrEqual(t, rf.HTTPStatusCode(), 400)
+	require.Less(t, rf.HTTPStatusCode(), 500)
+	stillThere, err := cli.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(archiveKey), VersionId: aws.String(versionID),
 	})
 	require.NoError(t, err)
@@ -393,16 +400,16 @@ func TestP0RealMinIORejectsGovernanceOnlyArchiveBucket(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	bucket := "papers-private-p0-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:14]
-	_, err := cli.CreateBucketWithContext(ctx, &s3.CreateBucketInput{
+	_, err := cli.CreateBucket(ctx, &s3.CreateBucketInput{
 		Bucket: aws.String(bucket), ObjectLockEnabledForBucket: aws.Bool(true),
 	})
 	require.NoError(t, err)
-	_, err = cli.PutObjectLockConfigurationWithContext(ctx, &s3.PutObjectLockConfigurationInput{
+	_, err = cli.PutObjectLockConfiguration(ctx, &s3.PutObjectLockConfigurationInput{
 		Bucket: aws.String(bucket),
-		ObjectLockConfiguration: &s3.ObjectLockConfiguration{
-			ObjectLockEnabled: aws.String("Enabled"),
-			Rule: &s3.ObjectLockRule{DefaultRetention: &s3.DefaultRetention{
-				Mode: aws.String("GOVERNANCE"), Days: aws.Int64(7),
+		ObjectLockConfiguration: &types.ObjectLockConfiguration{
+			ObjectLockEnabled: types.ObjectLockEnabledEnabled,
+			Rule: &types.ObjectLockRule{DefaultRetention: &types.DefaultRetention{
+				Mode: types.ObjectLockRetentionModeGovernance, Days: aws.Int32(7),
 			}},
 		},
 	})
@@ -427,23 +434,23 @@ func TestP0RealMinIOUnprotectedVersionDeleteControl(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	bucket := "papers-private-p0-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:14]
-	_, err := cli.CreateBucketWithContext(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
+	_, err := cli.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
 	require.NoError(t, err)
-	_, err = cli.PutBucketVersioningWithContext(ctx, &s3.PutBucketVersioningInput{
-		Bucket: aws.String(bucket), VersioningConfiguration: &s3.VersioningConfiguration{Status: aws.String("Enabled")},
+	_, err = cli.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
+		Bucket: aws.String(bucket), VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
 	})
 	require.NoError(t, err)
-	inserted, err := cli.PutObjectWithContext(ctx, &s3.PutObjectInput{
+	inserted, err := cli.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String("unprotected-control"),
 		Body: bytes.NewReader([]byte("temporary control only")),
 	})
 	require.NoError(t, err)
-	require.NotEmpty(t, aws.StringValue(inserted.VersionId))
-	_, err = cli.DeleteObjectWithContext(ctx, &s3.DeleteObjectInput{
+	require.NotEmpty(t, aws.ToString(inserted.VersionId))
+	_, err = cli.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String("unprotected-control"), VersionId: inserted.VersionId,
 	})
 	require.NoError(t, err, "normal version-specific DELETE must work on an unprotected test object")
-	_, err = cli.GetObjectWithContext(ctx, &s3.GetObjectInput{
+	_, err = cli.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String("unprotected-control"), VersionId: inserted.VersionId,
 	})
 	require.Error(t, err)

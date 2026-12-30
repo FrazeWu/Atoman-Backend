@@ -10,26 +10,26 @@ import (
 	"time"
 
 	"atoman/internal/platform/papersassets"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 func storageClient(c StorageCredential) (*papersassets.S3ConditionalAPI, error) {
 	// The only destination is the audited local private MinIO listener.
 	// Do not honor HTTP_PROXY, AWS credential chains or the web app's S3 URL.
 	transport := &http.Transport{MaxIdleConns: 4, MaxIdleConnsPerHost: 4, ResponseHeaderTimeout: 30 * time.Second}
-	sess, err := session.NewSession(&aws.Config{
-		Endpoint: aws.String(StorageEndpoint), Region: aws.String("us-east-1"),
-		DisableSSL: aws.Bool(true), S3ForcePathStyle: aws.Bool(true),
-		Credentials: credentials.NewStaticCredentials(c.AccessKey, c.SecretKey, ""),
-		MaxRetries:  aws.Int(0), HTTPClient: &http.Client{Transport: transport, Timeout: 8 * time.Minute},
+	client := s3.New(s3.Options{
+		BaseEndpoint:               aws.String(StorageEndpoint),
+		Region:                     "us-east-1",
+		UsePathStyle:               true,
+		Credentials:                credentials.NewStaticCredentialsProvider(c.AccessKey, c.SecretKey, ""),
+		RetryMaxAttempts:           1,
+		HTTPClient:                 &http.Client{Transport: transport, Timeout: 8 * time.Minute},
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
 	})
-	if err != nil {
-		return nil, ErrConfig
-	}
-	return papersassets.NewS3ConditionalAPI(s3.New(sess))
+	return papersassets.NewS3ConditionalAPI(client)
 }
 
 func verifyPrivateBucket(ctx context.Context, client *papersassets.S3ConditionalAPI, days int64) error {

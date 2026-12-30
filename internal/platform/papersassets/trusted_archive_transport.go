@@ -7,10 +7,10 @@ import (
 	"io"
 	"os"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/aws/request"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 // MaxTrustedArchiveBytes is under the 5 GiB single-PUT S3 limit.
@@ -47,18 +47,15 @@ func (a *S3ConditionalAPI) PutFileIfAbsent(ctx context.Context, bucket, key stri
 		}
 		contentType = "application/pdf"
 	}
-	req, _ := a.client.PutObjectRequest(&s3.PutObjectInput{
+	_, err := a.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key),
 		Body: src, ContentLength: aws.Int64(size),
 		ContentType: aws.String(contentType),
+		IfNoneMatch: aws.String("*"),
 	})
-	req.SetContext(ctx)
-	req.Handlers.Build.PushBack(func(r *request.Request) {
-		r.HTTPRequest.Header.Set("If-None-Match", "*")
-	})
-	if err := req.Send(); err != nil {
-		var failure awserr.RequestFailure
-		if errors.As(err, &failure) && failure.StatusCode() == 412 {
+	if err != nil {
+		var failure *smithyhttp.ResponseError
+		if errors.As(err, &failure) && failure.HTTPStatusCode() == 412 {
 			return ErrAlreadyExists
 		}
 		return fmt.Errorf("trusted archive conditional S3 put: %w", err)
@@ -70,7 +67,7 @@ func (a *S3ConditionalAPI) OpenArchive(ctx context.Context, bucket, key string) 
 	if a == nil || a.client == nil || ctx == nil {
 		return nil, 0, ErrInvalid
 	}
-	out, err := a.client.GetObjectWithContext(ctx, &s3.GetObjectInput{
+	out, err := a.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key),
 	})
 	if err != nil {
@@ -79,7 +76,7 @@ func (a *S3ConditionalAPI) OpenArchive(ctx context.Context, bucket, key string) 
 	if out == nil || out.Body == nil {
 		return nil, 0, ErrIntegrity
 	}
-	length := aws.Int64Value(out.ContentLength)
+	length := aws.ToInt64(out.ContentLength)
 	if length > MaxTrustedArchiveBytes || length < 0 {
 		out.Body.Close()
 		return nil, 0, ErrIntegrity
@@ -95,7 +92,7 @@ func (a *S3ConditionalAPI) LockCompliant(ctx context.Context, bucket string, min
 	if a == nil || a.client == nil || ctx == nil || minDays < 1 || minDays > 36500 {
 		return false, ErrInvalid
 	}
-	res, err := a.client.GetObjectLockConfigurationWithContext(ctx, &s3.GetObjectLockConfigurationInput{Bucket: aws.String(bucket)})
+	res, err := a.client.GetObjectLockConfiguration(ctx, &s3.GetObjectLockConfigurationInput{Bucket: aws.String(bucket)})
 	if err != nil {
 		return false, err
 	}
@@ -103,11 +100,11 @@ func (a *S3ConditionalAPI) LockCompliant(ctx context.Context, bucket string, min
 		return false, nil
 	}
 	cfg := res.ObjectLockConfiguration
-	if aws.StringValue(cfg.ObjectLockEnabled) != "Enabled" || cfg.Rule == nil ||
+	if cfg.ObjectLockEnabled != types.ObjectLockEnabledEnabled || cfg.Rule == nil ||
 		cfg.Rule.DefaultRetention == nil {
 		return false, nil
 	}
 	defaultRetention := cfg.Rule.DefaultRetention
-	return aws.StringValue(defaultRetention.Mode) == "COMPLIANCE" &&
-		aws.Int64Value(defaultRetention.Days) >= minDays, nil
+	return defaultRetention.Mode == types.ObjectLockRetentionModeCompliance &&
+		int64(aws.ToInt32(defaultRetention.Days)) >= minDays, nil
 }

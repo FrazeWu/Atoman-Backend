@@ -17,10 +17,9 @@ import (
 	"atoman/internal/platform/papersassets"
 	"atoman/internal/platform/papersworker"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 func fullenvAssets(root string) (papersassets.CompileAssetReader, papersworker.ArchiveFetcher, error) {
@@ -76,12 +75,15 @@ func fullenvAssets(root string) (papersassets.CompileAssetReader, papersworker.A
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return nil, nil, errors.New("invalid trusted publisher Ed25519 public key")
 	}
-	client := s3.New(session.Must(session.NewSession(&aws.Config{
-		Endpoint: aws.String(endpoint), Region: aws.String("us-east-1"),
-		S3ForcePathStyle: aws.Bool(true), DisableSSL: aws.Bool(true),
-		Credentials: credentials.NewStaticCredentials(readID, readSecret, ""),
-		MaxRetries:  aws.Int(0),
-	})))
+	client := s3.New(s3.Options{
+		BaseEndpoint:               aws.String(endpoint),
+		Region:                     "us-east-1",
+		UsePathStyle:               true,
+		Credentials:                credentials.NewStaticCredentialsProvider(readID, readSecret, ""),
+		RetryMaxAttempts:           1,
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})
 	transport, err := papersassets.NewS3ConditionalAPI(client)
 	if err != nil {
 		return nil, nil, err

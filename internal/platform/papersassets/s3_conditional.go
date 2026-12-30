@@ -7,11 +7,10 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/request"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 var ErrAlreadyExists = errors.New("papers assets: S3 conditional write found existing key")
@@ -23,13 +22,14 @@ type ConditionalObjectAPI interface {
 	Read(context.Context, string, string, int64) ([]byte, error)
 }
 
-// S3ConditionalAPI signs AWS SDK v1 requests AFTER inserting If-None-Match.
+// S3ConditionalAPI sends AWS SDK v2 PutObject requests with native
+// If-None-Match: * conditional write semantics.
 // It never sends ACL=public-read, issues deletes, or generates public URLs.
 type S3ConditionalAPI struct {
-	client *s3.S3
+	client *s3.Client
 }
 
-func NewS3ConditionalAPI(client *s3.S3) (*S3ConditionalAPI, error) {
+func NewS3ConditionalAPI(client *s3.Client) (*S3ConditionalAPI, error) {
 	if client == nil {
 		return nil, ErrInvalid
 	}
@@ -40,20 +40,17 @@ func (a *S3ConditionalAPI) PutIfAbsent(ctx context.Context, bucket, key string, 
 	if a == nil || a.client == nil || ctx == nil || len(data) == 0 || len(data) > MaxSnapshotBytes+65536 {
 		return ErrInvalid
 	}
-	req, _ := a.client.PutObjectRequest(&s3.PutObjectInput{
+	// IfNoneMatch is signed natively by SigV4. An unsupported or ignored
+	// conditional header is detected by Probe.
+	_, err := a.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key),
 		Body: bytes.NewReader(data), ContentLength: aws.Int64(int64(len(data))),
 		ContentType: aws.String(contentType),
+		IfNoneMatch: aws.String("*"),
 	})
-	req.SetContext(ctx)
-	// The header is injected at the Build stage (before SigV4 Sign). An
-	// unsupported or ignored conditional header is detected by Probe.
-	req.Handlers.Build.PushBack(func(r *request.Request) {
-		r.HTTPRequest.Header.Set("If-None-Match", "*")
-	})
-	if err := req.Send(); err != nil {
-		var failure awserr.RequestFailure
-		if errors.As(err, &failure) && failure.StatusCode() == 412 {
+	if err != nil {
+		var failure *smithyhttp.ResponseError
+		if errors.As(err, &failure) && failure.HTTPStatusCode() == 412 {
 			return ErrAlreadyExists
 		}
 		return fmt.Errorf("private S3 conditional put: %w", err)
@@ -65,7 +62,7 @@ func (a *S3ConditionalAPI) Read(ctx context.Context, bucket, key string, maxByte
 	if a == nil || a.client == nil || ctx == nil || maxBytes < 1 || maxBytes > MaxSnapshotBytes+65536 {
 		return nil, ErrInvalid
 	}
-	res, err := a.client.GetObjectWithContext(ctx, &s3.GetObjectInput{
+	res, err := a.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key),
 	})
 	if err != nil {
@@ -95,11 +92,11 @@ func (a *S3ConditionalAPI) VersioningEnabled(ctx context.Context, bucket string)
 	if a == nil || a.client == nil || ctx == nil {
 		return false, ErrInvalid
 	}
-	output, err := a.client.GetBucketVersioningWithContext(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(bucket)})
+	output, err := a.client.GetBucketVersioning(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(bucket)})
 	if err != nil {
 		return false, err
 	}
-	return output != nil && aws.StringValue(output.Status) == "Enabled", nil
+	return output != nil && output.Status == types.BucketVersioningStatusEnabled, nil
 }
 
 // AnonymousReadDenied sends an unsigned GetObject against an already-known
@@ -109,18 +106,17 @@ func (a *S3ConditionalAPI) AnonymousReadDenied(ctx context.Context, bucket, key 
 	if a == nil || a.client == nil || ctx == nil {
 		return false, ErrInvalid
 	}
-	req, out := a.client.GetObjectRequest(&s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-	req.SetContext(ctx)
-	req.Config.Credentials = credentials.AnonymousCredentials
-	err := req.Send()
+	out, err := a.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}, func(o *s3.Options) {
+		o.Credentials = aws.AnonymousCredentials{}
+	})
 	if err == nil {
 		if out != nil && out.Body != nil {
 			out.Body.Close()
 		}
 		return false, nil
 	}
-	var failure awserr.RequestFailure
-	if errors.As(err, &failure) && failure.StatusCode() == 403 {
+	var failure *smithyhttp.ResponseError
+	if errors.As(err, &failure) && failure.HTTPStatusCode() == 403 {
 		return true, nil
 	}
 	return false, fmt.Errorf("private S3 anonymous read check: %w", err)

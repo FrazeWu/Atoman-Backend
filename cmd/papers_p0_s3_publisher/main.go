@@ -19,10 +19,9 @@ import (
 	"time"
 
 	"atoman/internal/platform/papersassets"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 func mustEnv(name string) string {
@@ -76,12 +75,15 @@ func run() error {
 		os.Getenv("PAPERS_P0_FULLENV_READER_SECRET") != "" {
 		return errors.New("P0 publisher must not receive reader credentials")
 	}
-	client := s3.New(session.Must(session.NewSession(&aws.Config{
-		Endpoint: aws.String(endpoint), Region: aws.String("us-east-1"),
-		S3ForcePathStyle: aws.Bool(true), DisableSSL: aws.Bool(true),
-		Credentials: credentials.NewStaticCredentials(username, password, ""),
-		MaxRetries:  aws.Int(0),
-	})))
+	client := s3.New(s3.Options{
+		BaseEndpoint:               aws.String(endpoint),
+		Region:                     "us-east-1",
+		UsePathStyle:               true,
+		Credentials:                credentials.NewStaticCredentialsProvider(username, password, ""),
+		RetryMaxAttempts:           1,
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})
 	transport, err := papersassets.NewS3ConditionalAPI(client)
 	if err != nil {
 		return err

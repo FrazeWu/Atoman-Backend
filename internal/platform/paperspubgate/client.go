@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"atoman/internal/platform/papersassets"
-	"github.com/aws/aws-sdk-go/aws/awserr"
 )
 
 // Transport is a drop-in TrustedArchiveTransport for an offline publisher.
@@ -68,7 +67,7 @@ func (t *Transport) publish(ctx context.Context, bucket, key string, body io.Rea
 	case http.StatusPreconditionFailed:
 		return papersassets.ErrAlreadyExists
 	case http.StatusTooManyRequests:
-		return awserr.NewRequestFailure(awserr.New("SlowDown", "bounded publication gateway is busy", nil), 429, "papers-pubgate")
+		return papersassets.RetryableStatusError{StatusCode: http.StatusTooManyRequests, Code: "SlowDown", Message: "bounded publication gateway is busy"}
 	default:
 		return fmt.Errorf("publisher gateway rejected operation (HTTP %d)", resp.StatusCode)
 	}

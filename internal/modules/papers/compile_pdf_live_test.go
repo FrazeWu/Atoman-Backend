@@ -22,10 +22,9 @@ import (
 	"atoman/internal/platform/paperssandbox"
 	"atoman/internal/platform/papersworker"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,13 +50,17 @@ func TestP0RealPDFStorageAndAuthenticatedDownload(t *testing.T) {
 	require.True(t, strings.HasPrefix(bucket, "papers-private-p0-"))
 	require.True(t, strings.HasPrefix(os.Getenv("PAPERS_P0_GATEWAY_WRITER_USER"), "papersp0gate"))
 	require.True(t, strings.HasPrefix(os.Getenv("PAPERS_P0_IAM_READER_USER"), "papersp0read"))
-	makeClient := func(user, secret string) *s3.S3 {
+	makeClient := func(user, secret string) *s3.Client {
 		require.GreaterOrEqual(t, len(secret), 24)
-		return s3.New(session.Must(session.NewSession(&aws.Config{
-			Endpoint: aws.String(endpoint), Region: aws.String("us-east-1"),
-			S3ForcePathStyle: aws.Bool(true), DisableSSL: aws.Bool(true),
-			Credentials: credentials.NewStaticCredentials(user, secret, ""), MaxRetries: aws.Int(0),
-		})))
+		return s3.New(s3.Options{
+			BaseEndpoint:               aws.String(endpoint),
+			Region:                     "us-east-1",
+			UsePathStyle:               true,
+			Credentials:                credentials.NewStaticCredentialsProvider(user, secret, ""),
+			RetryMaxAttempts:           1,
+			RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+			ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+		})
 	}
 	writeClient := makeClient(os.Getenv("PAPERS_P0_GATEWAY_WRITER_USER"), os.Getenv("PAPERS_P0_GATEWAY_WRITER_SECRET"))
 	readClient := makeClient(os.Getenv("PAPERS_P0_IAM_READER_USER"), os.Getenv("PAPERS_P0_IAM_READER_SECRET"))
@@ -200,7 +203,7 @@ func TestP0RealPDFStorageAndAuthenticatedDownload(t *testing.T) {
 	// Reader credentials cannot bypass the append-only gateway.
 	err = reader.PutIfAbsent(ctx, bucket, key, []byte("forbidden"), "application/octet-stream")
 	require.Error(t, err)
-	_, err = readClient.DeleteObjectWithContext(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	_, err = readClient.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	require.Error(t, err)
 	status := parseJob(t, f.request("GET", base+"/compiles/"+job.ID.String(), "", f.ownerToken))
 	require.Equal(t, papersqueue.StatusSucceeded, status.Status)

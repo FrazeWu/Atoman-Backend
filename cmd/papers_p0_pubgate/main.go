@@ -20,10 +20,9 @@ import (
 
 	"atoman/internal/platform/papersassets"
 	"atoman/internal/platform/paperspubgate"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 func run() error {
@@ -64,11 +63,15 @@ func run() error {
 			return fmt.Errorf("gateway has forbidden credential variable %s", name)
 		}
 	}
-	client := s3.New(session.Must(session.NewSession(&aws.Config{
-		Endpoint: aws.String(endpoint), Region: aws.String("us-east-1"), DisableSSL: aws.Bool(true),
-		S3ForcePathStyle: aws.Bool(true), Credentials: credentials.NewStaticCredentials(user, secret, ""),
-		MaxRetries: aws.Int(0),
-	})))
+	client := s3.New(s3.Options{
+		BaseEndpoint:               aws.String(endpoint),
+		Region:                     "us-east-1",
+		UsePathStyle:               true,
+		Credentials:                credentials.NewStaticCredentialsProvider(user, secret, ""),
+		RetryMaxAttempts:           1,
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})
 	transport, err := papersassets.NewS3ConditionalAPI(client)
 	if err != nil {
 		return err

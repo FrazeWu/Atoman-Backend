@@ -10,7 +10,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws/awserr"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"regexp"
 	"sort"
 	"strings"
@@ -110,17 +111,46 @@ func (r *PrivateS3Registry) Probe(ctx context.Context) error {
 	return nil
 }
 
+// RetryableStatusError represents a transient S3 or publication-gateway
+// failure carrying an HTTP status code and/or API error code.
+type RetryableStatusError struct {
+	StatusCode int
+	Code       string
+	Message    string
+}
+
+func (e RetryableStatusError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Code != "" {
+		return e.Code
+	}
+	return fmt.Sprintf("retryable storage error (HTTP %d)", e.StatusCode)
+}
+
 func retryableConditionalError(err error) bool {
-	var failure awserr.RequestFailure
+	var local RetryableStatusError
+	if errors.As(err, &local) {
+		switch local.StatusCode {
+		case 409, 429, 500, 502, 503, 504:
+			return true
+		}
+		switch local.Code {
+		case "RequestError", "RequestTimeout", "RequestTimeoutException", "SlowDown", "InternalError", "ServiceUnavailable", "ConditionalRequestConflict":
+			return true
+		}
+	}
+	var failure *smithyhttp.ResponseError
 	if errors.As(err, &failure) {
-		switch failure.StatusCode() {
+		switch failure.HTTPStatusCode() {
 		case 409, 429, 500, 502, 503, 504:
 			return true
 		}
 	}
-	var awsErr awserr.Error
-	if errors.As(err, &awsErr) {
-		switch awsErr.Code() {
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.ErrorCode() {
 		case "RequestError", "RequestTimeout", "RequestTimeoutException", "SlowDown", "InternalError", "ServiceUnavailable", "ConditionalRequestConflict":
 			return true
 		}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/aws/aws-sdk-go/aws/awserr"
 	"os"
 	"path/filepath"
 	"sync"
@@ -53,7 +52,7 @@ func (f *fakeConditional) PutIfAbsent(_ context.Context, bucket, key string, raw
 	f.objects[target] = append([]byte(nil), raw...)
 	if f.lostAckOnce {
 		f.lostAckOnce = false
-		return awserr.New("RequestError", "simulated response lost after server commit", nil)
+		return RetryableStatusError{Code: "RequestError", Message: "simulated response lost after server commit"}
 	}
 	return nil
 }
