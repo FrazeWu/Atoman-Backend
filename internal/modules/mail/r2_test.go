@@ -1,14 +1,15 @@
 package mail
 
 import (
+	"context"
 	"errors"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 func validR2Env() map[string]string {
@@ -118,8 +119,8 @@ type fakeBucketHead struct {
 	failAt string
 }
 
-func (f *fakeBucketHead) HeadBucket(req *s3.HeadBucketInput) (*s3.HeadBucketOutput, error) {
-	bucket := aws.StringValue(req.Bucket)
+func (f *fakeBucketHead) HeadBucket(_ context.Context, req *s3.HeadBucketInput, _ ...func(*s3.Options)) (*s3.HeadBucketOutput, error) {
+	bucket := aws.ToString(req.Bucket)
 	f.seen = append(f.seen, bucket)
 	if bucket == f.failAt {
 		return nil, errors.New("access denied")

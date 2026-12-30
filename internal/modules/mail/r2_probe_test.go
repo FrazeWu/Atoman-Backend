@@ -2,13 +2,14 @@ package mail
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
 	"testing"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,33 +24,33 @@ func newFakeR2Probe() *fakeR2Probe {
 	return &fakeR2Probe{objects: map[string][]byte{}, buckets: map[string]bool{}}
 }
 func (f *fakeR2Probe) id(bucket, key *string) string {
-	b := aws.StringValue(bucket)
+	b := aws.ToString(bucket)
 	f.buckets[b] = true
-	return b + "/" + aws.StringValue(key)
+	return b + "/" + aws.ToString(key)
 }
-func (f *fakeR2Probe) PutObject(v *s3.PutObjectInput) (*s3.PutObjectOutput, error) {
+func (f *fakeR2Probe) PutObject(_ context.Context, v *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
 	f.puts++
 	data, _ := io.ReadAll(v.Body)
 	f.objects[f.id(v.Bucket, v.Key)] = data
 	return &s3.PutObjectOutput{}, nil
 }
-func (f *fakeR2Probe) GetObject(v *s3.GetObjectInput) (*s3.GetObjectOutput, error) {
+func (f *fakeR2Probe) GetObject(_ context.Context, v *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 	data := f.objects[f.id(v.Bucket, v.Key)]
 	if f.corrupt {
 		data = []byte("tampered")
 	}
 	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(data))}, nil
 }
-func (f *fakeR2Probe) DeleteObject(v *s3.DeleteObjectInput) (*s3.DeleteObjectOutput, error) {
+func (f *fakeR2Probe) DeleteObject(_ context.Context, v *s3.DeleteObjectInput, _ ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
 	f.deletes++
 	delete(f.objects, f.id(v.Bucket, v.Key))
 	return &s3.DeleteObjectOutput{}, nil
 }
-func (f *fakeR2Probe) HeadObject(v *s3.HeadObjectInput) (*s3.HeadObjectOutput, error) {
+func (f *fakeR2Probe) HeadObject(_ context.Context, v *s3.HeadObjectInput, _ ...func(*s3.Options)) (*s3.HeadObjectOutput, error) {
 	if _, ok := f.objects[f.id(v.Bucket, v.Key)]; ok {
 		return &s3.HeadObjectOutput{}, nil
 	}
-	return nil, awserr.New("NotFound", "missing", nil)
+	return nil, &smithy.GenericAPIError{Code: "NotFound", Message: "missing"}
 }
 func TestMailPrivateR2ProbeUsesOnlyMailBucketsAndCleansUp(t *testing.T) {
 	cfg, err := LoadR2Config(fromMap(validR2Env()))

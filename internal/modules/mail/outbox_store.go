@@ -6,8 +6,8 @@ import (
 	"errors"
 	"io"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 // MailPendingStore stores only encrypted snapshots in the *private* R2 bucket.
@@ -18,7 +18,7 @@ type MailPendingStore interface {
 }
 
 type r2PendingStore struct {
-	client *s3.S3
+	client *s3.Client
 	bucket string
 }
 
@@ -33,7 +33,7 @@ func (s *r2PendingStore) Put(ctx context.Context, key string, value []byte) erro
 	if s == nil || s.client == nil || key == "" || len(value) == 0 || len(value) > maxMailSnapshotBytes+1024 {
 		return errors.New("Invalid private mail snapshot")
 	}
-	_, e := s.client.PutObjectWithContext(ctx, &s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), Body: bytes.NewReader(value), ContentType: aws.String("application/octet-stream")})
+	_, e := s.client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), Body: bytes.NewReader(value), ContentType: aws.String("application/octet-stream")})
 	if e != nil {
 		return errors.New("Private mail snapshot storage unavailable")
 	}
@@ -43,7 +43,7 @@ func (s *r2PendingStore) Get(ctx context.Context, key string) ([]byte, error) {
 	if s == nil || s.client == nil || key == "" {
 		return nil, errors.New("Private mail snapshot storage unavailable")
 	}
-	item, e := s.client.GetObjectWithContext(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	item, e := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if e != nil || item == nil || item.Body == nil {
 		return nil, errors.New("Private mail snapshot unavailable")
 	}
@@ -58,7 +58,7 @@ func (s *r2PendingStore) Delete(ctx context.Context, key string) error {
 	if s == nil || s.client == nil || key == "" {
 		return errors.New("Private mail snapshot storage unavailable")
 	}
-	_, e := s.client.DeleteObjectWithContext(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	_, e := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if e != nil {
 		return errors.New("Private mail snapshot removal unavailable")
 	}

@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,17 +10,18 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 // MailR2ObjectProbeAPI is purposefully limited to synthetic object operations.
 type MailR2ObjectProbeAPI interface {
-	PutObject(*s3.PutObjectInput) (*s3.PutObjectOutput, error)
-	GetObject(*s3.GetObjectInput) (*s3.GetObjectOutput, error)
-	DeleteObject(*s3.DeleteObjectInput) (*s3.DeleteObjectOutput, error)
-	HeadObject(*s3.HeadObjectInput) (*s3.HeadObjectOutput, error)
+	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
+	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
+	DeleteObject(context.Context, *s3.DeleteObjectInput, ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
+	HeadObject(context.Context, *s3.HeadObjectInput, ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
 }
 
 // ProbePrivateMailObjects requires an explicit caller. No code invokes this
@@ -40,6 +42,7 @@ func ProbePrivateMailObjects(client MailR2ObjectProbeAPI, cfg R2Config) error {
 }
 
 func probeOneMailBucket(api MailR2ObjectProbeAPI, bucket string) (outErr error) {
+	ctx := context.Background()
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
 		return errors.New("Cannot create random mail storage test key")
@@ -50,13 +53,13 @@ func probeOneMailBucket(api MailR2ObjectProbeAPI, bucket string) (outErr error) 
 	// Clean up on failure too. Never enumerate or overwrite other mail objects.
 	defer func() {
 		if outErr != nil {
-			_, _ = api.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+			_, _ = api.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 		}
 	}()
-	if _, err := api.PutObject(&s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(payload), ContentType: aws.String("application/octet-stream")}); err != nil {
+	if _, err := api.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(payload), ContentType: aws.String("application/octet-stream")}); err != nil {
 		return errors.New("Synthetic PutObject failed")
 	}
-	item, err := api.GetObject(&s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	item, err := api.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	if err != nil || item == nil || item.Body == nil {
 		return errors.New("Synthetic GetObject failed")
 	}
@@ -65,18 +68,18 @@ func probeOneMailBucket(api MailR2ObjectProbeAPI, bucket string) (outErr error) 
 	if readErr != nil || closeErr != nil || sha256.Sum256(data) != digest {
 		return errors.New("Synthetic GetObject integrity check failed")
 	}
-	if _, err := api.DeleteObject(&s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+	if _, err := api.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
 		return errors.New("Synthetic DeleteObject failed")
 	}
-	if _, err := api.HeadObject(&s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err == nil {
+	if _, err := api.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err == nil {
 		return errors.New("Synthetic test object still exists after deletion")
 	} else {
-		var failure awserr.RequestFailure
-		if errors.As(err, &failure) && failure.StatusCode() == 404 {
+		var respErr *smithyhttp.ResponseError
+		if errors.As(err, &respErr) && respErr.HTTPStatusCode() == 404 {
 			return nil
 		}
-		var awsErr awserr.Error
-		if errors.As(err, &awsErr) && (awsErr.Code() == "NotFound" || awsErr.Code() == "NoSuchKey") {
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) && (apiErr.ErrorCode() == "NotFound" || apiErr.ErrorCode() == "NoSuchKey") {
 			return nil
 		}
 		return errors.New("Synthetic test object deletion cannot be confirmed")

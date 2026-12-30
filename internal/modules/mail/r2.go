@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,10 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 const (
@@ -97,29 +97,26 @@ func (c R2Config) Validate() error {
 }
 
 // NewS3Client intentionally does not call the existing media InitS3Client or
-// ValidateS3Connection: those may use the public bucket or auto-create one.
-func (c R2Config) NewS3Client() (*s3.S3, error) {
+// ValidateS3Connection: those may use the public bucket or fail differently.
+func (c R2Config) NewS3Client() (*s3.Client, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	sess, err := session.NewSession(&aws.Config{
-		Region:           aws.String(c.Region),
-		Endpoint:         aws.String(c.Endpoint),
-		S3ForcePathStyle: aws.Bool(true),
-		Credentials:      credentials.NewStaticCredentials(c.AccessKeyID, c.SecretKey, ""),
-		HTTPClient:       &http.Client{Timeout: 10 * time.Second},
-		MaxRetries:       aws.Int(2),
+	client := s3.New(s3.Options{
+		Region:       c.Region,
+		BaseEndpoint: aws.String(c.Endpoint),
+		UsePathStyle: true,
+		Credentials:  credentials.NewStaticCredentialsProvider(c.AccessKeyID, c.SecretKey, ""),
+		HTTPClient:   &http.Client{Timeout: 10 * time.Second},
+		RetryMaxAttempts: 3,
 	})
-	if err != nil {
-		return nil, fmt.Errorf("initialize mail R2 client: %w", err)
-	}
-	return s3.New(sess), nil
+	return client, nil
 }
 
 // BucketHeadAPI is the only capability required for a read-only access check.
 // No code path here creates buckets or changes R2 objects.
 type BucketHeadAPI interface {
-	HeadBucket(*s3.HeadBucketInput) (*s3.HeadBucketOutput, error)
+	HeadBucket(context.Context, *s3.HeadBucketInput, ...func(*s3.Options)) (*s3.HeadBucketOutput, error)
 }
 
 func VerifyBuckets(client BucketHeadAPI, cfg R2Config) error {
@@ -130,7 +127,7 @@ func VerifyBuckets(client BucketHeadAPI, cfg R2Config) error {
 		return err
 	}
 	for _, bucket := range []string{cfg.BlobBucket, cfg.PendingBucket} {
-		if _, err := client.HeadBucket(&s3.HeadBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		if _, err := client.HeadBucket(context.Background(), &s3.HeadBucketInput{Bucket: aws.String(bucket)}); err != nil {
 			return fmt.Errorf("mail R2 bucket %s is unavailable or existing credentials lack access: %w", bucket, err)
 		}
 	}
