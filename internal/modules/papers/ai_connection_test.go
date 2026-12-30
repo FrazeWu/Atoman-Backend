@@ -20,7 +20,10 @@ func TestPaperAIConnectionTransport(t *testing.T) {
 	}{
 		{200, `{"choices":[{"finish_reason":"stop","message":{"content":"OK"}}]}`, ""},
 		{200, `{"choices":[{"finish_reason":"length","message":{"content":"OK"}}]}`, ""},
-		{200, `{"choices":[{"finish_reason":"length","message":{"content":""}}]}`, "papers.ai_incomplete_response"},
+		// Reasoning models can exhaust the probe budget before visible output.
+		{200, `{"choices":[{"finish_reason":"length","message":{"content":""}}]}`, ""},
+		{200, `{"choices":[{"finish_reason":null,"message":{"content":"","reasoning_content":"thinking"}}]}`, ""},
+		{200, `{"choices":[]}`, "papers.ai_invalid_response"},
 		{200, `{"choices":[{"finish_reason":"stop","message":{"content":"synthetic-test-key"}}]}`, "papers.ai_invalid_response"},
 		{200, "<html>not API</html>", "papers.ai_invalid_response"},
 		{401, key, "papers.ai_provider_auth"}, {429, key, "papers.ai_provider_rate"}, {404, key, "papers.ai_chat_unsupported"}, {400, key, "papers.ai_chat_unsupported"}, {302, key, "papers.ai_provider_redirect"}, {502, key, "papers.ai_provider_server"},

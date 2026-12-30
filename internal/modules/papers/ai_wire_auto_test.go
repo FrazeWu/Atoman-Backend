@@ -124,3 +124,22 @@ func TestPaperAIChatAlternateTokenLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{wireChat, wireChatAlt}, modes)
 }
+
+// Third-party proxies often answer an unimplemented /responses path with a
+// bare 404. That is pre-generation, so negotiation must fall back to chat.
+func TestPaperAIAutoWirePlain404FallsBack(t *testing.T) {
+	calls := []string{}
+	got, err := paperAINegotiate(context.Background(), "https://provider.example.net/v1", "gpt-6.1-sol", "synthetic-plain404-key", func(root, mode string) (bool, error) {
+		calls = append(calls, mode)
+		if mode != wireChat {
+			return false, paperAIWireStatusError(&http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("404 page not found"))}, mode)
+		}
+		return true, nil
+	})
+	require.NoError(t, err)
+	require.True(t, got)
+	require.Equal(t, []string{wireCodex, wireResponses, wireChat}, calls)
+	// A recognised model error on 404 must still stop negotiation.
+	err = paperAIWireStatusError(&http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"model_not_found"}}`))}, wireChat)
+	require.Equal(t, "model_unavailable", apperr.FromError(err).Details["provider_reason"])
+}

@@ -87,6 +87,11 @@ func callPaperAIConnectionWithWire(ctx context.Context, client *http.Client, bas
 	// manuscript. Return only a boolean, never upstream text or credentials.
 	if mode == wireResponses || mode == wireCodex {
 		_, err := callPaperAIResponses(ctx, client, base+"/responses", model, key, "", "Reply with OK.", 512, mode)
+		// A completed 200 that ran out of output budget (typical for reasoning
+		// models) still proves the endpoint, model and key are usable.
+		if paperAIIsIncomplete(err) {
+			return nil
+		}
 		return err
 	}
 	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]string{{"role": "user", "content": "Reply with OK."}}}
@@ -131,16 +136,17 @@ func callPaperAIConnectionWithWire(ctx context.Context, client *http.Client, bas
 	if json.Unmarshal(body, &decoded) != nil || len(decoded.Choices) != 1 {
 		return paperAIProviderError("papers.ai_invalid_response")
 	}
-	choice := decoded.Choices[0]
-	if choice.FinishReason != "stop" && choice.FinishReason != "length" {
-		return paperAIProviderError("papers.ai_incomplete_response")
-	}
-	text := choice.Message.Content
-	if !paperAIValidText(text, paperAIResponseLimit) || strings.Contains(text, key) {
+	// Any well-formed single-choice 200 proves the endpoint, model and key are
+	// usable. Reasoning models may spend the whole probe budget on hidden
+	// reasoning and return empty content or a nonstandard finish reason.
+	text := decoded.Choices[0].Message.Content
+	if text != "" && (!paperAIValidText(text, paperAIResponseLimit) || strings.Contains(text, key)) {
 		return paperAIProviderError("papers.ai_invalid_response")
 	}
-	if strings.TrimSpace(text) == "" {
-		return paperAIProviderError("papers.ai_incomplete_response")
-	}
 	return nil
+}
+
+func paperAIIsIncomplete(err error) bool {
+	app := apperr.FromError(err)
+	return app != nil && app.Code == "papers.ai_incomplete_response"
 }
