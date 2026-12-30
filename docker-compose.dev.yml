@@ -88,7 +88,25 @@ services:
       "
     restart: "no"
 
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: development
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILISEARCH_API_KEY:-atoman-dev-meilisearch-key}
+    ports:
+      - "127.0.0.1:7700:7700"
+    volumes:
+      - atoman-meilisearch-data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health | grep -q available"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   atoman-postgres-data:
   atoman-redis-data:
   atoman-minio-data:
+  atoman-meilisearch-data:

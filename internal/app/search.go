@@ -11,6 +11,7 @@ import (
 	"atoman/internal/modules/search"
 	"atoman/internal/modules/search/adapters"
 	"atoman/internal/modules/shortnote"
+	"atoman/internal/platform/meilisearch"
 	"atoman/internal/service"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -43,8 +44,18 @@ func registerSearchRoutes(group *gin.RouterGroup, db *gorm.DB) {
 	if err := registry.Register(adapters.NewOracleProvider(db)); err != nil {
 		panic(err)
 	}
+	feedFallback := adapters.NewPublicProvider(db, "feed", "RSS", adapters.PublicType("source", "订阅源", "title", "url", "description"), adapters.PublicType("article", "文章", "title", "summary", "author"))
+	meiliCfg := meilisearch.LoadConfigFromEnv()
+	var feedProvider search.SearchProvider = feedFallback
+	if meiliCfg.Enabled() && meilisearch.FeedSearchBackend() == "meilisearch" {
+		if client, err := meilisearch.NewClient(meiliCfg); err == nil {
+			feedProvider = adapters.NewFeedSearchProvider(db, feedFallback, client, meiliCfg.FeedIndex, true)
+		}
+	}
+	if err := registry.Register(feedProvider); err != nil {
+		panic(err)
+	}
 	publicProviders := []*adapters.PublicProvider{
-		adapters.NewPublicProvider(db, "feed", "RSS", adapters.PublicType("source", "订阅源", "title", "url", "description"), adapters.PublicType("article", "文章", "title", "summary", "author")),
 		adapters.NewPublicProvider(db, "video", "视频", adapters.PublicType("video", "视频", "title", "description")),
 		adapters.NewPublicProvider(db, "podcast", "播客", adapters.PublicType("show", "节目", "name", "description"), adapters.PublicType("episode", "单集", "title", "content")),
 		adapters.NewPublicProvider(db, "debate", "辩题", adapters.PublicType("debate", "辩题", "title", "description", "content")),

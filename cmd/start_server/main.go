@@ -43,6 +43,8 @@ import (
 	"atoman/internal/platform/papersruntime"
 	"atoman/internal/platform/redisx"
 	"atoman/internal/platform/webpush"
+	"atoman/internal/modules/search/feedindex"
+	"atoman/internal/platform/meilisearch"
 	"atoman/internal/service"
 	"atoman/internal/storage"
 )
@@ -448,6 +450,7 @@ func main() {
 	reputationWorkerDone := reputation.StartWorker(ctx, workerDB)
 	bookProcessingWorkerDone := books.StartProcessingWorker(ctx, workerDB, s3Client)
 	musicCleanupWorkerDone := storage.StartMusicCleanupWorker(ctx, workerDB, s3Client)
+	meiliFeedSyncDone := feedindex.StartFeedSyncWorker(ctx, workerDB, meilisearch.LoadConfigFromEnv())
 
 	log.Println("Initializing Casbin Enforcer...")
 	if err := middleware.InitCasbin(db); err != nil {
@@ -506,7 +509,7 @@ func main() {
 	if err := handlers.FlushSiteVisits(); err != nil {
 		log.Printf("WARN: failed to flush buffered site visits on shutdown: %v", err)
 	}
-	if err := waitForWorkers(shutdownTimeout, paperQueueDone, paperApprovalMailDone, pushDispatcher.Done(), digestDone, rssCronDone, fullTextWorkerDone, lifecycleWorkerDone, reputationWorkerDone, indexNowWorkerDone, bookProcessingWorkerDone, musicCleanupWorkerDone); err != nil {
+	if err := waitForWorkers(shutdownTimeout, paperQueueDone, paperApprovalMailDone, pushDispatcher.Done(), digestDone, rssCronDone, fullTextWorkerDone, lifecycleWorkerDone, reputationWorkerDone, indexNowWorkerDone, bookProcessingWorkerDone, musicCleanupWorkerDone, meiliFeedSyncDone); err != nil {
 		log.Printf("WARN: timed out waiting for background workers to stop: %v", err)
 	}
 	log.Println("Server stopped")
