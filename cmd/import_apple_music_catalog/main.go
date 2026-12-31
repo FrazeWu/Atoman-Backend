@@ -69,7 +69,7 @@ func main() {
 	if userAgent == "" {
 		userAgent = "Atoman Apple catalog metadata importer"
 	}
-	importer := music.NewAppleCatalogImporter(db, &http.Client{Timeout: 30 * time.Second}, ownerID, userAgent)
+	importer := music.NewAppleCatalogImporter(db, &http.Client{Timeout: 60 * time.Second}, ownerID, userAgent)
 	summary, err := importer.Import(context.Background(), music.AppleCatalogImportOptions{
 		Storefront: *storefront, ArtistLimit: *artistLimit, AlbumLimit: *albumLimit,
 		SongLimit: *songLimit, RequestDelay: *requestDelay, Apply: *apply,

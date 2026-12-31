@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -156,14 +157,16 @@ func (importer *AppleCatalogImporter) ImportHipHopConsensus(ctx context.Context,
 func (importer *AppleCatalogImporter) importCandidates(ctx context.Context, options AppleCatalogImportOptions, candidates []appleArtistCandidate, albumRanks, songRanks map[string]int) (AppleCatalogImportSummary, error) {
 	summary := AppleCatalogImportSummary{Storefront: strings.ToUpper(options.Storefront), Candidates: len(candidates), Applied: options.Apply}
 
-	for _, candidate := range candidates {
+	for i, candidate := range candidates {
 		albums, err := importer.lookup(ctx, strings.ToLower(options.Storefront), candidate.ExternalID, "album", options.AlbumLimit)
 		if err != nil {
-			return summary, fmt.Errorf("lookup albums for %s: %w", candidate.Name, err)
+			log.Printf("WARN: [%s %d/%d] skip %s (albums lookup failed): %v", summary.Storefront, i+1, len(candidates), candidate.Name, err)
+			continue
 		}
 		songs, err := importer.lookup(ctx, strings.ToLower(options.Storefront), candidate.ExternalID, "song", options.SongLimit)
 		if err != nil {
-			return summary, fmt.Errorf("lookup songs for %s: %w", candidate.Name, err)
+			log.Printf("WARN: [%s %d/%d] skip %s (songs lookup failed): %v", summary.Storefront, i+1, len(candidates), candidate.Name, err)
+			continue
 		}
 		collections := appleCollections(albums, candidate.ExternalID, options.AlbumLimit)
 		tracks := appleTracksForCollections(songs, collections, options.SongLimit)
@@ -173,6 +176,7 @@ func (importer *AppleCatalogImporter) importCandidates(ctx context.Context, opti
 		if !options.Apply {
 			continue
 		}
+		log.Printf("[%s %d/%d] synced %s (albums=%d songs=%d)", summary.Storefront, i+1, len(candidates), candidate.Name, len(collections), len(tracks))
 		if err := importer.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			return importer.syncArtistCatalog(tx, summary.Storefront, candidate, collections, tracks, albumRanks, songRanks)
 		}); err != nil {
@@ -469,13 +473,17 @@ func (importer *AppleCatalogImporter) findOrCreateAppleArtist(tx *gorm.DB, store
 	externalID := candidate.ExternalID
 	var artist model.Artist
 	link, err := findMusicCatalogLink(tx, "artist", externalID)
+	needLookup := errors.Is(err, gorm.ErrRecordNotFound)
 	if err == nil {
-		if err := tx.First(&artist, "id = ?", link.EntityID).Error; err != nil {
+		if err := tx.First(&artist, "id = ?", link.EntityID).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			needLookup = true
+		} else if err != nil {
 			return artist, err
 		}
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if !needLookup {
 		return artist, err
-	} else {
+	}
+	if needLookup {
 		query := tx.Where("LOWER(name) = LOWER(?)", candidate.Name).Limit(1).Find(&artist)
 		if query.Error != nil {
 			return artist, query.Error
@@ -501,14 +509,18 @@ func (importer *AppleCatalogImporter) findOrCreateAppleAlbum(tx *gorm.DB, storef
 	externalID := strconv.FormatInt(item.CollectionID, 10)
 	var album model.Album
 	link, err := findMusicCatalogLink(tx, "album", externalID)
+	needLookup := errors.Is(err, gorm.ErrRecordNotFound)
 	if err == nil {
-		if err := tx.First(&album, "id = ?", link.EntityID).Error; err != nil {
+		if err := tx.First(&album, "id = ?", link.EntityID).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			needLookup = true
+		} else if err != nil {
 			return album, err
 		}
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if !needLookup {
 		return album, err
-	} else {
-		query := tx.Table(`"Albums"`).Joins("JOIN album_artists ON album_artists.album_id = \"Albums\".id").Where("album_artists.artist_id = ? AND LOWER(\"Albums\".title) = LOWER(?)", artist.ID, item.CollectionName).Limit(1).Find(&album)
+	}
+	if needLookup {
+		query := tx.Table(`"Albums"`).Joins("JOIN album_artists ON album_artists.album_id = \"Albums\".id").Where("\"Albums\".deleted_at IS NULL AND album_artists.artist_id = ? AND LOWER(\"Albums\".title) = LOWER(?)", artist.ID, item.CollectionName).Limit(1).Find(&album)
 		if query.Error != nil {
 			return album, query.Error
 		}
@@ -526,7 +538,7 @@ func (importer *AppleCatalogImporter) findOrCreateAppleAlbum(tx *gorm.DB, storef
 			return album, err
 		}
 	}
-	if coverURL := appleArtworkURL(item.ArtworkURL100); coverURL != "" && album.CoverURL != coverURL {
+	if coverURL := appleArtworkURL(item.ArtworkURL100); coverURL != "" && album.CoverURL != coverURL && (strings.TrimSpace(album.CoverURL) == "" || album.CoverSource == "apple_music") {
 		if err := tx.Model(&album).Updates(map[string]any{"cover_url": coverURL, "cover_source": "apple_music"}).Error; err != nil {
 			return album, err
 		}
@@ -543,20 +555,25 @@ func (importer *AppleCatalogImporter) findOrCreateAppleSong(tx *gorm.DB, storefr
 	externalID := strconv.FormatInt(item.TrackID, 10)
 	var song model.Song
 	link, err := findMusicCatalogLink(tx, "song", externalID)
+	needLookup := errors.Is(err, gorm.ErrRecordNotFound)
 	if err == nil {
-		if err := tx.First(&song, "id = ?", link.EntityID).Error; err != nil {
+		if err := tx.First(&song, "id = ?", link.EntityID).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			needLookup = true
+		} else if err != nil {
 			return err
 		}
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if !needLookup {
 		return err
-	} else {
-		query := tx.Where("album_id = ? AND disc_number = ? AND track_number = ? AND LOWER(title) = LOWER(?)", album.ID, item.DiscNumber, item.TrackNumber, item.TrackName).Limit(1).Find(&song)
+	}
+	if needLookup {
+		discNumber := max(item.DiscNumber, 1)
+		query := tx.Where("album_id = ? AND disc_number = ? AND track_number = ? AND LOWER(title) = LOWER(?)", album.ID, discNumber, item.TrackNumber, item.TrackName).Limit(1).Find(&song)
 		if query.Error != nil {
 			return query.Error
 		}
 		if query.RowsAffected == 0 {
 			releaseDate := parseAppleDate(item.ReleaseDate)
-			song = model.Song{Title: item.TrackName, ReleaseDate: releaseDate, ReleaseDatePrecision: appleDatePrecision(releaseDate), TrackNumber: item.TrackNumber, DiscNumber: max(item.DiscNumber, 1), AudioURL: "", AudioSource: "", SourcesJSON: appleSourceJSON("", item.TrackViewURL), Status: "open", LifecycleStatus: model.MusicLifecycleActive, EditStatus: model.MusicEditDevelopment, AlbumID: &album.ID, UploadedBy: &importer.ownerID, DurationSec: item.TrackTimeMillis / 1000}
+			song = model.Song{Title: item.TrackName, ReleaseDate: releaseDate, ReleaseDatePrecision: appleDatePrecision(releaseDate), TrackNumber: item.TrackNumber, DiscNumber: discNumber, AudioURL: "", AudioSource: "", SourcesJSON: appleSourceJSON("", item.TrackViewURL), Status: "open", LifecycleStatus: model.MusicLifecycleActive, EditStatus: model.MusicEditDevelopment, AlbumID: &album.ID, UploadedBy: &importer.ownerID, DurationSec: item.TrackTimeMillis / 1000}
 			if err := tx.Create(&song).Error; err != nil {
 				return err
 			}
@@ -588,15 +605,16 @@ func upsertMusicCatalogLink(tx *gorm.DB, entityType, externalID string, entityID
 	if err != nil {
 		return err
 	}
-	link, err := findMusicCatalogLink(tx, entityType, externalID)
+	var link model.MusicCatalogLink
+	query := tx.Unscoped().Where("provider = ? AND entity_type = ? AND external_id = ?", appleCatalogProvider, entityType, externalID).Limit(1).Find(&link)
+	if query.Error != nil {
+		return query.Error
+	}
 	now := time.Now().UTC()
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if query.RowsAffected == 0 {
 		return tx.Create(&model.MusicCatalogLink{Provider: appleCatalogProvider, EntityType: entityType, ExternalID: externalID, EntityID: entityID, Storefront: storefront, URL: sourceURL, ChartRank: chartRank, MetadataJSON: string(raw), LastSyncedAt: now}).Error
 	}
-	if err != nil {
-		return err
-	}
-	return tx.Model(&link).Updates(map[string]any{"entity_id": entityID, "storefront": storefront, "url": sourceURL, "chart_rank": chartRank, "metadata_json": string(raw), "last_synced_at": now}).Error
+	return tx.Unscoped().Model(&link).Updates(map[string]any{"deleted_at": nil, "entity_id": entityID, "storefront": storefront, "url": sourceURL, "chart_rank": chartRank, "metadata_json": string(raw), "last_synced_at": now}).Error
 }
 
 func appleSourceJSON(existing, sourceURL string) string {

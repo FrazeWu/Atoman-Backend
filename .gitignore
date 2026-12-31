@@ -28,3 +28,6 @@ nvim.log
 nginx/ssl/*
 !nginx/ssl/README.md
 local-scripts/
+
+# Python bytecode from ops scripts
+__pycache__/
