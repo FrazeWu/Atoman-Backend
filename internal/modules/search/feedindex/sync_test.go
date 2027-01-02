@@ -77,3 +77,13 @@ func TestTruncateRunesRespectsUTF8Boundaries(t *testing.T) {
 	require.Equal(t, "你好世", truncateRunes("你好世界测试", 3))
 	require.Equal(t, "短文", truncateRunes("  短文  ", 10))
 }
+
+func TestFeedIndexSettingsAreSlimAndIncludeSourceID(t *testing.T) {
+	settings := FeedIndexSettings()
+	require.Equal(t, "disabled", settings.PrefixSearch)
+	require.Equal(t, "byAttribute", settings.ProximityPrecision)
+	require.Contains(t, settings.DisplayedAttributes, "source_id")
+	require.NotNil(t, settings.TypoTolerance)
+	require.Equal(t, []string{"summary"}, settings.TypoTolerance.DisableOnAttributes)
+	require.True(t, settingsMatch(settings, settings))
+}

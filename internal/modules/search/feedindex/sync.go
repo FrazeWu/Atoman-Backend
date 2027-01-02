@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,8 +17,8 @@ import (
 
 const (
 	defaultBatchSize    = 500
-	defaultPollInterval = 15 * time.Second
-	maxSummaryRunes     = 2000
+	defaultPollInterval = 60 * time.Second
+	maxSummaryRunes     = 400
 	lookbackOnColdStart = 15 * time.Minute
 )
 
@@ -37,21 +38,62 @@ type Document struct {
 	Deleted         bool   `json:"deleted"`
 }
 
-// FeedIndexSettings returns the canonical Meilisearch settings for feed_items.
+// FeedIndexSettings returns the slim Meilisearch settings for feed_items.
+// Disabling indexing-time prefixes, per-word positions, and summary typos
+// keeps the LMDB footprint compact on single-node hosts with CJK content.
 func FeedIndexSettings() meilisearch.IndexSettings {
 	return meilisearch.IndexSettings{
 		SearchableAttributes: []string{"title", "author", "summary"},
 		FilterableAttributes: []string{"source_type", "source_hidden", "deleted", "source_id"},
 		SortableAttributes:   []string{"published_at_unix"},
-		DisplayedAttributes:  []string{"id", "title", "source_title", "summary", "image_url", "href", "published_at_unix"},
+		DisplayedAttributes:  []string{"id", "source_id", "title", "source_title", "summary", "image_url", "href", "published_at_unix"},
+		ProximityPrecision:   "byAttribute",
+		PrefixSearch:         "disabled",
+		TypoTolerance: &meilisearch.TypoToleranceSettings{
+			DisableOnAttributes: []string{"summary"},
+		},
 	}
 }
 
+func settingsMatch(current, desired meilisearch.IndexSettings) bool {
+	if current.PrefixSearch != desired.PrefixSearch || current.ProximityPrecision != desired.ProximityPrecision {
+		return false
+	}
+	if !slices.Equal(current.SearchableAttributes, desired.SearchableAttributes) ||
+		!slices.Equal(current.DisplayedAttributes, desired.DisplayedAttributes) ||
+		!slices.Equal(current.SortableAttributes, desired.SortableAttributes) {
+		return false
+	}
+	currFilter := slices.Clone(current.FilterableAttributes)
+	wantFilter := slices.Clone(desired.FilterableAttributes)
+	slices.Sort(currFilter)
+	slices.Sort(wantFilter)
+	if !slices.Equal(currFilter, wantFilter) {
+		return false
+	}
+	var currNoTypo, wantNoTypo []string
+	if current.TypoTolerance != nil {
+		currNoTypo = current.TypoTolerance.DisableOnAttributes
+	}
+	if desired.TypoTolerance != nil {
+		wantNoTypo = desired.TypoTolerance.DisableOnAttributes
+	}
+	return slices.Equal(currNoTypo, wantNoTypo)
+}
+
 func EnsureFeedIndex(ctx context.Context, client *meilisearch.Client, index string) error {
-	if err := client.EnsureIndex(ctx, index, "id"); err != nil {
+	created, err := client.EnsureIndexWithCreated(ctx, index, "id")
+	if err != nil {
 		return fmt.Errorf("ensure meilisearch index %q: %w", index, err)
 	}
-	if err := client.UpdateSettings(ctx, index, FeedIndexSettings()); err != nil {
+	desired := FeedIndexSettings()
+	if !created {
+		current, err := client.GetSettings(ctx, index)
+		if err == nil && settingsMatch(current, desired) {
+			return nil
+		}
+	}
+	if err := client.UpdateSettings(ctx, index, desired); err != nil {
 		return fmt.Errorf("update meilisearch settings %q: %w", index, err)
 	}
 	return nil
@@ -177,22 +219,23 @@ func StartFeedSyncWorker(ctx context.Context, db *gorm.DB, cfg meilisearch.Confi
 	}
 	go func() {
 		defer close(done)
-		initCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		initCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		indexReady := false
 		if err := EnsureFeedIndex(initCtx, client, cfg.FeedIndex); err != nil {
 			log.Printf("WARN: meilisearch index init failed (will retry on ticks): %v", err)
 		} else {
+			indexReady = true
 			log.Printf("Meilisearch feed sync worker started (index=%s)", cfg.FeedIndex)
 		}
 		cancel()
 
 		cursor := Cursor{UpdatedAt: time.Now().UTC().Add(-lookbackOnColdStart)}
-		indexReady := false
 		ticker := time.NewTicker(defaultPollInterval)
 		defer ticker.Stop()
 
 		runPass := func() {
 			if !indexReady {
-				initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				initCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 				err := EnsureFeedIndex(initCtx, client, cfg.FeedIndex)
 				cancel()
 				if err != nil {
@@ -202,7 +245,7 @@ func StartFeedSyncWorker(ctx context.Context, db *gorm.DB, cfg meilisearch.Confi
 				indexReady = true
 			}
 			for ctx.Err() == nil {
-				batchCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				batchCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 				next, count, err := SyncBatch(batchCtx, db, client, cfg.FeedIndex, cursor, defaultBatchSize)
 				cancel()
 				if err != nil {

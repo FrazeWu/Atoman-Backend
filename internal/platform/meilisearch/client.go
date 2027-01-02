@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	DefaultFeedIndex = "feed_items_v1"
-	defaultTimeout   = 5 * time.Second
+	DefaultFeedIndex = "feed_items_v2"
+	defaultTimeout   = 15 * time.Second
 	maxResponseBytes = 8 << 20
 )
 
@@ -97,11 +97,19 @@ func (e StatusError) Error() string {
 	return fmt.Sprintf("meilisearch HTTP %d: %s", e.StatusCode, e.Message)
 }
 
+type TypoToleranceSettings struct {
+	Enabled             *bool    `json:"enabled,omitempty"`
+	DisableOnAttributes []string `json:"disableOnAttributes,omitempty"`
+}
+
 type IndexSettings struct {
-	SearchableAttributes []string `json:"searchableAttributes,omitempty"`
-	FilterableAttributes []string `json:"filterableAttributes,omitempty"`
-	SortableAttributes   []string `json:"sortableAttributes,omitempty"`
-	DisplayedAttributes  []string `json:"displayedAttributes,omitempty"`
+	SearchableAttributes []string               `json:"searchableAttributes,omitempty"`
+	FilterableAttributes []string               `json:"filterableAttributes,omitempty"`
+	SortableAttributes   []string               `json:"sortableAttributes,omitempty"`
+	DisplayedAttributes  []string               `json:"displayedAttributes,omitempty"`
+	ProximityPrecision   string                 `json:"proximityPrecision,omitempty"`
+	PrefixSearch         string                 `json:"prefixSearch,omitempty"`
+	TypoTolerance        *TypoToleranceSettings `json:"typoTolerance,omitempty"`
 }
 
 type SearchRequest struct {
@@ -121,6 +129,19 @@ type SearchResponse struct {
 	ProcessingTimeMs   int64             `json:"processingTimeMs"`
 }
 
+type taskRef struct {
+	TaskUID int64 `json:"taskUid"`
+}
+
+type taskStatus struct {
+	UID    int64  `json:"uid"`
+	Status string `json:"status"`
+	Error  *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
 func (c *Client) Health(ctx context.Context) error {
 	var body struct {
 		Status string `json:"status"`
@@ -134,24 +155,98 @@ func (c *Client) Health(ctx context.Context) error {
 	return nil
 }
 
+func (c *Client) IndexExists(ctx context.Context, index string) (bool, error) {
+	err := c.doJSON(ctx, http.MethodGet, "/indexes/"+url.PathEscape(index), nil, nil)
+	if err == nil {
+		return true, nil
+	}
+	var statusErr StatusError
+	if errors.As(err, &statusErr) && (statusErr.StatusCode == http.StatusNotFound || statusErr.Code == "index_not_found") {
+		return false, nil
+	}
+	return false, err
+}
+
 func (c *Client) EnsureIndex(ctx context.Context, index, primaryKey string) error {
+	_, err := c.EnsureIndexWithCreated(ctx, index, primaryKey)
+	return err
+}
+
+// EnsureIndexWithCreated checks index existence before enqueueing creation so
+// restarts do not spam failed indexCreation tasks into Meilisearch's queue.
+func (c *Client) EnsureIndexWithCreated(ctx context.Context, index, primaryKey string) (bool, error) {
+	exists, err := c.IndexExists(ctx, index)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		return false, nil
+	}
 	payload := map[string]string{
 		"uid":        index,
 		"primaryKey": primaryKey,
 	}
-	err := c.doJSON(ctx, http.MethodPost, "/indexes", payload, nil)
+	var ref taskRef
+	err = c.doJSON(ctx, http.MethodPost, "/indexes", payload, &ref)
 	if err != nil {
 		var statusErr StatusError
 		if errors.As(err, &statusErr) && (statusErr.Code == "index_already_exists" || statusErr.StatusCode == http.StatusConflict) {
-			return nil
+			return false, nil
 		}
+		return false, err
+	}
+	if ref.TaskUID > 0 {
+		if err := c.WaitForTask(ctx, ref.TaskUID); err != nil {
+			var statusErr StatusError
+			if errors.As(err, &statusErr) && statusErr.Code == "index_already_exists" {
+				return false, nil
+			}
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (c *Client) GetSettings(ctx context.Context, index string) (IndexSettings, error) {
+	var settings IndexSettings
+	err := c.doJSON(ctx, http.MethodGet, "/indexes/"+url.PathEscape(index)+"/settings", nil, &settings)
+	return settings, err
+}
+
+func (c *Client) UpdateSettings(ctx context.Context, index string, settings IndexSettings) error {
+	var ref taskRef
+	if err := c.doJSON(ctx, http.MethodPatch, "/indexes/"+url.PathEscape(index)+"/settings", settings, &ref); err != nil {
 		return err
+	}
+	if ref.TaskUID > 0 {
+		return c.WaitForTask(ctx, ref.TaskUID)
 	}
 	return nil
 }
 
-func (c *Client) UpdateSettings(ctx context.Context, index string, settings IndexSettings) error {
-	return c.doJSON(ctx, http.MethodPatch, "/indexes/"+url.PathEscape(index)+"/settings", settings, nil)
+func (c *Client) WaitForTask(ctx context.Context, taskUID int64) error {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var status taskStatus
+		if err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/tasks/%d", taskUID), nil, &status); err != nil {
+			return err
+		}
+		switch status.Status {
+		case "succeeded":
+			return nil
+		case "failed", "canceled":
+			if status.Error != nil {
+				return StatusError{Code: status.Error.Code, Message: status.Error.Message}
+			}
+			return fmt.Errorf("meilisearch task %d %s", taskUID, status.Status)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func (c *Client) UpsertDocuments(ctx context.Context, index string, docs any) error {

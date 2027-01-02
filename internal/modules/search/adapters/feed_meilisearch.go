@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"atoman/internal/modules/search"
@@ -74,7 +75,9 @@ func (p *FeedSearchProvider) searchMeilisearch(ctx context.Context, query string
 	if req.Sort == "recent" {
 		meiliReq.Sort = []string{"published_at_unix:desc"}
 	}
-	resp, err := p.client.Search(ctx, p.index, meiliReq)
+	searchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	resp, err := p.client.Search(searchCtx, p.index, meiliReq)
 	if err != nil {
 		return search.ProviderSearchResult{}, err
 	}

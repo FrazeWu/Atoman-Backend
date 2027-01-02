@@ -27,6 +27,7 @@ func RunSitePerformanceIndexes(db *gorm.DB) error {
 		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_feed_diagnostics_source_time ON feed_source_diagnostics (feed_source_id, created_at DESC)`,
 		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_subscriptions_source_live ON subscriptions (feed_source_id) WHERE deleted_at IS NULL`,
 		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_feed_items_fulltext_source_ready ON feed_items (feed_source_id, created_at, published_at, id) WHERE deleted_at IS NULL AND full_text_status IN ('pending', 'retry') AND COALESCE(enclosure_url, '') = '' AND COALESCE(enclosure_type, '') NOT LIKE 'audio/%' AND COALESCE(enclosure_type, '') NOT LIKE 'video/%' AND COALESCE(duration, '') = ''`,
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_feed_items_updated_id ON feed_items (updated_at, id)`,
 	}
 	for _, statement := range statements {
 		if err := db.Exec(statement).Error; err != nil {
